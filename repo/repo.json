@@ -1,6 +1,6 @@
 [
     {
-        "Author": "Mayo Botic, Ultranova Violet",
+        "Author": "mrbotic, Ultranova Violet",
         "Name": "PF Analysis",
         "InternalName": "PfPresets",
         "AssemblyVersion": "4.0.2.0",
@@ -30,7 +30,7 @@
         "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/latest.zip"
     },
     {
-        "Author": "Mayo Botic",
+        "Author": "mrbotic",
         "Name": "DutyDM",
         "InternalName": "DutyDM",
         "AssemblyVersion": "1.0.4.0",
@@ -58,7 +58,7 @@
         "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/DutyDM.zip"
     },
     {
-        "Author": "Mayo Botic",
+        "Author": "mrbotic",
         "Name": "AutoRezzer",
         "InternalName": "AutoRezzer",
         "AssemblyVersion": "1.4.1.0",
@@ -90,7 +90,7 @@
         "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/AutoRezzer.zip"
     },
     {
-        "Author": "Mayo Botic",
+        "Author": "mrbotic",
         "Name": "Eureka Challenge Helper",
         "InternalName": "EurekaChallengeHelper",
         "AssemblyVersion": "0.1.0.0",
@@ -119,7 +119,7 @@
         "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/EurekaChallengeHelper.zip"
     },
     {
-        "Author": "NightmareXIV, kawaii, Mayo Botic",
+        "Author": "NightmareXIV, kawaii, mrbotic",
         "Name": "OrangeJuice",
         "InternalName": "OrangeJuice",
         "AssemblyVersion": "1.1.0.0",
@@ -148,7 +148,7 @@
         "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/OrangeJuice.zip"
     },
     {
-        "Author": "Mayo Botic",
+        "Author": "mrbotic",
         "Name": "OrangeJuice Host",
         "InternalName": "OrangeJuice.Host",
         "AssemblyVersion": "1.0.2.0",
@@ -175,7 +175,7 @@
         "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/OrangeJuice.Host.zip"
     },
     {
-        "Author": "Mayo Botic, UnknownX",
+        "Author": "mrbotic, UnknownX",
         "Name": "Extreme Clipping",
         "InternalName": "ExtremeClipping",
         "AssemblyVersion": "1.0.1.0",
@@ -201,5 +201,33 @@
         "DownloadLinkInstall": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/ExtremeClipping.zip",
         "DownloadLinkUpdate": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/ExtremeClipping.zip",
         "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/ExtremeClipping.zip"
+    },
+    {
+        "Author": "mrbotic",
+        "Name": "Gearset Manager",
+        "InternalName": "GearsetManager",
+        "AssemblyVersion": "0.3.1.0",
+        "Description": "Your gearsets as a grid of job icons: one main set per unlocked job (its highest item level set), battle jobs then crafters then gatherers, with ultimate and spare sets underneath, labelled like \"GNB · i790\" and \"GNB (FRU) · i730\". The job you are wearing sits at the top. Click a set to equip it.\n\nRe-arrange is a plan: drag jobs into order, mark sets to delete, and choose which missing jobs get a set made or skipped. Nothing changes in game until you press Apply, which deletes, makes the missing sets (weapon, soul crystal, recommended gear, saved) and renumbers. Undo puts the old order back.\n\n/gsm opens the window. /gsm sort makes missing sets (if switched on) and applies the order to the game's list.",
+        "ApplicableVersion": "any",
+        "RepoUrl": "https://github.com/Marobotic/PfPresets",
+        "IconUrl": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/GearsetManager-icon.png",
+        "Tags": [
+            "gearset",
+            "armoury",
+            "sort",
+            "ultimate",
+            "ffxiv"
+        ],
+        "DalamudApiLevel": 15,
+        "LoadRequiredState": 0,
+        "LoadSync": false,
+        "CanUnloadAsync": false,
+        "LoadPriority": 0,
+        "Punchline": "One set per job, in your order. Plan it, then apply.",
+        "Changelog": "First release. A new look: your sets as a grid of job icons with their item levels, the job you are wearing at the top, and a Re-arrange mode that plans everything before Apply. Making a set now skips jobs you have no weapon for, and makes room in a full armoury chest by moving items that are in no gearset to your bags. DMU counts as an ultimate.",
+        "AcceptsFeedback": false,
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/GearsetManager.zip",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/GearsetManager.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/GearsetManager.zip"
     }
 ]
