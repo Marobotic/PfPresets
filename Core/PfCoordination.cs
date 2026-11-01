@@ -259,6 +259,11 @@ namespace PfPresets
             if (disposed)
                 return;
 
+            // Coordination was the board's, and the board has ended - see PfRetirement. Nothing is
+            // hosted, polled or moved after the deadline.
+            if (PfRetirement.Over)
+                return;
+
             while (onFramework.TryDequeue(out var action))
             {
                 try

@@ -124,7 +124,7 @@ namespace PfPresets
         /// Somebody who does not want to publish still turns it off, and that switch is untouched.
         /// </summary>
         public bool Reporting
-            => config.PfCrowdsourceEnabled && config.RatingsEnabled;
+            => config.PfCrowdsourceEnabled && config.RatingsEnabled && !PfRetirement.Over;
 
         /// <summary>
         /// Whether this install reads other people's parties back.

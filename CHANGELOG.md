@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.1.0
+
+- Japan is ONE Party Finder pool. Patch 7.57 merged Elemental, Gaia, Mana and Meteor into a single Party Finder, so the board is one JP pool: the data centre tabs under JP are gone, and every JP user's read of the game's window uploads the whole pool.
+- The board has an end date. Patch 7.58 (10 November 2026) gives every region one Party Finder of its own, which makes a crowdsourced copy of it pointless - so the board and coordinated joining stop at the exact minute that maintenance begins (04:00 UTC), on both ends. Nothing is read, uploaded or polled after it, and the Party Finder tab says why instead of showing an empty board.
+- Applying, hosting and the party panel stay until the same moment, then stand down with the board they belong to.
+- Presets, listing automation, party progression, lookups and clears are untouched.
+
 ## 4.0.2
 
 - PF Analysis no longer opens the Party Finder on its own while you play. It reads it after an hour away, when you press Refresh on your own data centre, or when you open it yourself.

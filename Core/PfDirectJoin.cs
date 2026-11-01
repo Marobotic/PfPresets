@@ -80,8 +80,11 @@ namespace PfPresets
             if (!listing.OnBoard || string.IsNullOrWhiteSpace(listing.Id))
                 return (false, false, "Join", string.Empty);
 
+            // THE POOL, NOT THE DATA CENTRE. Japan's four data centres share one Party Finder, and
+            // with it one place a listing can be joined from - asking whether the reader's own data
+            // centre matches the listing's would hide Join on every JP listing but their own.
             string here = currentWorld();
-            if (here.Length == 0 || !string.Equals(worlds.GetDataCentre(here), listing.Dc, StringComparison.OrdinalIgnoreCase))
+            if (here.Length == 0 || !PfPools.Same(worlds.GetDataCentre(here), listing.Dc))
                 return (false, false, "Join", string.Empty);
 
             var me = identity();

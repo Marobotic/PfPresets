@@ -89,7 +89,7 @@ namespace PfPresets
 
         /// <summary>Whether this install shares the listings it sees. The same switch as sharing
         /// your own party: both are "help fill in the Party Finder for everybody".</summary>
-        public bool Uploading => config.PfCrowdsourceEnabled && config.RatingsEnabled;
+        public bool Uploading => config.PfCrowdsourceEnabled && config.RatingsEnabled && !PfRetirement.Over;
 
         // ── Uploading ─────────────────────────────────────────────
 
@@ -151,6 +151,12 @@ namespace PfPresets
         /// </summary>
         public void EndRead(int total, bool complete)
         {
+            if (PfRetirement.Over)
+            {
+                CancelRead();
+                return;
+            }
+
             HashSet<ulong>? seen;
             Dictionary<ulong, PfBoardUpload>? listings;
             lock (gate)
@@ -161,8 +167,9 @@ namespace PfPresets
                 readListings = null;
             }
 
-            // Every page read: this is the data centre, exactly. Held, and put on the board now.
-            string readDc = worlds.GetDataCentre(currentWorld());
+            // Every page read: this is the POOL, exactly - Japan's four data centres share one
+            // board, so a read from Elemental stands for all of JP. Held, and put on the board now.
+            string readDc = PfPools.Of(worlds.GetDataCentre(currentWorld()));
             if (complete && listings != null && readDc.Length > 0)
             {
                 exactRead = (readDc, listings, DateTime.UtcNow);
@@ -565,6 +572,10 @@ namespace PfPresets
         /// <summary>Called every frame; sends at most once every ten seconds.</summary>
         public void Tick()
         {
+            // The board ended with patch 7.58 - see PfRetirement. No watch, no upload, no read.
+            if (PfRetirement.Over)
+                return;
+
             TickWatches();
 
             // A NEW DATA CENTRE UNDERFOOT FORGETS THE OLD PICK. Switching to a character elsewhere -
@@ -703,6 +714,9 @@ namespace PfPresets
             if (Loading)
                 return;
 
+            if (PfRetirement.Over)
+                return;
+
             var now = DateTime.UtcNow;
             if (LastError != null && now - lastAttempt < RetryAfterFailure)
                 return;
@@ -725,6 +739,9 @@ namespace PfPresets
 
         private void Fetch()
         {
+            if (PfRetirement.Over)
+                return;
+
             string world = currentWorld();
             string? dc = ChosenDc;
             string? home = identity()?.World;

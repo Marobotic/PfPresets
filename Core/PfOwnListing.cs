@@ -77,6 +77,10 @@ namespace PfPresets
             while (onFramework.TryDequeue(out var action))
                 action();
 
+            // A listing is only ever shared through the board, which has ended - see PfRetirement.
+            if (PfRetirement.Over)
+                return;
+
             var now = DateTime.UtcNow;
             if (now < nextTick)
                 return;

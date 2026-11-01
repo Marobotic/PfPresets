@@ -209,6 +209,14 @@ namespace PfPresets
         {
             TickBrowse();
 
+            // Nothing to read for any more - see PfRetirement.
+            if (PfRetirement.Over)
+            {
+                nextRead = null;
+                Status = "Off: the Party Finder board has retired.";
+                return;
+            }
+
             if (!config.CommunityEnabled || !board.Uploading)
             {
                 nextRead = null;

@@ -30,17 +30,24 @@ namespace PfPresets
     public partial class PluginUI
     {
         /// <summary>
-        /// Regions and their data centres, in the order the game's data centre select lists them.
+        /// Regions and their Party Finder pools, in the order the game's data centre select lists
+        /// them.
+        ///
+        /// A POOL, NOT A DATA CENTRE. Japan's four data centres share one Party Finder since patch
+        /// 7.57 - a window opened anywhere in JP shows every JP listing - so JP is one board and
+        /// listing its four data centres here would split it into four quarter-empty ones. Every
+        /// other region is still one pool per data centre, and joins this shape on the day its own
+        /// merge lands. See <see cref="PfPools"/>.
         ///
         /// Written out rather than read from the World sheet: the sheet also carries the Chinese
         /// and Korean services and a handful of test groups, none of which this server holds a
         /// board for. Must agree with the server's worlds.js.
         /// </summary>
-        private static readonly (string Region, string[] Dcs)[] PfRegions =
+        private static readonly (string Region, string[] Pools)[] PfRegions =
         {
             ("NA", new[] { "Aether", "Crystal", "Primal", "Dynamis" }),
             ("EU", new[] { "Chaos", "Light" }),
-            ("JP", new[] { "Elemental", "Gaia", "Mana", "Meteor" }),
+            ("JP", new[] { PfPools.Japan }),
             ("OC", new[] { "Materia" }),
         };
 
@@ -55,7 +62,8 @@ namespace PfPresets
         private int[] OrderedRegions()
         {
             string here = pfAutomation.PlayerState.CurrentWorld.ValueNullable?.DataCenter.ValueNullable?.Name.ToString() ?? string.Empty;
-            int own = Array.FindIndex(PfRegions, r => r.Dcs.Contains(here, StringComparer.OrdinalIgnoreCase));
+            string pool = PfPools.Of(here);
+            int own = Array.FindIndex(PfRegions, r => r.Pools.Contains(pool, StringComparer.OrdinalIgnoreCase));
             var order = PfRegionPriority.Select(name => Array.FindIndex(PfRegions, r => r.Region == name)).Where(i => i >= 0).ToList();
             if (own >= 0)
             {
@@ -65,17 +73,18 @@ namespace PfPresets
             return order.ToArray();
         }
 
-        /// <summary>A region's data centres with the one the character is standing on first, then
-        /// the rest in the region's own order.</summary>
-        private string[] OrderedDcs(int region)
+        /// <summary>A region's pools with the one the character is standing on first, then the
+        /// rest in the region's own order. A region with one pool - JP - has nothing to reorder.</summary>
+        private string[] OrderedPools(int region)
         {
-            var dcs = PfRegions[region].Dcs;
+            var pools = PfRegions[region].Pools;
             string here = pfAutomation.PlayerState.CurrentWorld.ValueNullable?.DataCenter.ValueNullable?.Name.ToString() ?? string.Empty;
-            int at = Array.FindIndex(dcs, d => string.Equals(d, here, StringComparison.OrdinalIgnoreCase));
+            string pool = PfPools.Of(here);
+            int at = Array.FindIndex(pools, p => string.Equals(p, pool, StringComparison.OrdinalIgnoreCase));
             if (at <= 0)
-                return dcs;
+                return pools;
 
-            return new[] { dcs[at] }.Concat(dcs.Where((_, i) => i != at)).ToArray();
+            return new[] { pools[at] }.Concat(pools.Where((_, i) => i != at)).ToArray();
         }
 
         private string pfBoardSearch = string.Empty;
@@ -97,8 +106,6 @@ namespace PfPresets
             if (board == null || !config.CommunityEnabled)
                 return;
 
-            board.EnsureFresh();
-
             // One centred column, like the mockup's max-w-4xl, at the plugin's scale.
             float avail = ImGui.GetContentRegionAvail().X;
             float width = Math.Max(160f, avail - FeedMargin * 2f);
@@ -108,6 +115,17 @@ namespace PfPresets
 
             ImGui.Indent(inset);
             ImGui.Dummy(new Vector2(0, Space.Gutter));
+
+            // THE BOARD IS OVER. Everything below this point talks to the PF endpoints, so none of
+            // it runs after the deadline - not drawing it is the least of it. See PfRetirement.
+            if (PfRetirement.Over)
+            {
+                DrawPfRetired(width);
+                ImGui.Unindent(inset);
+                return;
+            }
+
+            board.EnsureFresh();
 
             // The options live in Settings > PF Radar now. What is left here is the one line that
             // can matter mid-evening: why coordination is waiting, when it is.
@@ -346,17 +364,21 @@ namespace PfPresets
         private void DrawPfBoardDcPicker(PfBoard board, PfBoardResponse? response, float width)
         {
             // Whichever board is showing: the one picked, else the one the server answered for
-            // (where the character is standing).
+            // (where the character is standing). It is a POOL - "JP", not "Elemental".
             string shownDc = board.ChosenDc ?? response?.Dc ?? string.Empty;
 
             var regions = OrderedRegions();
             int region = Array.FindIndex(PfRegions,
-                r => r.Dcs.Contains(shownDc, StringComparer.OrdinalIgnoreCase));
+                r => r.Pools.Contains(shownDc, StringComparer.OrdinalIgnoreCase));
             if (region < 0)
                 region = regions[0];
 
             // md:grid-cols-2 - the two pickers side by side on a wide board, stacked on a narrow one.
-            bool sideBySide = width >= 520f;
+            // A region with a single pool (JP, OC) has no second picker to sit beside, so the
+            // region picker takes the whole width and the row underneath is not drawn at all.
+            var regionPools = OrderedPools(region);
+            bool onePool = regionPools.Length <= 1;
+            bool sideBySide = width >= 520f && !onePool;
             float each = sideBySide ? (width - 10f) * 0.5f : width;
 
             // The tabs in their shown order; the picker works in positions, the rest in regions.
@@ -366,20 +388,24 @@ namespace PfPresets
             if (DrawIosSegmented("pfboardregion", labels, ref picked, each) && picked != shownAt && picked >= 0)
             {
                 region = regions[picked];
-                board.ChooseDc(OrderedDcs(region)[0]);
-                shownDc = OrderedDcs(region)[0];
+                regionPools = OrderedPools(region);
+                onePool = regionPools.Length <= 1;
+                board.ChooseDc(regionPools[0]);
+                shownDc = regionPools[0];
             }
 
-            if (sideBySide)
-                ImGui.SameLine(0, 10f);
+            if (!onePool)
+            {
+                if (sideBySide)
+                    ImGui.SameLine(0, 10f);
 
-            var dcs = OrderedDcs(region);
-            int dc = Array.FindIndex(dcs, d => string.Equals(d, shownDc, StringComparison.OrdinalIgnoreCase));
+                int dc = Array.FindIndex(regionPools, d => string.Equals(d, shownDc, StringComparison.OrdinalIgnoreCase));
 
-            // -1 selects nothing, which is honest for the moment before the first answer arrives.
-            int dcPicked = dc;
-            if (DrawIosSegmented("pfboarddc", dcs, ref dcPicked, each) && dcPicked != dc && dcPicked >= 0)
-                board.ChooseDc(dcs[dcPicked]);
+                // -1 selects nothing, which is honest for the moment before the first answer arrives.
+                int dcPicked = dc;
+                if (DrawIosSegmented("pfboarddc", regionPools, ref dcPicked, each) && dcPicked != dc && dcPicked >= 0)
+                    board.ChooseDc(regionPools[dcPicked]);
+            }
 
             ImGui.Dummy(new Vector2(0, 2f));
         }
@@ -418,11 +444,12 @@ namespace PfPresets
             // that has gone comes off, one that changed is updated. Anywhere else, or while the
             // character is busy, it fetches the board as it stands.
             string here = pfAutomation.PlayerState.CurrentWorld.ValueNullable?.DataCenter.ValueNullable?.Name.ToString() ?? string.Empty;
-            string viewing = board.ChosenDc ?? board.Board?.Dc ?? here;
-            bool ownDc = here.Length > 0 && string.Equals(here, viewing, StringComparison.OrdinalIgnoreCase);
+            string ownPool = PfPools.Of(here);
+            string viewing = board.ChosenDc ?? board.Board?.Dc ?? ownPool;
+            bool ownDc = ownPool.Length > 0 && string.Equals(ownPool, viewing, StringComparison.OrdinalIgnoreCase);
             bool reading = BoardFetch?.Reading == true;
             bool busy = board.Loading || reading;
-            bool canRead = ownDc && BoardFetch != null && BoardFetch.WouldRead(here, out _);
+            bool canRead = ownDc && BoardFetch != null && BoardFetch.WouldRead(ownPool, out _);
 
             if (ImGui.InvisibleButton("##PfBoardRefresh", size) && !busy)
             {
@@ -521,6 +548,38 @@ namespace PfPresets
                     FbCentredText(dl, p.X, w, title, FbWhite);
                 using (UiHelpFont.Push())
                     FbCentredText(dl, p.X, w, text, FbSlate400);
+            });
+        }
+
+        /// <summary>
+        /// What the tab says once the board is over - see <see cref="PfRetirement"/>.
+        ///
+        /// A notice rather than a removal: somebody who used the board every evening will open this
+        /// tab, find it empty, and needs to be told the game itself took the job over and why, or
+        /// they will report it as broken. It costs nothing - nothing here touches the network.
+        /// </summary>
+        private void DrawPfRetired(float width)
+        {
+            DrawSectionCaption("BOARD");
+            ImGui.Dummy(new Vector2(0, Space.Tight));
+
+            MeasuredPanel("pfretired", width, FbCard, FbBorder, PfCardRadius, 28f, w =>
+            {
+                var dl = ImGui.GetWindowDrawList();
+                Vector2 p = ImGui.GetCursorScreenPos();
+                const float badge = 40f;
+                var c = new Vector2(p.X + w * 0.5f, p.Y + badge * 0.5f);
+                dl.AddCircleFilled(c, badge * 0.5f, ImGui.ColorConvertFloat4ToU32(FbNeutral800), 32);
+                DrawGlyphAtOn(dl, FontAwesomeIcon.Ban, c - new Vector2(badge * 0.5f), badge, FbSlate400, UiIconRow);
+                ImGui.Dummy(new Vector2(w, badge + 6f));
+
+                using (UiTitleFont.Push())
+                    FbCentredText(dl, p.X, w, "The board has retired", FbWhite);
+
+                ImGui.Dummy(new Vector2(0, Space.Tight));
+
+                using (UiHelpFont.Push())
+                    DrawCentredWrapped(PfRetirement.Explanation, w - FbPad * 2f, FbSlate400);
             });
         }
 
