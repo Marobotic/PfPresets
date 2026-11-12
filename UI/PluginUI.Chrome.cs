@@ -94,11 +94,6 @@ namespace PfPresets
                 tabs.Add(("My Profile", FontAwesomeIcon.Star, MainTab.Ratings));
                 tabs.Add(("Clears", FontAwesomeIcon.Trophy, MainTab.Achievements));
 
-                // Every listing plugin users have seen, and every party they are in. Community
-                // like the two above: it is built out of what other installs share.
-                if (Board != null)
-                    tabs.Add(("Party Finder", FontAwesomeIcon.Binoculars, MainTab.PartyFinder));
-
                 TickUnreadBadge();
             }
 
@@ -125,8 +120,7 @@ namespace PfPresets
             // that is no longer in the list. The same applies to any extra that has just been
             // switched off: land on something that exists rather than on a blank body.
             if (!config.CommunityEnabled
-                && (activeTab == MainTab.Ratings || activeTab == MainTab.Achievements
-                    || activeTab == MainTab.PartyFinder))
+                && (activeTab == MainTab.Ratings || activeTab == MainTab.Achievements))
                 activeTab = MainTab.Presets;
 
             if (!tabs.Exists(t => t.Item3 == activeTab))
@@ -1037,7 +1031,6 @@ namespace PfPresets
                 MainTab.Ratings => "My Profile",
                 MainTab.Achievements => "Clears",
                 MainTab.Vote => "Vote",
-                MainTab.PartyFinder => "Party Finder",
                 MainTab.Feedback => "Feedback",
                 MainTab.Settings => SettingsPages() is { Count: > 0 } sp
                     ? sp[Math.Clamp(settingsPage, 0, sp.Count - 1)].Label

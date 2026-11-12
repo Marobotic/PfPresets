@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Core\PartyComposition.cs" Link="PartyComposition.cs" />
+    <Compile Include="..\Data\JobData.cs" Link="JobData.cs" />
+    <Compile Include="..\Data\JobMasks.cs" Link="JobMasks.cs" />
+    <Compile Include="..\Data\RoleType.cs" Link="RoleType.cs" />
+  </ItemGroup>
+</Project>

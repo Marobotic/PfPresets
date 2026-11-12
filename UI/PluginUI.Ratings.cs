@@ -122,11 +122,10 @@ namespace PfPresets
         /// It was "Achievements (beta)" for a day, which made the longest label in the strip forty
         /// per cent longer than it needed to be and pushed the whole row into its icons-only tier
         /// on any window narrow enough to have a strip at all. The word is a status, not a name.
-        /// Clears has graduated; the Party Finder tab is the newest thing here.
+        /// Clears has graduated.
         /// </summary>
         private static string? StatusChipFor(MainTab tab) => tab switch
         {
-            MainTab.PartyFinder => "ALPHA",
             _ => null,
         };
 

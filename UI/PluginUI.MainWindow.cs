@@ -255,12 +255,6 @@ namespace PfPresets
                 return;
             }
 
-            if (activeTab == MainTab.PartyFinder && config.CommunityEnabled)
-            {
-                DrawPartyFinderTab();
-                return;
-            }
-
             if (activeTab == MainTab.Feedback)
             {
                 DrawFeedbackTab();

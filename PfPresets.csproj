@@ -59,6 +59,9 @@
     <Compile Remove="scratch\**" />
     <Content Remove="scratch\**" />
     <None Include="scratch\**" />
+    <Compile Remove="PartyComposition.Tests\**\*.cs" />
+    <Content Remove="PartyComposition.Tests\**\*" />
+    <None Include="PartyComposition.Tests\**\*" />
   </ItemGroup>
 
   <ItemGroup>

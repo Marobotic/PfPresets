@@ -57,7 +57,6 @@ namespace PfPresets
             MainTab.Presets => "users",
             MainTab.Ratings => "user",
             MainTab.Achievements => "trophy",
-            MainTab.PartyFinder => "compass",
             MainTab.Vote => "check-square",
             MainTab.Feedback => "message-square",
             MainTab.Settings => "settings",

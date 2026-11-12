@@ -1,396 +1,373 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
+using System.Linq;
 using System.Threading.Tasks;
-using FFXIVClientStructs.FFXIV.Client.Game.Group;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace PfPresets
 {
     /// <summary>
-    /// The locked-slot auto-adjuster: while you recruit as party leader, watch for a member
-    /// leaving; five seconds later, read the listing that is actually up and broaden any seat that
-    /// has been left locked to a single job. Reuses the Auto Refresher's open/edit/recruit plumbing
-    /// (<see cref="OpenOwnListing"/>, <see cref="WaitForAddonAndClickButton"/>).
+    /// Restores vacant recruitment seats after party members leave. The roster records each
+    /// identity with the job and category of the seat they joined, then batches departures before
+    /// reading the game's settled seating and listing masks.
     ///
-    /// THE WHOLE CYCLE IS "SCOUT, THEN DECIDE", and it is written that way because the version
-    /// before it decided first and looked afterwards. It opened the listing on every leave, and
-    /// once it was in there it filled every seat it could not account for from a fresh 2T/2H/4D
-    /// composition - which is a statement about a party that does not exist. A listing with a
-    /// healer omitted, one healer in it, and that healer leaving came back out of this as five DPS
-    /// seats: the omission had been overwritten, the roles reshuffled, and the listing re-posted
-    /// for a party nobody had asked for.
+    /// SCOUT, THEN DECIDE. The adjuster reads the current roster and vacant seats before opening
+    /// the listing, then recomputes the complete plan again on the frame that submits the edit.
+    /// Members who remain in the party are never edited.
     ///
-    /// So there are two hard rules here now, and every part of this file follows from them:
+    /// RESTORE WHAT WAS POSTED. When the plugin knows the posted masks, every vacated seat returns
+    /// to that exact mask. This preserves flexible healer/DPS seats and the double-caster melee
+    /// seat. Without a remembered post, composition math supplies the missing categories, while a
+    /// broad live mask that already accepts its assigned role stays broad.
     ///
-    ///   1. A SEAT IS ONLY EVER WIDENED, NEVER INVENTED. The only edit this makes is taking a seat
-    ///      locked to exactly one job and opening it up to that job's role. A mask of zero - which
-    ///      is what an omitted seat is, and the only thing an omitted seat is - is never written
-    ///      to, so an omission cannot come back however many people leave.
-    ///   2. NOTHING TO WIDEN MEANS NOTHING HAPPENS. The listing is read where it stands, before
-    ///      any window is opened. If every seat already advertises a role, the listing is already
-    ///      right and re-posting it would interrupt recruitment to change nothing.
+    /// OMITTED STAYS OMITTED. A zero mask is not a vacant seat. It is excluded from planning and
+    /// is never written. After posting, the validator re-reads member seating and masks, and a
+    /// bounded retry recomputes the whole plan if the exact target composition is not restored.
     /// </summary>
     public partial class PfAutomation
     {
-        // Party-membership watch state. -1 means "not initialised / not currently recruiting".
-        private int lastPartyMemberCount = -1;
-        private bool slotAdjustScheduled = false;
-        private long slotAdjustDueTime = 0;
-
-        /// <summary>Delay between a member leaving and the adjust firing, so the game and the
-        /// listing have settled first.</summary>
         private const long SlotAdjustDelayMs = 5000;
+        private const int MaxCompositionAttempts = 3;
+        private readonly PartyComposition slotRoster = new();
+        private readonly List<CompositionMember> pendingDepartures = new();
+        private CompositionRole[]? targetRoles;
+        private CompositionRole?[]? targetSeatRoles;
+        private ulong[]? targetIntentSnapshot;
+        private int targetListingRevision = -1;
+        private bool targetUsesIntendedMasks;
+        private HashSet<ulong> currentSlotMemberIds = new();
+        private bool slotAdjustScheduled;
+        private long slotAdjustDueTime;
 
-        /// <summary>
-        /// The first seat this may touch, as an index into the eight slot flags.
-        ///
-        /// Slot 1 is the leader's own, and the game keeps it locked to whatever job the leader is
-        /// standing there on. Widening it to a role says the party is looking for another one of
-        /// you - it is not, you are already in it - and the old code did exactly that on every
-        /// single run, because a seat locked to one job is precisely what slot 1 always is.
-        /// </summary>
-        private const int FirstAdjustableSlot = 1;
-
-        /// <summary>
-        /// Called every framework update. Tracks the party size while you recruit as leader and,
-        /// when it drops (a member left), schedules a one-shot scout 5 seconds later.
-        /// </summary>
+        /// <summary>Observe every party change, batch departures briefly, then reconcile from scratch.</summary>
         public void UpdateLockedSlotAdjuster()
         {
             if (disposed || !config.AutoAdjustLockedJobsEnabled || !IsRecruiting() || !IsPartyLeader())
             {
-                // Not eligible: forget the tracked size and drop any pending adjust so we don't
-                // fire it against a stale party once conditions change.
-                lastPartyMemberCount = -1;
+                slotRoster.Clear();
+                pendingDepartures.Clear();
+                targetRoles = null;
+                targetSeatRoles = null;
+                targetIntentSnapshot = null;
+                targetListingRevision = -1;
+                currentSlotMemberIds.Clear();
                 slotAdjustScheduled = false;
                 return;
             }
 
-            int count = GetPartyMemberCount();
-            if (lastPartyMemberCount >= 0 && count < lastPartyMemberCount)
+            if (!RefreshTargetComposition())
+                return;
+
+            var snapshot = ReadRosterSnapshot(targetUsesIntendedMasks ? targetSeatRoles : null, out var presentIds);
+            currentSlotMemberIds = presentIds;
+            var leavers = slotRoster.Observe(snapshot);
+            if (leavers.Count > 0)
             {
-                // A member left. (Re)arm the timer; repeated leaves debounce to 5s after the last.
+                pendingDepartures.AddRange(leavers);
                 slotAdjustScheduled = true;
                 slotAdjustDueTime = Environment.TickCount64 + SlotAdjustDelayMs;
-                pluginLog.Information($"[SlotAdjuster] Party member left ({lastPartyMemberCount} -> {count}); scouting the listing in 5s.");
+                pluginLog.Information($"[SlotAdjuster] {leavers.Count} member(s) left; batching composition check for 5s.");
             }
-            lastPartyMemberCount = count;
 
             if (slotAdjustScheduled && Environment.TickCount64 >= slotAdjustDueTime)
             {
-                // Only clear the flag once the scout has actually run; if a refresh is mid-flight
-                // ScoutAndAdjust returns false and we retry on a later frame.
                 if (ScoutAndAdjust())
+                {
                     slotAdjustScheduled = false;
+                    if (!isRefreshExecuting) pendingDepartures.Clear();
+                }
             }
-        }
-
-        /// <summary>Total members in the current party (local or cross-world), including yourself.</summary>
-        private unsafe int GetPartyMemberCount()
-        {
-            var crossRealmProxy = InfoProxyCrossRealm.Instance();
-            if (crossRealmProxy != null && crossRealmProxy->IsInCrossRealmParty)
+            else if (!slotAdjustScheduled && !isRefreshExecuting && pendingDepartures.Count > 0)
             {
-                int total = 0;
-                for (int i = 0; i < crossRealmProxy->GroupCount; i++)
-                    total += crossRealmProxy->CrossRealmGroups[i].GroupMemberCount;
-                return total;
+                pendingDepartures.Clear();
             }
-
-            var groupManager = GroupManager.Instance();
-            return groupManager != null ? (int)groupManager->MainGroup.MemberCount : 0;
         }
 
-        /// <summary>
-        /// One seat this run intends to change: where it is, and what it becomes.
-        /// </summary>
+        private unsafe bool RefreshTargetComposition()
+        {
+            var agent = AgentLookingForGroup.Instance();
+            if (agent == null) return false;
+            ulong* slotFlags = (ulong*)((byte*)&agent->StoredRecruitmentInfo + OffsetSlotFlags);
+            ulong[]? intent = intendedSeats?.ToArray();
+            if (targetListingRevision == ListingRevision && SameMasks(targetIntentSnapshot, intent))
+                return true;
+
+            var seatRoles = new CompositionRole?[8];
+            var target = new List<CompositionRole>();
+            if (intent != null)
+            {
+                for (int i = 0; i < seatRoles.Length; i++)
+                {
+                    ulong mask = intent[i];
+                    if (mask == 0) continue;
+                    var accepted = PartyComposition.RoleForMask(mask);
+                    if (accepted.Count == 0)
+                    {
+                        pluginLog.Warning($"[SlotAdjuster] Can't classify intended slot {i + 1} mask {mask:X}; composition adjustment is paused.");
+                        return false;
+                    }
+                    var preferred = StandardRoleAt(i);
+                    var role = accepted.Contains(preferred) ? preferred : accepted.OrderBy(r => (int)r).First();
+                    seatRoles[i] = role;
+                    target.Add(role);
+                }
+                targetSeatRoles = seatRoles;
+                targetUsesIntendedMasks = true;
+            }
+            else
+            {
+                target.AddRange(StandardComposition());
+                for (int i = 1; i < 8; i++)
+                    if (slotFlags[i] == 0) target.Remove(StandardRoleAt(i));
+                targetSeatRoles = null;
+                targetUsesIntendedMasks = false;
+            }
+
+            targetRoles = target.ToArray();
+            targetIntentSnapshot = intent;
+            targetListingRevision = ListingRevision;
+            return targetRoles.Length > 0;
+        }
+
+        private static bool SameMasks(ulong[]? left, ulong[]? right)
+            => left == null ? right == null : right != null && left.SequenceEqual(right);
+
+        private static IReadOnlyList<CompositionRole> StandardComposition() => new[]
+        {
+            CompositionRole.Tank, CompositionRole.Tank,
+            CompositionRole.PureHealer, CompositionRole.BarrierHealer,
+            CompositionRole.MeleeDps, CompositionRole.MeleeDps,
+            CompositionRole.PhysicalRangedDps, CompositionRole.MagicalRangedDps,
+        };
+
+        private static CompositionRole StandardRoleAt(int slot) => slot switch
+        {
+            0 or 1 => CompositionRole.Tank,
+            2 => CompositionRole.PureHealer,
+            3 => CompositionRole.BarrierHealer,
+            4 or 5 => CompositionRole.MeleeDps,
+            6 => CompositionRole.PhysicalRangedDps,
+            _ => CompositionRole.MagicalRangedDps,
+        };
+
+        private static CompositionRole? RoleForJob(uint jobId)
+        {
+            var job = JobData.FindById(jobId);
+            if (job == null) return null;
+            return job.Category switch
+            {
+                JobCategory.Tank => CompositionRole.Tank,
+                JobCategory.PureHealer => CompositionRole.PureHealer,
+                JobCategory.BarrierHealer => CompositionRole.BarrierHealer,
+                JobCategory.MeleeDPS => CompositionRole.MeleeDps,
+                JobCategory.PhysRangedDPS => CompositionRole.PhysicalRangedDps,
+                JobCategory.MagicRangedDPS => CompositionRole.MagicalRangedDps,
+                _ => null,
+            };
+        }
+
+        private unsafe List<CompositionMember> ReadRosterSnapshot(CompositionRole?[]? seatRoles, out HashSet<ulong> ids)
+        {
+            ids = new HashSet<ulong>();
+            var result = new List<CompositionMember>();
+            var agent = AgentLookingForGroup.Instance();
+            var seated = agent != null ? agent->StoredRecruitmentInfo.MemberContentIds : default;
+
+            var self = GetLocalPartyMember();
+            if (self is { } me && me.ContentId != 0)
+            {
+                ids.Add(me.ContentId);
+                uint joinedJob = JoinedJob(me.ContentId, me.JobId);
+                int seatIndex = SeatIndex(seated, me.ContentId);
+                var role = SeatRole(seatRoles, seatIndex) ?? RoleForJob(joinedJob) ?? StandardRoleAt(0);
+                result.Add(new CompositionMember(MemberIdentity(me.ContentId, me.Name, me.HomeWorldId),
+                    joinedJob, role, seatIndex));
+            }
+            foreach (var member in GetOtherPartyMemberDetails())
+            {
+                if (member.IsSupportNpc) continue;
+                if (member.ContentId != 0) ids.Add(member.ContentId);
+                uint joinedJob = JoinedJob(member.ContentId, member.JobId);
+                int seatIndex = SeatIndex(seated, member.ContentId);
+                var role = SeatRole(seatRoles, seatIndex) ?? RoleForJob(joinedJob) ?? StandardRoleAt(7);
+                result.Add(new CompositionMember(MemberIdentity(member.ContentId, member.Name, member.HomeWorldId),
+                    joinedJob, role, seatIndex));
+            }
+            return result;
+        }
+
+        private static string MemberIdentity(ulong contentId, string name, uint world)
+            => contentId != 0 ? $"cid:{contentId}" : $"{name}@{world}";
+
+        private static int SeatIndex(ReadOnlySpan<ulong> seated, ulong contentId)
+        {
+            if (contentId == 0) return -1;
+            for (int i = 0; i < seated.Length && i < 8; i++)
+                if (seated[i] == contentId) return i;
+            return -1;
+        }
+
+        private static CompositionRole? SeatRole(CompositionRole?[]? roles, int seatIndex)
+            => roles != null && seatIndex >= 0 && seatIndex < roles.Length ? roles[seatIndex] : null;
+
+        private CompositionRole? DepartedRoleForSeat(int seatIndex)
+        {
+            foreach (var member in pendingDepartures)
+                if (member.SlotIndex == seatIndex) return member.SlotRole;
+            return null;
+        }
+
         private readonly record struct SlotEdit(int Index, ulong Mask, string Reason);
 
-        // ══════════════════════════════════════════════════════════
-        //  STEP 1 - SCOUT
-        // ══════════════════════════════════════════════════════════
-
-        /// <summary>
-        /// Reads the listing as it stands and, if anything wants widening, starts the edit.
-        ///
-        /// Called from the framework update, so the native read below is already on the framework
-        /// thread and needs no marshalling of its own.
-        /// </summary>
-        /// <returns>True when the scout ran - whether or not it found anything to do. False only
-        /// when something else is already driving the listing, so the caller retries later.</returns>
         private bool ScoutAndAdjust()
         {
-            if (isRefreshExecuting || disposed || IsCoordinationBusy)
-                return false;
-
+            if (isRefreshExecuting || disposed || IsCoordinationBusy) return false;
             var plan = ScoutListingSlots();
-
+            if (plan == null) return true;
             if (plan.Count == 0)
             {
-                // THE LISTING IS LEFT ALONE, and this is the branch that did not exist before.
-                // Every seat either advertises a role already or is closed, which means the seat
-                // the leaver vacated is being recruited for correctly right now. Opening the
-                // listing to re-post it identically would only take recruitment down for a few
-                // seconds and push it back to the bottom of everybody's list.
-                pluginLog.Information("[SlotAdjuster] Nothing locked to a single job; leaving the listing up as it is.");
+                pluginLog.Information("[SlotAdjuster] Current open seats already match the target composition.");
                 return true;
             }
-
-            return ExecuteSlotAdjustTask(plan);
+            return ExecuteSlotAdjustTask();
         }
 
-        /// <summary>
-        /// The vacant seats that are not what they should be, and what they go back to.
-        ///
-        /// VACANT, FROM THE GAME'S OWN SEATING. The recruitment records which member sits in which
-        /// seat, so a seat whose member is still in the party is never touched - the old version
-        /// widened every single-job seat on any leave, including ones whose people had not gone.
-        ///
-        /// RESTORED, NOT GUESSED. A vacated seat goes back to what this plugin posted it as (see
-        /// intendedSeats) - the healer seat is a healer seat again, however a Black Mage came to be
-        /// sitting in it. Guessing the role from the last occupant is how a listing lost its healer
-        /// and gained a fifth DPS, three separate times.
-        ///
-        /// OMITTED STAYS OMITTED. A seat posted as omitted is zero in the intended layout and is
-        /// never given a mask; a seat that is zero now is never written to either. Only
-        /// coordination ever opens an omitted seat.
-        ///
-        /// With no posted layout on record (a listing posted by hand, or a plugin reload since),
-        /// a vacant seat left locked to one job is widened to that job's sub-category, as before.
-        /// </summary>
-        private unsafe List<SlotEdit> ScoutListingSlots()
+        /// <summary>Build one complete plan, restoring posted masks or deriving roles when no post is remembered.</summary>
+        private unsafe List<SlotEdit>? ScoutListingSlots()
         {
-            var plan = new List<SlotEdit>();
-
             var agent = AgentLookingForGroup.Instance();
-            if (agent == null)
-                return plan;
-
-            ulong* pSlotFlags = (ulong*)((byte*)&agent->StoredRecruitmentInfo + OffsetSlotFlags);
+            if (agent == null || targetRoles == null) return null;
+            ulong* slotFlags = (ulong*)((byte*)&agent->StoredRecruitmentInfo + OffsetSlotFlags);
             var seated = agent->StoredRecruitmentInfo.MemberContentIds;
-
-            // Who is still here, and - for when the seating is not recorded - which jobs.
-            var present = new HashSet<ulong> { playerState.ContentId };
-            var jobsHere = new Dictionary<uint, int>();
-            foreach (var m in GetOtherPartyMemberDetails())
+            var present = slotRoster.Members.Select(m => m.SlotRole).ToArray();
+            var open = new List<VacantCompositionSeat>();
+            for (int i = 1; i < 8 && i < seated.Length; i++)
             {
-                if (m.ContentId != 0)
-                    present.Add(m.ContentId);
-                uint job = JoinedJob(m.ContentId, m.JobId);
-                jobsHere[job] = jobsHere.GetValueOrDefault(job) + 1;
+                if (seated[i] != 0 && currentSlotMemberIds.Contains(seated[i])) continue;
+                if (targetUsesIntendedMasks)
+                {
+                    if (targetSeatRoles == null || !targetSeatRoles[i].HasValue || intendedSeats == null || intendedSeats[i] == 0)
+                        continue;
+                    open.Add(new VacantCompositionSeat(i, slotFlags[i]));
+                }
+                else if (slotFlags[i] != 0)
+                {
+                    open.Add(new VacantCompositionSeat(i, slotFlags[i], DepartedRoleForSeat(i)));
+                }
+            }
+            var plan = PartyComposition.PlanOpenSeats(targetRoles, present, open, targetUsesIntendedMasks ? intendedSeats : null);
+            if (plan == null)
+            {
+                var warning = $"The Party Finder slots do not balance with the current party ({targetRoles.Length} target, {present.Length} present, {open.Count} open) after {pendingDepartures.Count} departure(s). No slots were changed.";
+                pluginLog.Warning($"[SlotAdjuster] {warning}");
+                chatGui.Print($"[PfPresets] Warning: {warning}");
+                return null;
             }
 
-            bool seatingKnown = false;
-            for (int i = 0; i < 8 && i < seated.Length; i++)
-                seatingKnown |= seated[i] != 0;
-
-            var intended = intendedSeats;
-
-            for (int i = FirstAdjustableSlot; i < 8; i++)
-            {
-                ulong mask = pSlotFlags[i];
-                if (mask == 0)
-                    continue;                                     // closed or omitted - never touched
-
-                // Occupied: the member recorded in it is still in the party. Without a recorded
-                // seating, a seat locked to a job somebody here still holds counts as theirs.
-                bool occupied;
-                if (seatingKnown)
-                {
-                    occupied = i < seated.Length && seated[i] != 0 && present.Contains(seated[i]);
-                }
-                else
-                {
-                    occupied = false;
-                    if ((mask & (mask - 1)) == 0)
-                    {
-                        uint job = JobMasks.GetJobIdFromGameBit(BitOperations.TrailingZeroCount(mask));
-                        if (jobsHere.TryGetValue(job, out int left) && left > 0)
-                        {
-                            jobsHere[job] = left - 1;
-                            occupied = true;
-                        }
-                    }
-                }
-                if (occupied)
-                    continue;
-
-                if (intended != null)
-                {
-                    ulong want = intended[i];
-                    if (want == 0 || want == mask)
-                        continue;                                 // omitted as posted, or already right
-                    plan.Add(new SlotEdit(i, want, "back to the seat as posted"));
-                    continue;
-                }
-
-                if ((mask & (mask - 1)) != 0)
-                    continue;                                     // already broader than one job
-
-                ulong widened = WidenSingleJobMask(mask, out string reason);
-                if (widened == 0 || widened == mask)
-                    continue;
-
-                plan.Add(new SlotEdit(i, widened, reason));
-            }
-
-            if (plan.Count > 0)
-            {
-                var seats = new List<string>(plan.Count);
-                foreach (var edit in plan)
-                    seats.Add($"slot {edit.Index + 1} ({edit.Reason})");
-                pluginLog.Information($"[SlotAdjuster] Scouted {plan.Count} vacant seat(s) to restore: {string.Join(", ", seats)}.");
-            }
-
-            return plan;
+            return plan.Select(edit => new SlotEdit(edit.Index, edit.Mask, $"restore {edit.Mask:X}" )).ToList();
         }
 
-        /// <summary>
-        /// What a seat locked to one job opens up to: that job's sub-category - White Mage to regen
-        /// healers, Red Mage to casters, Viper to melee.
-        ///
-        /// The sub-category rather than the plain role, because it is strictly more specific and
-        /// keeps the pure/barrier healer split the composition cares about.
-        ///
-        /// A bit that maps to no job we know - a crafter somebody was standing on, or a job added
-        /// by a patch this build predates - opens the seat to every job instead. It is still one
-        /// seat being changed and no other, which is the rule that matters; the alternative is a
-        /// seat pinned to a job nobody is going to apply on, stuck that way for the life of the
-        /// listing.
-        /// </summary>
-        private static ulong WidenSingleJobMask(ulong mask, out string reason)
-        {
-            int gameBit = BitOperations.TrailingZeroCount(mask);
-            var job = JobData.FindById(JobMasks.GetJobIdFromGameBit(gameBit));
-
-            if (job == null)
-            {
-                reason = $"unknown job (bit {gameBit}) -> any job";
-                return JobMasks.ToGameMask(JobMasks.AllJobsMask);
-            }
-
-            reason = $"{job.Name} -> {DisplayNames.GetCategoryName(job.Category)}";
-            return JobMasks.ToGameMask(JobMasks.GetCategoryMask(job.Category));
-        }
-
-        // ══════════════════════════════════════════════════════════
-        //  STEP 2 - EDIT AND RE-POST
-        // ══════════════════════════════════════════════════════════
-
-        /// <summary>
-        /// Opens the listing, presses Edit, applies the scouted widenings and re-posts. Runs as a
-        /// background task (the windows take time to open); every game interaction still happens on
-        /// the framework thread. Returns false without starting if a refresh/adjust is already
-        /// running or the plugin is unloading.
-        /// </summary>
-        private bool ExecuteSlotAdjustTask(List<SlotEdit> plan)
+        private bool ExecuteSlotAdjustTask()
         {
             if (isRefreshExecuting || disposed) return false;
             isRefreshExecuting = true;
-
             Task.Run(async () =>
             {
                 try
                 {
-                    pluginLog.Information($"[SlotAdjuster] Widening {plan.Count} locked seat(s)...");
-
-                    // 1. Open the player's own recruitment detail window.
-                    if (!await OpenOwnListing()) return;
-
-                    // 2. Wait for the detail window, then press Edit (button 109).
-                    if (!await WaitForAddonAndClickButton("LookingForGroupDetail", 109, "Edit"))
-                        return;
-
-                    // 3. Wait for the recruitment criteria window, apply the widenings in memory,
-                    //    then press Recruit/Apply (button 113) on the same frame to re-post.
-                    if (!await WaitForConditionAndAdjustThenRecruit())
-                        return;
-
-                    // 4. Confirm the party-composition warning if the game raises it.
-                    await ConfirmCompositionDialogAsync();
-
-                    pluginLog.Information("[SlotAdjuster] Listing re-posted with the widened seat(s).");
+                    for (int attempt = 1; attempt <= MaxCompositionAttempts; attempt++)
+                    {
+                        if (!await OpenOwnListing()) return;
+                        if (!await WaitForAddonAndClickButton("LookingForGroupDetail", 109, "Edit")) return;
+                        if (!await WaitForConditionAndAdjustThenRecruit()) return;
+                        await ConfirmCompositionDialogAsync();
+                        await Task.Delay((int)SlotAdjustDelayMs);
+                        bool valid = await framework.RunOnFrameworkThread(ValidateCurrentComposition);
+                        if (valid)
+                        {
+                            pluginLog.Information($"[SlotAdjuster] Composition validated on attempt {attempt}.");
+                            return;
+                        }
+                        if (attempt == MaxCompositionAttempts)
+                        {
+                            pluginLog.Warning("[SlotAdjuster] Listing still does not match the target composition after 3 attempts.");
+                            chatGui.Print("[PfPresets] Warning: the Party Finder slots could not be restored to the target composition after 3 attempts.");
+                            return;
+                        }
+                        pluginLog.Warning($"[SlotAdjuster] Composition check failed on attempt {attempt}; recomputing and retrying.");
+                    }
                 }
                 catch (Exception ex)
                 {
-                    pluginLog.Error(ex, "[SlotAdjuster] Error during locked-slot adjustment.");
+                    pluginLog.Error(ex, "[SlotAdjuster] Error during composition adjustment.");
                 }
-                finally
-                {
-                    isRefreshExecuting = false;
-                }
+                finally { isRefreshExecuting = false; }
             });
             return true;
         }
 
-        /// <summary>
-        /// Polls (off-thread) until the recruitment criteria window is up and its Recruit button is
-        /// enabled, then - on that same framework frame - applies the widenings and clicks Recruit.
-        /// Writing the slot flags on the click frame (mirroring how the apply flow re-asserts the
-        /// duty id at submit) ensures the game reads the widened masks.
-        /// </summary>
         private async Task<bool> WaitForConditionAndAdjustThenRecruit()
         {
             for (int i = 0; i < 100; i++)
             {
                 if (disposed) return false;
-
                 bool clicked = await framework.RunOnFrameworkThread(() =>
                 {
                     unsafe
                     {
                         var addon = (AtkUnitBase*)(nint)gameGui.GetAddonByName("LookingForGroupCondition");
                         if (addon == null || !addon->IsVisible) return false;
-                        var btn = addon->GetComponentButtonById(113);
-                        if (btn == null || !btn->IsEnabled) return false;
-
-                        // RE-SCOUTED HERE, NOT REPLAYED. Several seconds pass between the scout
-                        // and this frame - the criteria window has to open, and somebody can join
-                        // or leave in the meantime - so the plan is rebuilt against the listing
-                        // as it is right now rather than against the one that triggered the run.
-                        int changed = ApplyScoutedEdits();
-                        intendedWritePending = intendedSeats != null;
-                        pluginLog.Information($"[SlotAdjuster] Applied {changed} slot change(s); re-posting.");
-                        return AtkHelpers.ClickAddonButton(addon, btn);
+                        var button = addon->GetComponentButtonById(113);
+                        if (button == null || !button->IsEnabled) return false;
+                        var edits = ScoutListingSlots();
+                        if (edits == null) return false;
+                        var agent = AgentLookingForGroup.Instance();
+                        if (agent == null) return false;
+                        ulong* flags = (ulong*)((byte*)&agent->StoredRecruitmentInfo + OffsetSlotFlags);
+                        foreach (var edit in edits)
+                        {
+                            flags[edit.Index] = edit.Mask;
+                            pluginLog.Information($"[SlotAdjuster] Slot {edit.Index + 1}: {edit.Reason}.");
+                        }
+                        intendedWritePending = targetUsesIntendedMasks;
+                        return AtkHelpers.ClickAddonButton(addon, button);
                     }
                 });
-                if (clicked)
-                {
-                    pluginLog.Information("[SlotAdjuster] Clicked Recruit button.");
-                    return true;
-                }
+                if (clicked) return true;
                 await Task.Delay(50);
             }
             pluginLog.Warning("[SlotAdjuster] Timed out waiting for the Recruit button (LookingForGroupCondition).");
             return false;
         }
 
-        /// <summary>
-        /// Writes the widened masks into StoredRecruitmentInfo and returns how many seats moved.
-        ///
-        /// Nothing but the seats the scout named, and the scout only ever names seats that already
-        /// hold a single job. Every other seat in the listing - closed, omitted, role-filtered, or
-        /// the leader's own - is left exactly as the game and the preset left it.
-        /// </summary>
-        private unsafe int ApplyScoutedEdits()
+        private unsafe bool ValidateCurrentComposition()
         {
+            if (!RefreshTargetComposition() || targetRoles == null) return false;
             var agent = AgentLookingForGroup.Instance();
-            if (agent == null) return 0;
-
-            ulong* pSlotFlags = (ulong*)((byte*)&agent->StoredRecruitmentInfo + OffsetSlotFlags);
-
-            int changed = 0;
-            foreach (var edit in ScoutListingSlots())
+            if (agent == null) return false;
+            ulong* flags = (ulong*)((byte*)&agent->StoredRecruitmentInfo + OffsetSlotFlags);
+            var seated = agent->StoredRecruitmentInfo.MemberContentIds;
+            var snapshot = ReadRosterSnapshot(targetUsesIntendedMasks ? targetSeatRoles : null, out var presentIds);
+            pendingDepartures.AddRange(slotRoster.Observe(snapshot));
+            currentSlotMemberIds = presentIds;
+            var present = slotRoster.Members.Select(m => m.SlotRole).ToList();
+            var open = new List<VacantCompositionSeat>();
+            for (int i = 1; i < 8 && i < seated.Length; i++)
             {
-                pSlotFlags[edit.Index] = edit.Mask;
-                changed++;
-                pluginLog.Information($"[SlotAdjuster] Slot {edit.Index + 1}: {edit.Reason}.");
+                if (seated[i] != 0 && currentSlotMemberIds.Contains(seated[i])) continue;
+                if (targetUsesIntendedMasks)
+                {
+                    if (targetSeatRoles == null || !targetSeatRoles[i].HasValue || intendedSeats == null || intendedSeats[i] == 0)
+                        continue;
+                }
+                else if (flags[i] == 0)
+                {
+                    continue;
+                }
+                open.Add(new VacantCompositionSeat(i, flags[i], targetUsesIntendedMasks ? null : DepartedRoleForSeat(i)));
             }
-
-            return changed;
+            return PartyComposition.ValidateSeats(targetRoles, present, open, targetUsesIntendedMasks ? intendedSeats : null);
         }
     }
 }

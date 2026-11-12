@@ -1,4 +1,4 @@
-#if PFP_RATINGS
+﻿#if PFP_RATINGS
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -93,178 +93,10 @@ namespace PfPresets
         /// tabs, and doing that mid-enumeration is how the search results once crashed.</summary>
         private CharacterIdentity? pfBoardClickedProfile;
 
-        /// <summary>Cards naming their data centre. Off: the board is one data centre at a time.</summary>
-        private bool pfBoardAcrossDcs;
 
 
-        private void DrawPartyFinderTab()
-        {
-            // A private listing's password prompt, when a Join or Apply press has asked for one.
-            DrawPfPasswordPrompt();
 
-            var board = Board;
-            if (board == null || !config.CommunityEnabled)
-                return;
-
-            // One centred column, like the mockup's max-w-4xl, at the plugin's scale.
-            float avail = ImGui.GetContentRegionAvail().X;
-            float width = Math.Max(160f, avail - FeedMargin * 2f);
-            float column = MathF.Min(width, PfColumnMax);
-            float inset = FeedMargin + (width - column) * 0.5f;
-            width = column;
-
-            ImGui.Indent(inset);
-            ImGui.Dummy(new Vector2(0, Space.Gutter));
-
-            // THE BOARD IS OVER. Everything below this point talks to the PF endpoints, so none of
-            // it runs after the deadline - not drawing it is the least of it. See PfRetirement.
-            if (PfRetirement.Over)
-            {
-                DrawPfRetired(width);
-                ImGui.Unindent(inset);
-                return;
-            }
-
-            board.EnsureFresh();
-
-            // The options live in Settings > PF Radar now. What is left here is the one line that
-            // can matter mid-evening: why coordination is waiting, when it is.
-            if (config.PfCoordinationEnabled && Coordination?.Host == null && pfAutomation.IsRecruiting()
-                && Coordination?.HostStatus is { Length: > 0 } why)
-            {
-                using (UiHelpFont.Push())
-                {
-                    ImGui.SetCursorPosX(ImGui.GetCursorPosX() + FbPad);
-                    ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width - FbPad * 2f);
-                    ImGui.TextColored(FbSlate400, why);
-                    ImGui.PopTextWrapPos();
-                }
-            }
-
-            DrawSectionCaption("BOARD");
-            ImGui.Dummy(new Vector2(0, Space.Tight));
-
-            var response = board.Board;
-
-            pfBoardAcrossDcs = false;
-            DrawPfBoardDcPicker(board, response, width);
-            DrawPfBoardSearchRow(board, width);
-
-            ImGui.Dummy(new Vector2(0, Space.Gap));
-
-            if (response == null)
-            {
-                if (board.LastError != null)
-                    DrawPfBoardNotice(width, "Trying again shortly.", "Couldn't reach the server", FontAwesomeIcon.ExclamationTriangle);
-                else
-                    DrawPfBoardNotice(width, "Fetching the latest listings.", "Loading the board", FontAwesomeIcon.SyncAlt);
-                ImGui.Unindent(inset);
-                return;
-            }
-
-            var source = response.Listings;
-            var shown = FilterPfBoard(source);
-
-            // The listings the board can show at all - read, and not yet full - so "12 of 40"
-            // counts the same things the list does, before a search narrows it.
-            int listed = source.Count(l => l.OnBoard && (l.SlotsTotal <= 0 || l.SlotsFilled < l.SlotsTotal));
-            DrawPfBoardStatusLine(board, response, shown.Count, listed, width);
-
-            ImGui.Dummy(new Vector2(0, Space.Tight));
-
-            if (shown.Count == 0)
-            {
-                DrawPfBoardNotice(width, pfBoardSearch.Length > 0
-                    ? "Try adjusting your search or the data centre."
-                    : "Nothing on this board yet. Open the Party Finder in game to fill it in.");
-                ImGui.Unindent(inset);
-                return;
-            }
-
-            pfBoardClickedProfile = null;
-
-            // PAGES OF FIFTY, like the game's own list. The page resets whenever what is being paged
-            // through changes - another data centre, another search - so it never points past the
-            // end of a shorter list.
-            int pageCount = Math.Max(1, (shown.Count + PfPageSize - 1) / PfPageSize);
-            string pageKey = $"{response.Dc}|{pfBoardSearch}";
-            if (pageKey != pfBoardPageKey)
-            {
-                pfBoardPageKey = pageKey;
-                pfBoardPage = 0;
-            }
-            pfBoardPage = Math.Clamp(pfBoardPage, 0, pageCount - 1);
-            var page = shown.Skip(pfBoardPage * PfPageSize).Take(PfPageSize).ToList();
-
-            float pagerH = pageCount > 1 ? PfPagerHeight : 0f;
-            // Measured against the rows, which sit beside the list's scrollbar - a page of compact
-            // rows nearly always scrolls.
-            if (config.PfBoardCompact)
-                DrawPfCompactHeader(width - (page.Count > 8 ? ImGui.GetStyle().ScrollbarSize : 0f));
-
-            ImGui.BeginChild("##PfBoardScroll", new Vector2(width, -Space.Gutter - pagerH), false);
-            try
-            {
-                if (pfBoardScrollTop)
-                {
-                    ImGui.SetScrollY(0f);
-                    pfBoardScrollTop = false;
-                }
-
-                float cardW = ImGui.GetContentRegionAvail().X;
-                foreach (var listing in page)
-                {
-                    // Compact: one line - unless the player has opened this one to read in full.
-                    string rowKey = $"{listing.LeaderName}@{listing.LeaderWorld}".ToLowerInvariant();
-                    if (config.PfBoardCompact && !pfOpenedRows.Contains(rowKey))
-                    {
-                        DrawPfCompactRow(listing, cardW, rowKey);
-                        ImGui.Dummy(new Vector2(0, PfCompactGap));
-                        continue;
-                    }
-
-                    // hover:border-white/10
-                    string cardKey = $"pfcard{listing.LeaderName}@{listing.LeaderWorld}";
-                    Vector2 at = ImGui.GetCursorScreenPos();
-                    bool hot = panelHeights.TryGetValue(cardKey, out float h)
-                        && ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(at, at + new Vector2(cardW, h));
-                    MeasuredPanel(cardKey, cardW, FbCard, new Vector4(1, 1, 1, hot ? 0.1f : 0.05f),
-                        PfCardRadius, PfCardPad, w => DrawPfBoardCard(listing, w));
-
-                    // An opened compact row folds back when its card is clicked - anywhere the card's own
-                    // buttons are not. Submitted after them, so they keep their clicks.
-                    if (config.PfBoardCompact && panelHeights.TryGetValue(cardKey, out float openH))
-                    {
-                        Vector2 after = ImGui.GetCursorScreenPos();
-                        ImGui.SetCursorScreenPos(at);
-                        if (ImGui.InvisibleButton($"##pffold{rowKey}", new Vector2(cardW, openH)))
-                            pfOpenedRows.Remove(rowKey);
-                        if (ImGui.IsItemHovered())
-                            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                        ImGui.SetCursorScreenPos(after);
-                    }
-                    ImGui.Dummy(new Vector2(0, config.PfBoardCompact ? PfCompactGap : PfCardGap));
-                }
-            }
-            finally
-            {
-                ImGui.EndChild();
-            }
-
-            if (pageCount > 1)
-                DrawPfBoardPager(width, pageCount, shown.Count);
-
-            ImGui.Unindent(inset);
-
-            if (pfBoardClickedProfile != null)
-            {
-                var who = pfBoardClickedProfile;
-                pfBoardClickedProfile = null;
-                OpenProfile(who);
-            }
-        }
-
-        // ── Pages ─────────────────────────────────────────────────
+        // â”€â”€ Pages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
         /// <summary>Listings on one page of the board - the game's own page size.</summary>
         private const int PfPageSize = 50;
@@ -272,7 +104,6 @@ namespace PfPresets
 
         private int pfBoardPage;
         private string pfBoardPageKey = string.Empty;
-        private bool pfBoardScrollTop;
 
         /// <summary>
         /// The pager under the board: round previous and next buttons either side of which
@@ -349,14 +180,13 @@ namespace PfPresets
             if (wanted != pfBoardPage)
             {
                 pfBoardPage = wanted;
-                pfBoardScrollTop = true;
             }
 
             ImGui.SetCursorScreenPos(p);
             ImGui.Dummy(new Vector2(width, PfPagerHeight));
         }
 
-        // ── Toolbar ───────────────────────────────────────────────
+        // â”€â”€ Toolbar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
         /// <summary>The board's column at its widest: the mockup's max-w-4xl at the plugin's scale.</summary>
         private const float PfColumnMax = 720f;
@@ -412,18 +242,7 @@ namespace PfPresets
 
         /// <summary>A segmented picker's width sized to its own labels - every segment as wide as the
         /// widest label plus room either side - capped at <paramref name="max"/>.</summary>
-        private float IosSegmentedFitWidth(string[] options, float max)
-        {
-            float widest = 0f;
-            using (UiSegmentFont.Push())
-            {
-                foreach (string o in options)
-                    widest = MathF.Max(widest, ImGui.CalcTextSize(o).X);
-            }
-            return MathF.Min(max, options.Length * (widest + 28f) + 6f);
-        }
-
-        private void DrawPfBoardSearchRow(PfBoard board, float width)
+private void DrawPfBoardSearchRow(PfBoard board, float width)
         {
             float refresh = ButtonHeight;
             float toggleW = refresh * 2f;
@@ -608,13 +427,8 @@ namespace PfPresets
                     (" of ", FbSlate400),
                     (total.ToString(), FbWhite),
                 };
-                if (pfBoardAcrossDcs)
-                    parts.Add((" recruitment listings you can join", FbSlate400));
-                else
-                {
-                    parts.Add((" recruitment listings on ", FbSlate400));
-                    parts.Add((response.Dc, FbBlue));
-                }
+                parts.Add((" recruitment listings on ", FbSlate400));
+                parts.Add((response.Dc, FbBlue));
                 float x = p.X;
                 foreach (var (text, colour) in parts)
                 {
@@ -729,7 +543,7 @@ namespace PfPresets
             return snap.LeaderName.Length > 0 && world.Length > 0 ? new CharacterIdentity(snap.LeaderName, world).Key : null;
         }
 
-        // ── Compact rows ──────────────────────────────────────────
+        // â”€â”€ Compact rows â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
         private const float PfCompactRowH = 46f;
         private const float PfCompactGap = 6f;
@@ -791,7 +605,7 @@ namespace PfPresets
             dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(rowHot ? ColorFromHex("#232327") : Field), Radius.Card);
             dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, rowHot ? 0.1f : 0.05f)), Radius.Card, ImDrawFlags.None, 1f);
 
-            // ── Right, left to right: Join, time left, watch (hit-tested before the row) ──
+            // â”€â”€ Right, left to right: Join, time left, watch (hit-tested before the row) â”€â”€
             // Laid out from the right edge inward: watch, then the time, then Join.
             float right = max.X - padX;
 
@@ -853,7 +667,7 @@ namespace PfPresets
 
             float rightColumnLeft = max.X - padX - PfCompactRightW;
 
-            // ── Recruiter ──
+            // â”€â”€ Recruiter â”€â”€
             float seatsRight = rightColumnLeft - 12f;
             if (recruiterCol)
             {
@@ -879,14 +693,14 @@ namespace PfPresets
                 seatsRight = rx - 12f;
             }
 
-            // ── Seats: bare icons ──
+            // â”€â”€ Seats: bare icons â”€â”€
             // An alliance's lettered badges need more room than eight seat bars once there are more
             // than three parties - the Forked Tower has six - so its column is as wide as they are,
             // and the duty text gives the room up rather than the recruiter being drawn over.
             float seatsX = seatsRight - (listing.Parties > 1 ? AllianceBadgesWidth(listing) : PfCompactSeatsW);
             DrawPfCompactSeats(dl, listing, new Vector2(seatsX, cy - PfCompactSeatH * 0.5f));
 
-            // ── Duty, and its tag and comment under it ──
+            // â”€â”€ Duty, and its tag and comment under it â”€â”€
             var iconMin = new Vector2(min.X + padX, cy - PfCompactIcon * 0.5f);
             string duty = PfDutyName(listing);
             int categoryId = listing.Category > 0
@@ -936,7 +750,7 @@ namespace PfPresets
                 using (UiHelpFont.Push())
                 {
                     string who = Fit($"{DisplayName(listing.LeaderName)} @ {listing.LeaderWorld}"
-                        + (listing.Description.Length > 0 ? "  ·  " : string.Empty), textRoom);
+                        + (listing.Description.Length > 0 ? "  Â·  " : string.Empty), textRoom);
                     dl.AddText(new Vector2(tx, cy + 2f), ImGui.ColorConvertFloat4ToU32(FbSlate400), who);
                     descX += ImGui.CalcTextSize(who).X;
                 }
@@ -950,7 +764,7 @@ namespace PfPresets
                 }
             }
 
-            // ── The row: anything else opens it as the full card ──
+            // â”€â”€ The row: anything else opens it as the full card â”€â”€
             ImGui.SetCursorScreenPos(min);
             if (ImGui.InvisibleButton($"##pfcrow{key}", new Vector2(width, PfCompactRowH)))
                 pfOpenedRows.Add(rowKey);
@@ -1047,7 +861,7 @@ namespace PfPresets
                         ImGui.ColorConvertFloat4ToU32(FbSlate500), $"+{more}");
         }
 
-        // ── Card ──────────────────────────────────────────────────
+        // â”€â”€ Card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
         // The mockup's card at the plugin's scale: rounded-3xl, p-5, space-y-3.5.
         private const float PfCardRadius = 16f;
@@ -1078,7 +892,7 @@ namespace PfPresets
             Vector2 origin = ImGui.GetCursorScreenPos();
             float textLeft = origin.X + PfTile + 12f;
 
-            // ── The category image ────────────────────────────────
+            // â”€â”€ The category image â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             // With the duty's name as well as its id: the newest fights (Dancing Mad among them) are
             // not in the duty sheet by id, and without the name a party reported only by its
             // leader's plugin - which carries no category of its own - came out uncategorised and
@@ -1105,7 +919,7 @@ namespace PfPresets
                 }
             }
 
-            // ── Right: the time left, and watch ───────────────────
+            // â”€â”€ Right: the time left, and watch â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             float right = origin.X + width;
             const float eye = 28f;
             if (Board != null && listing.OnBoard)
@@ -1166,7 +980,7 @@ namespace PfPresets
                 right -= ps.X + 8f;
             }
 
-            // ── The duty, bold ────────────────────────────────────
+            // â”€â”€ The duty, bold â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             float y = origin.Y;
             using (UiNameFont.Push())
             {
@@ -1177,7 +991,7 @@ namespace PfPresets
                 y += ImGui.GetTextLineHeight() + 1f;
             }
 
-            // ── Leader @ World • Loot • i790 ──────────────────────
+            // â”€â”€ Leader @ World â€¢ Loot â€¢ i790 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             float textRoom = origin.X + width - textLeft;
             using (UiHelpFont.Push())
             {
@@ -1199,10 +1013,10 @@ namespace PfPresets
                 var parts = new List<(string, Vector4)> { (leader, leaderHot ? FbWhite : PfSlate200), ($" @ {listing.LeaderWorld}", FbSlate400) };
                 if (listing.OnBoard)
                 {
-                    parts.Add(($"  •  {DisplayNames.GetLootRuleName(Math.Clamp(listing.LootRules, 0, 2))}", FbSlate400));
+                    parts.Add(($"  â€¢  {DisplayNames.GetLootRuleName(Math.Clamp(listing.LootRules, 0, 2))}", FbSlate400));
                     if (listing.MinIlvl > 0)
                     {
-                        parts.Add(("  •  ", FbSlate400));
+                        parts.Add(("  â€¢  ", FbSlate400));
                         parts.Add(($"i{listing.MinIlvl}", FbBlue));
                     }
                 }
@@ -1218,7 +1032,7 @@ namespace PfPresets
                 y += lh;
             }
 
-            // ── Tags: what the party is for ───────────────────────
+            // â”€â”€ Tags: what the party is for â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             var chips = PfListingChips(listing);
             if (chips.Count > 0)
             {
@@ -1242,7 +1056,7 @@ namespace PfPresets
             ImGui.SetCursorScreenPos(new Vector2(origin.X, headerBottom));
             ImGui.Dummy(new Vector2(width, 0));
 
-            // ── The party, or the leader alone, on a soft row ─────
+            // â”€â”€ The party, or the leader alone, on a soft row â”€â”€â”€â”€â”€
             ImGui.Dummy(new Vector2(0, PfCardSpace - ImGui.GetStyle().ItemSpacing.Y * 2f));
             if (listing.Members.Count > 0 || listing.Applicants.Count > 0)
             {
@@ -1254,7 +1068,7 @@ namespace PfPresets
                 DrawPfLeaderRow(listing, width, key);
             }
 
-            // ── The comment ───────────────────────────────────────
+            // â”€â”€ The comment â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             if (listing.Description.Length > 0)
             {
                 ImGui.Dummy(new Vector2(0, PfCardSpace - ImGui.GetStyle().ItemSpacing.Y * 2f));
@@ -1265,7 +1079,7 @@ namespace PfPresets
                     DrawCommentLines(WrapCommentToLines(listing.Description, width - 6f, 12), PfSlate300, width - 6f);
             }
 
-            // ── The seats, under their count ──────────────────────
+            // â”€â”€ The seats, under their count â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             if (listing.Slots.Count > 0 || listing.Applicants.Count > 0)
             {
                 ImGui.Dummy(new Vector2(0, PfCardSpace - ImGui.GetStyle().ItemSpacing.Y * 2f));
@@ -1380,9 +1194,6 @@ namespace PfPresets
 
             // Beginners welcome is the game's sprout before the duty's name, not a chip - see DrawPfSprout.
 
-            if (pfBoardAcrossDcs && listing.Dc.Length > 0)
-                chips.Add((listing.Dc, Dim));
-
             return chips;
         }
 
@@ -1390,24 +1201,7 @@ namespace PfPresets
         /// A seat as a preset's slot, so it can be drawn by the same code: any job at all is a free
         /// seat, anything narrower is the set of jobs it takes. Built from the jobs a seat accepts.
         /// </summary>
-        private static RoleSlot SeatAsSlot(IEnumerable<uint> acceptedJobs)
-        {
-            ulong flags = 0;
-            int count = 0;
-            foreach (uint id in acceptedJobs)
-            {
-                var job = JobData.FindById(id);
-                if (job == null)
-                    continue;
-                flags |= 1UL << job.BitIndex;
-                count++;
-            }
-
-            bool any = count == 0 || JobData.AllJobs.All(j => (flags & (1UL << j.BitIndex)) != 0);
-            return new RoleSlot { Role = RoleType.Free, AcceptedJobFlags = any ? 0 : flags };
-        }
-
-        /// <summary>
+/// <summary>
         /// The seats as the mockup's rounded tiles, under their count. A filled seat is a blue-tinted
         /// tile with the member's job; an open one a dark tile with the Party Finder's own seat
         /// image; an omitted one dimmer still; a seat held for an applicant carries their job with a
@@ -1425,7 +1219,7 @@ namespace PfPresets
             using (UiHelpFont.Push())
             {
                 int total = (listing.SlotsTotal > 0 ? listing.SlotsTotal : listing.Slots.Count) + listing.Applicants.Count;
-                string held = listing.Applicants.Count > 0 ? $"  ·  {listing.Applicants.Count} held" : string.Empty;
+                string held = listing.Applicants.Count > 0 ? $"  Â·  {listing.Applicants.Count} held" : string.Empty;
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 3f);
                 ImGui.TextColored(FbSlate400, $"{listing.SlotsFilled}/{total} in party{held}");
             }
@@ -1555,22 +1349,6 @@ namespace PfPresets
             }
         }
 
-        private static readonly RoleSlot OmittedSlot = new() { Role = RoleType.Omit };
-        private const string OmittedSeatTip = "Omitted - not recruiting for this seat";
-
-        /// <summary>True for a seat's job mask that takes no job: the listing omits that seat.</summary>
-        private static bool IsOmittedMask(string? mask)
-            => !ulong.TryParse(mask, out ulong m) || m == 0;
-
-        /// <summary>A seat's jobs, as the tooltip lists them - or "Any job".</summary>
-        private static string PfJobList(List<uint> accepted)
-        {
-            var names = accepted.Select(j => JobData.FindById(j)?.Abbreviation).Where(a => a != null).Distinct().ToList();
-            return names.Count == 0 || JobData.AllJobs.All(j => accepted.Contains((uint)j.Id))
-                ? "Any job"
-                : string.Join(", ", names);
-        }
-
         /// <summary>The party's names and jobs, two to a row. Nothing marks who runs the plugin.</summary>
         private void DrawPfMembers(PfBoardListing listing, float width)
         {
@@ -1595,7 +1373,7 @@ namespace PfPresets
                 using (UiHelpFont.Push())
                 {
                     ImGui.AlignTextToFramePadding();
-                    string label = applied ? $"{DisplayName(m.Name)} @ {m.World} · applied" : $"{DisplayName(m.Name)} @ {m.World}";
+                    string label = applied ? $"{DisplayName(m.Name)} @ {m.World} Â· applied" : $"{DisplayName(m.Name)} @ {m.World}";
                     ImGui.TextColored(applied ? Accent : Dim, Fit(label, column - icon - 10f));
                     if (ImGui.IsItemHovered())
                     {
@@ -1708,7 +1486,7 @@ namespace PfPresets
             return clicked;
         }
 
-        // ── Alliances ─────────────────────────────────────────────
+        // â”€â”€ Alliances â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         //
         // WHAT THE BOARD KNOWS ABOUT AN ALLIANCE IS LESS THAN IT KNOWS ABOUT A PARTY. The Party
         // Finder's list sends one seat entry per party - which jobs party A, B and C take - and the
@@ -1797,8 +1575,8 @@ namespace PfPresets
                     ? "who is in which party isn't known until it's checked"
                     : $"who is in which party shows once a plugin user on {(listing.Dc.Length > 0 ? listing.Dc : "its data centre")} reads its Party Finder";
                 ImGui.TextColored(FbSlate400, $"{listing.SlotsFilled}/{total} in alliance"
-                    + (!detailed ? $"  ·  {unknown}"
-                        : changes > 0 ? $"  ·  seats as last checked, {changes} change{(changes == 1 ? "" : "s")} since"
+                    + (!detailed ? $"  Â·  {unknown}"
+                        : changes > 0 ? $"  Â·  seats as last checked, {changes} change{(changes == 1 ? "" : "s")} since"
                         : string.Empty));
             }
 
@@ -1875,7 +1653,7 @@ namespace PfPresets
             }
         }
 
-        // ── Private listings ──────────────────────────────────────
+        // â”€â”€ Private listings â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
         /// <summary>A listing with a password: the game's private flag, or a coordinated listing in
         /// its private phase.</summary>
@@ -2046,7 +1824,7 @@ namespace PfPresets
             return clicked;
         }
 
-        // ── Watched listings ──────────────────────────────────────
+        // â”€â”€ Watched listings â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
         private const float WatchWidth = 330f;
 
@@ -2155,7 +1933,7 @@ namespace PfPresets
             return close;
         }
 
-        // ── Tells ─────────────────────────────────────────────────
+        // â”€â”€ Tells â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
         /// <summary>Who the tell window is writing to, while it is open.</summary>
         private (string Name, string World)? pfTellTo;
@@ -2232,7 +2010,7 @@ namespace PfPresets
                 pfTellTo = null;
         }
 
-        // ── Names ─────────────────────────────────────────────────
+        // â”€â”€ Names â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
         /// <summary>
         /// What a listing is for, in words.
