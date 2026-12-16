@@ -2,10 +2,10 @@
   "Author": "mrbotic, Ultranova Violet",
   "Name": "PF Analysis",
   "InternalName": "PfPresets",
-  "AssemblyVersion": "4.1.0.0",
-  "Description": "Manage your Party Finder recruitment and see who you are playing with. Save duty, objective, role and condition setups as presets and apply any of them in one click; keep your listing alive on its own clock; browse and join the recruitment board for your data centre; and look up party members' progression and the clears they have posted.",
-  "Punchline": "Run your Party Finder: presets, a recruitment board with a Join button, party progression, and player lookups.",
-  "Changelog": "Japan's data centres are one Party Finder now, so the board is one JP pool - the Elemental, Gaia, Mana and Meteor tabs are gone, and every JP user sends the whole pool. The board and its coordinated join end on 10 November 2026, when the patch 7.58 maintenance begins: from then the game's own Party Finder shows every listing in your region, so the plugin's copy has nothing to add and stops being gathered or served. The Party Finder tab says why instead of showing an empty board. Presets, party progression, lookups and clears are unchanged.",
+  "AssemblyVersion": "4.2.0.0",
+  "Description": "Manage your Party Finder recruitment and see who you are playing with. Save duty, objective, role and condition setups as presets and apply any of them in one click; keep your listing alive on its own clock; and look up party members' progression and the clears they have posted.",
+  "Punchline": "Run your Party Finder: presets, listing automation, party progression, clears and player lookups.",
+  "Changelog": "Missed clears arrive as one notification: log in after a busy evening, or come out of a duty, and everything that was waiting is a single summary with a row for each of the newest, instead of a banner per clear. One setting now decides whether you take part - Anonymous usage stats on Full is in, Basic or Off is opted out, and opting out takes effect straight away; the separate Take part switch is gone. The three Party Finder settings left over from the retired board are removed, Auto-adjust locked slots tracks join jobs again, and the plugin does less work each frame.",
   "RepoUrl": "https://github.com/Marobotic/PfPresets",
   "IconUrl": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/images/icon.png",
   "ApplicableVersion": "any",
@@ -20,8 +20,6 @@
     "presets",
     "recruitment",
     "pf",
-    "lfg",
-    "board",
-    "lfgp"
+    "lfg"
   ]
 }

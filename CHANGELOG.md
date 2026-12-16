@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.2.0
+
+- Missed clears arrive as one notification. Log in after a busy evening, or come out of a duty or a fight, and everything that was waiting is one summary: how many, and a row for each of the newest. It used to be a banner per clear, one after another, each one to sit through or click away. Somebody who cleared the same fight several times is one row with a count. Press the summary to open the feed with every one of those clears marked. Settings has a second Preview button for it.
+- Fixed: a clear announced the moment you logged in could use up the catch-up, so anything older than twenty minutes that you had missed was never shown.
+- One setting decides whether you take part. "Take part in the community" is gone: "Anonymous usage stats" on Full is taking part, and Basic or Off is opted out. It is now the first thing on the Community & privacy page. Setting it back to Full opts you back in, which used to need the second switch. If you had that switch off with stats on Full, you have been moved to Basic so you stay out.
+- Opting out takes effect straight away. It used to be filed as a request and wait for a moderator.
+- The three Party Finder settings that stopped doing anything when the board retired are gone: Share who is in my party finder listing, Collect Party Finder data all night, and Coordinated joining.
+- Fixed: Auto-adjust locked slots lost track of which jobs people joined on after the board retired on 10 November.
+- Lighter while you play. The retired board no longer does any work each frame, and several things that were rebuilt every frame are built once.
+- Safer. Links are only opened if they are web pages, images are checked before they are kept, and a malformed share code can no longer raise an error.
+
 ## 4.1.0
 
 - Japan is ONE Party Finder pool. Patch 7.57 merged Elemental, Gaia, Mana and Meteor into a single Party Finder, so the board is one JP pool: the data centre tabs under JP are gone, and every JP user's read of the game's window uploads the whole pool.

@@ -27,6 +27,23 @@ namespace PfPresets
 
         private static readonly ChangeEntry[] Changelog =
         {
+            new("4.2.0", "December 2026", new[]
+            {
+                "Missed clears arrive as one notification. Log in after a busy evening, or come out of a duty or a fight, and everything that was waiting is one summary - how many, and a row for each of the newest - instead of a banner per clear.",
+                "Somebody who cleared the same fight several times is one row with a count, and pressing the summary opens the feed with every one of those clears marked. Settings has a second Preview button for it.",
+                "Clears you missed while logged out are no longer skipped when another clear is announced the moment you log in.",
+                "One setting decides whether you take part. Anonymous usage stats on Full is taking part; Basic or Off is opted out, and it takes effect straight away. The separate \"Take part in the community\" switch is gone, and setting it back to Full opts you back in.",
+                "The three Party Finder settings left over from the retired board are gone: sharing who is in your listing, collecting Party Finder data all night, and coordinated joining.",
+                "Auto-adjust locked slots keeps track of which jobs people joined on again. It had stopped when the board retired.",
+                "The plugin does less work each frame while you play.",
+            }),
+
+            new("4.1.0", "November 2026", new[]
+            {
+                "Japan's data centres are one Party Finder, so the board became one JP pool.",
+                "The Party Finder board, its Join and Apply buttons and coordinated joining ended on 10 November 2026, when patch 7.58 gave every region one Party Finder of its own. Presets, party progression, lookups and clears are unchanged.",
+            }),
+
             new("4.0.2", "September 2026", new[]
             {
                 "PF Analysis no longer opens the Party Finder on its own while you play. It reads it after an hour away, when you press Refresh on your own data centre, or when you open it yourself.",
