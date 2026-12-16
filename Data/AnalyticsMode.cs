@@ -66,11 +66,14 @@ namespace PfPresets
         {
             AnalyticsMode.Basic =>
                 "Sends a random install id and the plugin version, so copies and versions can be "
-                + "counted. Nothing about what you do with it.",
+                + "counted. Nothing about what you do with it. You are opted out of the community: "
+                + "no clears feed or lookups, and your profile and clears are hidden from others.",
             AnalyticsMode.Off =>
-                "Nothing is sent. This install stops being counted.",
+                "Nothing is sent. This install stops being counted, and you are opted out of the "
+                + "community the same as Basic.",
             _ =>
-                "Adds counts of how often plugin features are used, which duties presets are applied "
+                "You take part in the community: the clears feed, progress lookups and your profile "
+                + "card. Adds counts of how often plugin features are used, which duties presets are applied "
                 + "for, and your current character's home world, its data centre and its region "
                 + "(NA/EU/JP/OCE), to the install id and version. The world is only ever counted - "
                 + "\"20 characters on Gilgamesh\" - never listed against anyone. An alt elsewhere is "

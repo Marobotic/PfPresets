@@ -55,6 +55,12 @@ namespace PfPresets
             // actually did.
             new("Community & privacy", FontAwesomeIcon.UserShield, () =>
             {
+                // FIRST, because it is the one control that decides everything under it. It used
+                // to be the last thing on the page, below a separate "Take part" switch it could
+                // overrule - so somebody opted out by it had to scroll past two sections of
+                // settings that no longer did anything to find out why.
+                DrawDataSettings();
+
                 DrawRatingsSettings();
 
                 // Under the section that ends on "broadcast my clears", because this is the other
@@ -63,8 +69,6 @@ namespace PfPresets
                 // and putting the display half on the Appearance page would have split a single
                 // question across two screens.
                 DrawClearAnnounceSettings();
-
-                DrawDataSettings();
             }, "shield-check"),
 
             // How the plugin looks, including how names are written in it.
@@ -252,63 +256,20 @@ namespace PfPresets
         {
             BeginSettingsSection("Community");
 
-            // THIS TOGGLE IS AN OPT-OUT, not a local preference, and the wording says so because
-            // the consequence outlives the plugin: once approved the server holds the flag, so
-            // uninstalling does not quietly put somebody back into a system they left.
+            // NO SWITCH OF ITS OWN. Whether this install takes part is the stats setting above, and
+            // only that - there used to be a "Take part in the community" switch here as well, which
+            // was a second control for the same decision and a second place to look when it was
+            // off. Below Full this section says so and points at the one setting that decides.
             //
-            // It only appears while logged in. The request names the character it is for, and
-            // there is no character to name from the title screen - a toggle that files nothing is
-            // worse than one that is not there.
-            // Kept current while the tab is open, so a decision on somebody's request shows up
-            // without them relogging. Throttled inside; safe from a draw call.
-            Ratings?.EnsureOptOutSynced();
-
-            bool loggedIn = LocalIdentity?.Invoke() is { IsValid: true };
-
-            if (!loggedIn)
-            {
-                DrawStatusRow("Log in to a character to change this.");
-                DrawBroadcastSetting();
-
-                // EVERY EXIT FROM THIS SECTION CLOSES IT. These three early returns did not, and
-                // the section is not a heading - it is a card built by splitting the window's draw
-                // list in two and merging it back in EndSettingsSection. Returning past that leaves
-                // the list split: no card is painted behind the rows, the indent it applied is
-                // never taken off, and the next section to open would split an already-split list.
-                EndSettingsSection();
-                return;
-            }
-
-            // LOCKED OFF BELOW FULL, and said out loud rather than left as a switch that springs
-            // back. Anonymous usage stats below Full opts you out (see Configuration.CommunityEnabled),
-            // so a live toggle here would be offering something the other setting has already
-            // decided - press it and watch it refuse, with the reason two sections away.
-            if (config.AnalyticsMode != AnalyticsMode.Full)
+            // EVERY EXIT FROM THIS SECTION CLOSES IT. The section is not a heading - it is a card
+            // built by splitting the window's draw list in two and merging it back in
+            // EndSettingsSection. Returning past that leaves the list split: no card is painted
+            // behind the rows, and the next section to open would split an already-split list.
+            if (!config.CommunityEnabled)
             {
                 DrawStatusRow("Community: off. Taking part needs \"Anonymous usage stats\" set "
-                    + "to Full - see Data below. Below that, this install sends nothing and you are "
-                    + "opted out of the clears feed and progress lookups.");
-                DrawBroadcastSetting();
-
-                EndSettingsSection();
-                return;
-            }
-
-            DrawSetting("Take part in the community", () => config.RatingsEnabled,
-                AskThenSetRatingsEnabled,
-                "Disabling this opts you out of the community: the Clears feed, progress lookups "
-                + "and your profile card. Nothing about your duties is sent. It stays opted out "
-                + "even after uninstalling the plugin, until you enable this option again.",
-                last: !config.RatingsEnabled);
-
-            if (ratingOptOutNote.Length > 0)
-                DrawStatusRow(ratingOptOutNote, ratingOptOutFailed ? Negative : null, last: !config.RatingsEnabled);
-
-            if (!config.RatingsEnabled)
-            {
-                // Broadcasting is a different system and does not go with it - somebody who wants
-                // nothing else from the community may still want their Ultimate clear celebrated,
-                // and burying that setting behind this one would decide for them.
+                    + "to Full, above. Below that, this install sends nothing and you are opted "
+                    + "out of the clears feed and progress lookups.");
                 DrawBroadcastSetting();
 
                 EndSettingsSection();
@@ -324,17 +285,12 @@ namespace PfPresets
             EndSettingsSection();
         }
 
-        // ── The opt-out ───────────────────────────────────────────
-
-        private string ratingOptOutNote = string.Empty;
-        private bool ratingOptOutFailed;
-
         // ── Asking first ──────────────────────────────────────────
         //
-        // THE THREE SETTINGS THAT MOVE DATA ASK BEFORE THEY MOVE IT: the community, usage stats and
-        // broadcasting. Not because a checkbox is hard to undo, but because the thing being decided
-        // is not the checkbox - it is what leaves this machine, and nobody should learn that from a
-        // help dot they did not hover.
+        // THE SETTINGS THAT MOVE DATA ASK BEFORE THEY MOVE IT: usage stats, which is also taking
+        // part in the community, and broadcasting. Not because a checkbox is hard to undo, but
+        // because the thing being decided is not the checkbox - it is what leaves this machine,
+        // and nobody should learn that from a help dot they did not hover.
         //
         // Short on purpose. Each one says what is sent, what is lost, and that it is anonymous and
         // hashed. The full text lives in the help dots and the About tab; a dialog long enough to
@@ -348,91 +304,6 @@ namespace PfPresets
             + "combat or hardware data is ever included.";
 
         /// <summary>
-        /// Confirms before the community toggle actually moves.
-        ///
-        /// Both directions ask. Turning it off is the consequential one - it files a server-side
-        /// opt-out that outlives the install - but turning it on starts sending duty results, and a
-        /// feature that only checks before taking something away is a feature that treats
-        /// switching data collection ON as the safe default. It is not.
-        /// </summary>
-        private void AskThenSetRatingsEnabled(bool enabled)
-        {
-            // The dialog is a window, not a modal, so the settings behind it stay clickable. The
-            // checkbox reads its state from the config every frame and the config has not moved
-            // yet, so refusing here simply leaves it where it was - no second question, no stack.
-            if (IsConfirming)
-                return;
-
-            if (enabled)
-            {
-                AskConfirm(
-                    "Take part in the community?",
-                    "Your clears can be posted to the feed, and your progress looked up.",
-                    "Turn it on",
-                    () => SetRatingsEnabled(true),
-                    detail: "Sent: who you finished a duty with, and clears worth posting to the feed. "
-                        + AnonymityLine,
-                    danger: false);
-                return;
-            }
-
-            AskConfirm(
-                "Leave the community?",
-                "You will be opted out of the Clears feed and progress lookups.",
-                "Turn it off",
-                () => SetRatingsEnabled(false),
-                detail: "You lose: the Players tab and progress on your party panel. Nothing about "
-                    + "your duties is sent, and your clear posts are hidden. This survives "
-                    + "uninstalling, until you turn it back on.");
-        }
-
-        /// <summary>
-        /// Turning the community off opts this character out, on the server.
-        ///
-        /// The local flag moves first so the UI answers immediately, and the server is told
-        /// straight after. If it refuses - a machine that has not been signing in as this character
-        /// long enough, most likely - the flag goes back and it says why. A toggle that reports
-        /// success while the server holds the opposite view is worse than one that fails out loud,
-        /// because the thing it is promising is that the opt-out survives a reinstall.
-        /// </summary>
-        private void SetRatingsEnabled(bool enabled)
-        {
-            // The local half happens now, unconditionally. Hiding the tab on your own machine is
-            // your business, and making somebody wait on a moderator before their own plugin stops
-            // showing them a feature would be absurd.
-            config.RatingsEnabled = enabled;
-            ratingOptOutFailed = false;
-
-            var service = Ratings;
-            if (service == null)
-            {
-                ratingOptOutNote = string.Empty;
-                return;
-            }
-
-            ratingOptOutNote = enabled ? "Opting back in..." : "Filing the request...";
-
-            service.RequestOptOut(!enabled, (error) =>
-            {
-                if (error.Length == 0)
-                {
-                    ratingOptOutFailed = false;
-                    ratingOptOutNote = enabled
-                        ? "Opted back in. Your profile and clears are visible again, and any request "
-                          + "you had waiting has been withdrawn."
-                        : "Request filed. The Players tab is hidden now; your profile and clears "
-                          + "stop being visible to others once it is approved.";
-                    return;
-                }
-
-                // Put it back. The server is the record, and the checkbox must not disagree with it.
-                config.RatingsEnabled = !enabled;
-                ratingOptOutFailed = true;
-                ratingOptOutNote = error;
-            });
-        }
-
-        /// <summary>
         /// Whether broadcasting is even on offer.
         ///
         /// Being opted out means being out of all of it. This used to be the other way round - the
@@ -442,8 +313,7 @@ namespace PfPresets
         /// posts, so the switch was offering to broadcast into a feed that would not show them.
         /// A control that cannot do what it says is worse than an absent one.
         /// </summary>
-        private bool BroadcastAvailable
-            => config.RatingsEnabled && config.AnalyticsMode == AnalyticsMode.Full;
+        private bool BroadcastAvailable => config.CommunityEnabled;
 
         /// <summary>
         /// The achievements feed, which is its own system - but not a way around the opt-out.
@@ -611,37 +481,19 @@ namespace PfPresets
         private string analyticsOptOutNote = string.Empty;
         private bool analyticsOptOutFailed;
 
-
         /// <summary>
-        /// The opt-out that rides along with dropping the stats slider below Full.
+        /// Asks about the stats setting's new position before letting it stand.
         ///
-        /// ONE SETTING, ONE CONSEQUENCE. Anything below Full means this install takes part in
-        /// nothing, and taking part in nothing has a server half - the enrolment - or it is a
-        /// promise that ends at the config file. Somebody who turns the stats off and uninstalls
-        /// would otherwise still be rateable by everybody else, which is precisely the thing the
-        /// rating toggle exists to prevent.
+        /// THIS IS THE ONE CONTROL THAT DECIDES WHETHER YOU TAKE PART. Full is in; anything below
+        /// it is out, on this machine and on the server. So crossing Full in either direction is a
+        /// bigger decision than the label on the row suggests, and the dialog says which one is
+        /// being made: leaving hides your profile and clears from everybody, coming back shows them
+        /// again. Moving between Basic and Off changes only what this install reports about itself.
         ///
-        /// It is filed the same way and through the same route as the toggle's own opt-out, so it
-        /// lands in the queue a moderator already reads, and the note underneath says what
-        /// happened.
-        ///
-        /// ON RELEASE, NOT ON EVERY STOP THE HANDLE CROSSES. The slider snaps continuously while
-        /// dragged, so a drag from Full to Off passes through Basic and a drag that ends up back
-        /// where it started passes through everything - and each crossing would otherwise file a
-        /// moderator request for a setting the person never actually chose. What is compared is
-        /// where the handle was picked up against where it was put down.
-        ///
-        /// ONLY EVER IN ONE DIRECTION. Dragging back up unlocks the ratings toggle and leaves it
-        /// off: opting somebody back INTO a system they left, on the strength of a settings change
-        /// they made about something else, would be the plugin choosing for them.
-        /// </summary>
-        /// <summary>
-        /// Asks about the slider's new position before letting it stand.
-        ///
-        /// THE ONE CONTROL WHERE "NO" HAS WORK TO DO. A checkbox is asked before it moves; a slider
-        /// has already moved by the time the handle is released, so declining here has to put it
-        /// back - which is what <see cref="ConfirmRequest.OnCancel"/> exists for. Without that, the
-        /// track would sit showing a setting the person had just refused.
+        /// THE ONE CONTROL WHERE "NO" HAS WORK TO DO. A checkbox is asked before it moves; this has
+        /// already moved by the time the choice is made, so declining has to put it back - which
+        /// is what <see cref="ConfirmRequest.OnCancel"/> exists for. Without that it would sit
+        /// showing a setting the person had just refused.
         /// </summary>
         private void CommitAnalyticsMode(AnalyticsMode was)
         {
@@ -649,7 +501,7 @@ namespace PfPresets
             if (mode == was)
                 return;
 
-            // Unlike the checkboxes, the slider has already moved - so refusing a second question
+            // Unlike the checkboxes, the setting has already moved - so refusing a second question
             // means putting it back, not just declining to ask one.
             if (IsConfirming)
             {
@@ -658,36 +510,38 @@ namespace PfPresets
                 return;
             }
 
-            // Whether saying yes here also files a server-side opt-out. Worth its own sentence in
-            // the dialog: somebody dragging a stats slider is not expecting to leave the rating
-            // system, and finding out afterwards is exactly the surprise this dialog is for.
-            bool alsoOptsOut = was == AnalyticsMode.Full && mode != AnalyticsMode.Full
-                && config.RatingsEnabled;
+            bool leaving = was == AnalyticsMode.Full;
+            bool joining = mode == AnalyticsMode.Full;
 
             (string title, string question, string detail) = mode switch
             {
                 AnalyticsMode.Full => (
-                    "Send full usage stats?",
-                    "This install starts sending counts of which plugin features get used.",
-                    "Added to the random install id and version already sent. It also unlocks the "
-                    + "community, which stays off until you turn it on yourself."),
+                    "Take part in the community?",
+                    "Your clears can be posted to the feed and your progress looked up, and this "
+                    + "install sends counts of which plugin features get used.",
+                    "Sent: who you finished a duty with, clears worth posting to the feed, and "
+                    + "feature-use counts on top of the random install id and version. If you had "
+                    + "opted out, this opts you back in."),
 
                 AnalyticsMode.Basic => (
-                    "Send basic usage stats only?",
+                    leaving ? "Leave the community?" : "Send basic usage stats only?",
                     "Only a random install id and the plugin version will be sent.",
                     "Feature-use counts stop."),
 
                 _ => (
-                    "Turn off usage stats?",
+                    leaving ? "Leave the community?" : "Turn off usage stats?",
                     "Nothing will be sent from this install at all.",
                     "This install stops being counted."),
             };
 
-            if (alsoOptsOut)
+            // Worth its own sentences: somebody changing a stats setting is not expecting to leave
+            // the community, and finding out afterwards is exactly the surprise this dialog is for.
+            if (leaving)
             {
-                detail += " You will also be opted out of the community and clears, and that "
-                    + "opt-out is filed with the server - dragging this back up later does not "
-                    + "turn the community back on by itself.";
+                detail += " You will also be opted out of the community: the Clears feed, progress "
+                    + "lookups and your profile card go, and your clear posts are hidden from "
+                    + "everybody else. That stays true after uninstalling, until you set this back "
+                    + "to Full.";
             }
 
             detail += " The install id is random and is never your character name; no chat, combat "
@@ -695,10 +549,10 @@ namespace PfPresets
 
             AskConfirm(
                 title, question,
-                mode == AnalyticsMode.Full ? "Send them" : "Apply",
+                joining ? "Take part" : leaving ? "Leave" : "Apply",
                 () => ApplyAnalyticsMode(was),
                 detail: detail,
-                danger: mode != AnalyticsMode.Full,
+                danger: !joining,
                 onCancel: () =>
                 {
                     config.AnalyticsMode = was;
@@ -706,56 +560,98 @@ namespace PfPresets
                 });
         }
 
+        /// <summary>
+        /// The server half of crossing Full, in whichever direction it was crossed.
+        ///
+        /// The setting has already moved and been saved, so everything local is true the moment
+        /// this is called: below Full nothing more is sent and the community is hidden here. What
+        /// is left is telling the server, so it is true for everybody else as well.
+        ///
+        /// THE TWO DIRECTIONS FAIL DIFFERENTLY, and on purpose.
+        ///
+        ///   leaving   The setting stays down whatever the server says. Somebody who moved it has
+        ///             said what they want, and carrying on sending their duties because a request
+        ///             failed to file is the one outcome nobody asked for. The line underneath
+        ///             says it did not reach the server.
+        ///   joining   The setting goes back. Full with the server still holding an opt-out is a
+        ///             feed you can read and cannot appear on, with a control claiming otherwise -
+        ///             so it returns to where it was and says why.
+        /// </summary>
         private void ApplyAnalyticsMode(AnalyticsMode was)
         {
             var mode = config.AnalyticsMode;
             if (mode == was)
                 return;
 
-            if (mode == AnalyticsMode.Full)
-            {
-                analyticsOptOutFailed = false;
-                analyticsOptOutNote = config.RatingsEnabled
-                    ? string.Empty
-                    : "Still opted out. Turn \"Take part in the community\" back on in the "
-                      + "Community section to take part again.";
-                return;
-            }
-
-            if (was != AnalyticsMode.Full || !config.RatingsEnabled)
-                return;
-
-            config.RatingsEnabled = false;
-            config.Save();
-
             analyticsOptOutFailed = false;
-            analyticsOptOutNote = "Filing the opt-out request...";
+            analyticsOptOutNote = string.Empty;
 
+            // The server's own note about moving this setting is spent the moment somebody moves
+            // it themselves.
             var service = Ratings;
-            if (service == null)
-            {
-                analyticsOptOutNote = string.Empty;
-                return;
-            }
+            if (service != null)
+                service.SettingLoweredByServer = false;
 
-            service.RequestOptOut(true, (error) =>
+            bool leaving = was == AnalyticsMode.Full;
+            bool joining = mode == AnalyticsMode.Full;
+
+            // Basic to Off and back is about this install only; the server has nothing to hear.
+            if (!leaving && !joining)
+                return;
+
+            if (service == null)
+                return;
+
+            analyticsOptOutNote = leaving ? "Opting you out..." : "Opting you back in...";
+
+            service.RequestOptOut(leaving, outcome =>
             {
-                if (error.Length == 0)
+                if (outcome.Ok)
                 {
+                    // Whatever was owed to the server has now been said, in one direction or the
+                    // other.
+                    if (config.OptOutUnsent)
+                    {
+                        config.OptOutUnsent = false;
+                        analyticsSavePending = true;
+                    }
+
                     analyticsOptOutFailed = false;
-                    analyticsOptOutNote = "Opted out. The community and clears are hidden now; your "
-                        + "profile stops being visible to others once the request is approved.";
+                    analyticsOptOutNote = joining
+                        ? "You're taking part. Your profile and clears are visible again."
+                        : outcome.Waiting
+                            ? "Opt-out filed. The community is hidden here now; your profile and "
+                              + "clears stop being visible to others once it has been processed."
+                            : "Opted out. The community is hidden here, and your profile and clears "
+                              + "are no longer visible to others.";
                     return;
                 }
 
-                // The server is the record and the plugin must not claim otherwise - but the local
-                // half stays off regardless. Somebody who moved this slider has said what they
-                // want, and continuing to send their duties while a request fails to file would be
-                // the one outcome nobody asked for.
                 analyticsOptOutFailed = true;
-                analyticsOptOutNote = error;
+
+                if (joining)
+                {
+                    // Back to where it was - see the note above. Saved on the next frame the page
+                    // is drawn rather than here: this runs on a worker, and the config file belongs
+                    // to the frame.
+                    config.AnalyticsMode = was;
+                    analyticsSavePending = true;
+                    analyticsOptOutNote = outcome.Error;
+                    return;
+                }
+
+                // Owed, and sent again at the next login - see Configuration.OptOutUnsent.
+                config.OptOutUnsent = true;
+                analyticsSavePending = true;
+                analyticsOptOutNote = "Nothing more is sent from this install, but the server "
+                    + "could not be told you have left (" + outcome.Error.TrimEnd('.') + "). It "
+                    + "will be tried again the next time you log in.";
             });
         }
+
+        /// <summary>Set on a worker when the server's answer changed something in the config; the
+        /// page writes the file, on the thread that owns it.</summary>
+        private volatile bool analyticsSavePending;
 
         /// <summary>
         /// The listing panel's settings.
@@ -840,15 +736,40 @@ namespace PfPresets
             EndSettingsSection();
         }
 
+        /// <summary>The help on the stats row: every stop and what it means. Built once - it was
+        /// being joined out of three formatted strings on every frame the page was open.</summary>
+        private static readonly string AnalyticsExplain = string.Join("\n\n",
+            AnalyticsModeInfo.Labels.Select((stop, i) =>
+                $"{stop} - {AnalyticsModeInfo.Explain(AnalyticsModeInfo.FromIndex(i))}"));
+
+        /// <summary>
+        /// The one setting that decides whether this install takes part: Full is in, anything
+        /// below is out. Everything else on the page hangs off it.
+        /// </summary>
         private void DrawDataSettings()
         {
+            // The server's answer changed the config from a worker; the file is written here, on
+            // the thread that owns it.
+            if (analyticsSavePending)
+            {
+                analyticsSavePending = false;
+                config.Save();
+            }
+
             BeginSettingsSection("Data");
+
+            // The server moved it, at login, because it holds an opt-out for this character. Said
+            // here because otherwise the setting is simply not where it was left.
+            string note = analyticsOptOutNote;
+            if (note.Length == 0 && Ratings?.SettingLoweredByServer == true)
+            {
+                note = "Set to Basic because this character is opted out on the server. Set it "
+                    + "back to Full to take part again.";
+            }
 
             var stops = AnalyticsModeInfo.Labels;
             int mode = AnalyticsModeInfo.IndexOf(config.AnalyticsMode);
-            string explain = string.Join("\n\n", stops.Select((stop, i) =>
-                $"{stop} - {AnalyticsModeInfo.Explain(AnalyticsModeInfo.FromIndex(i))}"));
-            if (DrawDropdownRow("Anonymous usage stats", stops, ref mode, explain, last: analyticsOptOutNote.Length == 0))
+            if (DrawDropdownRow("Anonymous usage stats", stops, ref mode, AnalyticsExplain, last: note.Length == 0))
             {
                 var was = config.AnalyticsMode;
                 config.AnalyticsMode = AnalyticsModeInfo.FromIndex(mode);
@@ -856,8 +777,8 @@ namespace PfPresets
                 CommitAnalyticsMode(was);
             }
 
-            if (analyticsOptOutNote.Length > 0)
-                DrawStatusRow(analyticsOptOutNote, analyticsOptOutFailed ? Negative : null, last: true);
+            if (note.Length > 0)
+                DrawStatusRow(note, analyticsOptOutFailed ? Negative : null, last: true);
 
             EndSettingsSection();
         }

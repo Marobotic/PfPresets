@@ -89,7 +89,7 @@ namespace PfPresets
 
         /// <summary>Whether this install shares the listings it sees. The same switch as sharing
         /// your own party: both are "help fill in the Party Finder for everybody".</summary>
-        public bool Uploading => config.PfCrowdsourceEnabled && config.RatingsEnabled && !PfRetirement.Over;
+        public bool Uploading => config.PfCrowdsourceEnabled && config.CommunityEnabled && !PfRetirement.Over;
 
         // ── Uploading ─────────────────────────────────────────────
 

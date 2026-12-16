@@ -16,7 +16,7 @@ namespace PfPresets
         /// <summary>The schema this build writes. Bump alongside a new case in <see cref="Migrate"/>.
         /// Deliberately the same number in the ratings and non-ratings builds: the v2 and v3 fields
         /// are inert data, so a config written by one build must load cleanly in the other.</summary>
-        public const int CurrentVersion = 9;
+        public const int CurrentVersion = 10;
 
         // ── Preset Storage ────────────────────────────────────────
         public List<PfPresetData> Presets { get; set; } = new();
@@ -334,31 +334,27 @@ namespace PfPresets
         // ── Community ratings ─────────────────────────────────────
 
         /// <summary>
-        /// Master switch for every rating feature. Opt-in, not opt-out: the plugin does not look
-        /// up, record or send anything about other players until this is deliberately turned on,
-        /// because the feature involves data about people who never installed it.
+        /// RETIRED. The old "Take part in the community" switch, kept only so a config written by
+        /// 4.1.0 or earlier still loads and the v9 -> v10 migration can read what it said. Nothing
+        /// reads it after that step, and nothing writes it: <see cref="CommunityEnabled"/> is the
+        /// stats setting alone.
         /// </summary>
         public bool RatingsEnabled { get; set; } = true;
 
         /// <summary>
-        /// Whether this install takes part in the community side of the plugin at all: ratings,
-        /// the achievements feed, hearts, votes, and anything sent to the server about a duty.
+        /// Whether this install takes part in the community side of the plugin at all: the clears
+        /// feed, hearts, lookups, and anything sent to the server about a duty.
         ///
-        /// TWO SWITCHES, ONE ANSWER, and that is deliberate. Opting out and refusing to send
-        /// anonymous usage stats were separate settings that meant the same thing to anybody who
-        /// read them: I do not want to be part of this. Honouring the first and quietly ignoring
-        /// the second - still posting their clears, still counting their votes, still showing them
-        /// a feed built out of everybody's duties - was the plugin deciding it knew better.
+        /// ONE CONTROL. There used to be two - this stats setting and a separate "Take part in the
+        /// community" switch - that meant the same thing to anybody who read them: I do not want
+        /// to be part of this. Two switches for one answer also meant two places to look, and a
+        /// way to be half out. The switch is gone; the stats setting decides.
         ///
-        /// So the stats slider is the floor. Anything below Full opts you out, and opting out is
-        /// total: what is left is the presets, which is the part of this plugin that involves
-        /// nobody else. See <see cref="AnalyticsMode"/> and PluginUI.RatingSettings.
-        ///
-        /// Read everywhere the old code read RatingsEnabled. The raw flag survives for the one
-        /// thing it is: the local half of the server-side enrolment, written by the settings toggle
-        /// and by whatever the server says the enrolment is.
+        /// Anything below Full opts you out, and opting out is total: what is left is the presets,
+        /// which is the part of this plugin that involves nobody else. Full is taking part. See
+        /// <see cref="AnalyticsMode"/> and PluginUI.RatingSettings.
         /// </summary>
-        public bool CommunityEnabled => RatingsEnabled && AnalyticsMode == AnalyticsMode.Full;
+        public bool CommunityEnabled => AnalyticsMode == AnalyticsMode.Full;
 
         /// <summary>
         /// Whether the plugin has been told to stop mentioning community votes.
@@ -494,6 +490,17 @@ namespace PfPresets
         /// two marks in two different clocks were compared as if they were one.
         /// </summary>
         public long ClearAnnouncementRankMark { get; set; }
+
+        /// <summary>
+        /// The stats setting was lowered below Full, and the server could not be told.
+        ///
+        /// Below Full means out, and out has a server half: it is what hides this character from
+        /// everybody else. If that request fails - no connection, or the setting was changed at
+        /// the title screen with no character to name - the local half still holds and this
+        /// remembers that the other is owed. It is sent again at the next login and cleared when
+        /// the server has it.
+        /// </summary>
+        public bool OptOutUnsent { get; set; }
 
         /// <summary>
         /// The poll whose Vote tab has actually been opened, by slug. Empty until one has been.
@@ -798,6 +805,25 @@ namespace PfPresets
                 log.Information("[Migration] v8 -> v9: all-night Party Finder collection off.");
 #endif
                 Version = 9;
+            }
+
+            // 4.2.0: the "Take part in the community" switch is gone and the stats setting alone
+            // decides. Somebody who had switched it off while leaving stats on Full said they were
+            // out, and with the switch removed Full would quietly put them back in - so they move
+            // to Basic, which is the nearest setting that still means out. Dragging it back to Full
+            // is how they rejoin, and that is their decision to make.
+            if (Version < 10)
+            {
+#if PFP_RATINGS
+                if (!RatingsEnabled && AnalyticsMode == AnalyticsMode.Full)
+                {
+                    AnalyticsMode = AnalyticsMode.Basic;
+                    log.Information("[Migration] v9 -> v10: community was off, usage stats Full -> Basic.");
+                }
+
+                RatingsEnabled = true;
+#endif
+                Version = 10;
             }
 
             log.Information($"[Migration] Configuration upgraded from v{startVersion} to v{Version}.");

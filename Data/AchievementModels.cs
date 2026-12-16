@@ -333,7 +333,8 @@ namespace PfPresets
     {
         public bool Ok { get; set; }
 
-        /// <summary>The request was filed. Nothing has changed yet - a moderator decides.</summary>
+        /// <summary>The request was filed rather than applied, and a person decides. Only an older
+        /// server answers this way; false means the change is already in force.</summary>
         public bool Requested { get; set; }
     }
 

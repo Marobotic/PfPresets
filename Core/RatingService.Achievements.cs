@@ -536,12 +536,6 @@ namespace PfPresets
             if (!config.CommunityEnabled)
                 return;
 
-            // EITHER system wants this call. Ratings wants the duty on record so a vote can be
-            // checked against it; the feed wants the clear. They are separate settings and turning
-            // one off must not silently disable the other.
-            if (!config.RatingsEnabled && !config.BroadcastAchievements)
-                return;
-
             if (encounter == null)
                 return;
 
@@ -736,21 +730,35 @@ namespace PfPresets
 
         // ── The opt-out ───────────────────────────────────────────
 
-        /// <summary>
-        /// Changes this character's standing in the rating system.
-        ///
-        /// The two directions are not symmetric, and deliberately. Opting OUT is a request: hiding
-        /// somebody's score is a thing done to the rest of the service, and the queue is where that
-        /// gets read. Opting back IN takes effect at once - it only affects the person asking, they
-        /// are holding the character in-game while they ask, and making somebody wait on a
-        /// moderator to rejoin a system they left would be a poor way to treat a change of mind.
-        /// </summary>
-        public void RequestOptOut(bool optOut, Action<string> done)
+        /// <summary>How the server answered a change of standing.</summary>
+        /// <param name="Error">Empty when it went through; otherwise the sentence to show.</param>
+        /// <param name="Waiting">The server filed it as a request rather than applying it. Only an
+        /// older server does this; one that applies an opt-out at once never sets it.</param>
+        internal readonly record struct OptOutOutcome(string Error, bool Waiting)
         {
+            public bool Ok => Error.Length == 0;
+        }
+
+        /// <summary>
+        /// Tells the server this character is leaving the community, or coming back.
+        ///
+        /// Called by exactly one thing: the stats setting crossing Full. Below Full is out, Full is
+        /// in, and this is the server half of that - the half that makes it true for everybody
+        /// else, and that outlives the config file.
+        ///
+        /// WHAT THE SERVER DOES WITH IT IS THE SERVER'S ANSWER, NOT AN ASSUMPTION MADE HERE. One
+        /// that applies an opt-out at once says so; an older one that files it for a person to
+        /// read says that instead. The outcome carries which, so the line under the setting is
+        /// right against either.
+        /// </summary>
+        public void RequestOptOut(bool optOut, Action<OptOutOutcome> done)
+        {
+            const string unreachable = "Couldn't reach the server. Try again in a moment.";
+
             var me = api.LocalIdentity;
             if (me == null || !me.IsValid)
             {
-                done("Log in to a character first.");
+                done(new OptOutOutcome("Log in to a character first.", false));
                 return;
             }
 
@@ -759,7 +767,7 @@ namespace PfPresets
 
             if (string.IsNullOrEmpty(evidence))
             {
-                done("This build can't change that setting.");
+                done(new OptOutOutcome("This build can't change that setting.", false));
                 return;
             }
 
@@ -771,43 +779,65 @@ namespace PfPresets
                         .ConfigureAwait(false);
 
                     if (result.IsOk)
+                    {
                         Invalidate(me);
 
-                    done(result.IsOk
-                        ? string.Empty
-                        : (!string.IsNullOrWhiteSpace(result.Message)
-                            ? result.Message
-                            : "Couldn't reach the server. Try again in a moment."));
+                        // Their own posts have just appeared or gone, on both lists.
+                        InvalidateClearsFeeds();
+
+                        done(new OptOutOutcome(string.Empty, result.Value?.Requested == true));
+                        return;
+                    }
+
+                    done(new OptOutOutcome(
+                        !string.IsNullOrWhiteSpace(result.Message) ? result.Message : unreachable, false));
                 }
                 catch (Exception ex)
                 {
                     log.Debug($"[Ratings] Opt-out request failed: {ex.Message}");
-                    done("Couldn't reach the server. Try again in a moment.");
+                    done(new OptOutOutcome(unreachable, false));
                 }
             });
         }
 
         /// <summary>
-        /// The toggle's real state, which is the server's, not the config file's.
+        /// Reads this character's standing back from the server after a login.
         ///
-        /// THE TOGGLE IS AN ENROLMENT STATUS. Three server answers, two positions:
+        /// ONE DIRECTION ONLY: OUT STAYS OUT. A fresh install starts on Full, so somebody who left
+        /// last month and reinstalled would otherwise find themselves quietly back in - the server
+        /// remembering is the whole promise made to a person who opts out. So when the server says
+        /// this character is out, or has a request waiting, and the setting here says Full, the
+        /// setting steps down to Basic.
         ///
-        ///   opted out            off
-        ///   request pending      off
-        ///   neither (default)    on
+        /// Never the other way. The server not knowing about an opt-out is no reason to move
+        /// somebody's setting up: below Full is their choice on this machine whatever the server
+        /// holds, and raising it is how they rejoin, by hand.
         ///
-        /// Pending reads as off because that is what the person asked for. Their request has been
-        /// filed and not yet read; showing them a switch that says they are still in - and a tab
-        /// full of ratings - until a moderator gets to it would be the plugin disagreeing with
-        /// something they already decided.
-        ///
-        /// Authoritative in BOTH directions now. A fresh install defaults to on, so somebody who
-        /// opted out last month must not find themselves quietly back in; and equally, once they
-        /// are opted back in the switch has to follow, or it would sit off forever with nothing to
-        /// explain why.
+        /// The answer arrives on a worker and the setting is moved on the frame - see
+        /// <see cref="FlushServerOptOut"/>.
         /// </summary>
         public void SyncOptOutSetting()
         {
+            // AN OPT-OUT THE SERVER NEVER HEARD ABOUT GOES FIRST. The setting was lowered while
+            // the server could not be reached, so this character is out here and still visible
+            // everywhere else - and there is nothing to read back until that has been put right.
+            if (config.OptOutUnsent)
+            {
+                if (config.CommunityEnabled)
+                {
+                    // Raised back to Full since; nothing is owed any more.
+                    optOutSettled = true;
+                    return;
+                }
+
+                RequestOptOut(true, outcome =>
+                {
+                    if (outcome.Ok)
+                        optOutSettled = true;
+                });
+                return;
+            }
+
             _ = Task.Run(async () =>
             {
                 try
@@ -816,15 +846,8 @@ namespace PfPresets
                     if (!result.IsOk || result.Value?.Known != true)
                         return;
 
-                    bool shouldBeOn = !result.Value.OptedOut && !result.Value.Pending;
-
-                    if (config.RatingsEnabled != shouldBeOn)
-                    {
-                        log.Debug($"[Ratings] Server says opted out = {result.Value.OptedOut}, "
-                            + $"pending = {result.Value.Pending}; setting the toggle to {shouldBeOn}.");
-
-                        config.RatingsEnabled = shouldBeOn;
-                    }
+                    if (result.Value.OptedOut || result.Value.Pending)
+                        serverSaysOptedOut = true;
                 }
                 catch (Exception ex)
                 {
@@ -833,21 +856,50 @@ namespace PfPresets
             });
         }
 
-        /// <summary>How often the settings tab re-reads the enrolment status while it is open. A
-        /// moderator's decision lands within a minute of somebody looking, without the tab asking
-        /// on every frame it is drawn.</summary>
-        private static readonly TimeSpan OptOutSyncAfter = TimeSpan.FromMinutes(1);
+        /// <summary>Raised by the worker in <see cref="SyncOptOutSetting"/>, taken by the frame.</summary>
+        private volatile bool serverSaysOptedOut;
 
-        private DateTime optOutSyncedAt = DateTime.MinValue;
+        /// <summary>The owed opt-out has reached the server, or stopped being owed. Raised from
+        /// either thread, taken by the frame, which is what clears the flag in the config.</summary>
+        private volatile bool optOutSettled;
 
-        /// <summary>Re-reads the enrolment status if it is time to. Safe to call every frame.</summary>
-        public void EnsureOptOutSynced()
+        /// <summary>
+        /// True once the server's answer has moved this install's setting down, until the settings
+        /// page has said so. Without it the setting would simply be different from how it was left,
+        /// with nothing anywhere to explain why.
+        /// </summary>
+        public bool SettingLoweredByServer { get; set; }
+
+        /// <summary>
+        /// Applies what the login read found, on the thread that owns the config file. Saving
+        /// serialises the whole config, the preset list included, and that list belongs to the
+        /// frame - the same reason the announcer's mark is written from the tick.
+        /// </summary>
+        private void FlushServerOptOut()
         {
-            if (DateTime.UtcNow - optOutSyncedAt < OptOutSyncAfter)
+            if (optOutSettled)
+            {
+                optOutSettled = false;
+
+                if (config.OptOutUnsent)
+                {
+                    config.OptOutUnsent = false;
+                    config.Save();
+                }
+            }
+
+            if (!serverSaysOptedOut)
                 return;
 
-            optOutSyncedAt = DateTime.UtcNow;
-            SyncOptOutSetting();
+            serverSaysOptedOut = false;
+
+            if (config.AnalyticsMode != AnalyticsMode.Full)
+                return;
+
+            log.Debug("[Ratings] Server holds an opt-out for this character; usage stats Full -> Basic.");
+            config.AnalyticsMode = AnalyticsMode.Basic;
+            config.Save();
+            SettingLoweredByServer = true;
         }
 
         /// <summary>

@@ -752,19 +752,10 @@ namespace PfPresets
             ImGui.Dummy(new Vector2(0, 10));
             ImGui.PopTextWrapPos();
 
-            // No button while the stats slider is below Full - that setting opts you out, and a
-            // button here would set a flag the other setting immediately overrules. The Settings
-            // tab is where both of them live, so that is where this points.
-            if (config.AnalyticsMode != AnalyticsMode.Full)
-            {
-                ImGui.TextColored(TextSecondary,
-                    "Taking part needs \"Anonymous usage stats\" set to Full, under Settings.");
-            }
-            else if (DrawPrimaryButton("Turn on the community", new Vector2(260, ButtonHeight)))
-            {
-                config.RatingsEnabled = true;
-                config.Save();
-            }
+            // No button. This notice only shows below Full, and Full is a decision that asks first
+            // and tells the server - both of which live with the setting, so this points there.
+            ImGui.TextColored(TextSecondary,
+                "Taking part needs \"Anonymous usage stats\" set to Full, under Settings.");
 
             ImGui.Unindent(8);
         }

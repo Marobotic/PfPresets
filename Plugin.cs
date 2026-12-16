@@ -124,7 +124,7 @@ namespace PfPresets
 
 #if PFP_RATINGS
             // Community ratings. Every piece is constructed regardless of whether the feature is
-            // switched on, because the services are inert until config.RatingsEnabled is true: the
+            // switched on, because the services are inert until config.CommunityEnabled is true: the
             // tracker records nothing, and the lookup pump has nothing queued to send.
             this.encounterStore = new EncounterStore(this.pluginInterface, pluginLog);
             this.playerHistory = new PlayerHistory(this.pluginInterface, pluginLog);

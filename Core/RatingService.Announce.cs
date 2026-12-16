@@ -290,6 +290,10 @@ namespace PfPresets
             // First, and before every guard below - see FlushAnnounceMark.
             FlushAnnounceMark();
 
+            // The other thing a worker decides and the frame writes down. Here because this is the
+            // service's one per-frame entry point, not because it has anything to do with banners.
+            FlushServerOptOut();
+
             // NOTICED BEFORE THE GUARDS, AND EXACTLY ONCE. Logging in is an edge rather than a
             // state, and the only way to see it is to compare against the last tick. Tracked even
             // while the announcer is switched off, because otherwise somebody sitting at the title
