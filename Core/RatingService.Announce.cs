@@ -21,11 +21,11 @@ namespace PfPresets
     ///                       an unreachable server should be caught up on quietly, not replayed.
     ///   never your own      You were there. The feed already refuses you a heart on your own post
     ///                       for the same reason.
-    ///   never a flood       At most <see cref="AnnounceQueueCap"/> waiting at once, oldest first,
-    ///                       and once it is full the newest clear pushes the oldest out. A busy
-    ///                       evening on a full server can post six clears inside one poll, and six
-    ///                       in a row at six seconds each is most of a minute of somebody else's
-    ///                       screen.
+    ///   never a flood       Whatever is waiting is handed over together and shown as ONE
+    ///                       notification - a single clear is a line, several are a summary. It
+    ///                       used to be a banner each, one after another: ten missed clears was
+    ///                       ten banners to sit through or click away. At most
+    ///                       <see cref="AnnounceQueueCap"/> are kept by name; the rest are counted.
     ///   never lost to a     Combat and duties hold the queue rather than skipping it, so the
     ///   fight               clears that land while somebody is inside a fight are still waiting
     ///                       when they come out. See UpdateAnnouncementHold.
@@ -78,13 +78,12 @@ namespace PfPresets
         /// queue now has to cover a whole fight, which is ten to twenty polls rather than one, and
         /// at three the fourth clear of a raid night was marked seen and thrown away.
         ///
-        /// Eight is about a minute of banners in the worst case, which is a real cost but a bounded
-        /// one, and it is paid at the moment somebody walks out of a duty rather than in the middle
-        /// of anything. The cap still exists because it has to - a queue with no ceiling is the
-        /// wall of other people's evenings the header promises never to build.
+        /// Eight is also what the summary has rows for, so everything kept is something it can
+        /// show. The cap still exists because it has to - a queue with no ceiling is the wall of
+        /// other people's evenings the header promises never to build.
         ///
-        /// Anything past it is still marked seen and dropped; it will be on the feed, which is
-        /// where a clear that missed its moment belongs.
+        /// Anything past it is still marked seen, and counted so the summary can say "and 5 more";
+        /// it will be on the feed, which is where a clear that missed its moment belongs.
         /// </summary>
         private const int AnnounceQueueCap = 8;
 
@@ -98,9 +97,8 @@ namespace PfPresets
         ///
         /// Sixteen is the feed's own page, which is the real ceiling anyway: the announcer reads
         /// one page and cannot see past it, so this is "everything the read can offer" rather than
-        /// a limit picked to sit under one. At the ten seconds a banner now runs for, a worst-case
-        /// catch-up is a bit under three minutes of them, drained one at a time and held through
-        /// anything the player is actually doing.
+        /// a limit picked to sit under one. All of it arrives as one summary; see
+        /// <see cref="TakeAnnouncements"/>.
         /// </summary>
         private const int AnnounceCatchUpCap = 16;
 
@@ -208,19 +206,54 @@ namespace PfPresets
             }
         }
 
-        /// <summary>Whether anything is waiting. Read every frame by the overlay, so it is a
-        /// property rather than a copy of the queue.</summary>
-        public bool HasAnnouncement
-        {
-            get { lock (announceLock) return announceQueue.Count > 0; }
-        }
+        /// <summary>How many clears the cap has pushed out of the queue since it was last taken.
+        /// Counted rather than forgotten, so a catch-up can say "and 5 more" instead of quietly
+        /// reporting a smaller evening than the one that happened. Under announceLock.</summary>
+        private int announceOverflow;
 
-        /// <summary>Takes the next clear to announce, or null. Taking it is what removes it - the
-        /// overlay owns it from here and the service does not hold a second reference.</summary>
-        public AchievementPost? TakeAnnouncement()
+        /// <summary>The login read came back as a full page with nothing on it this client had
+        /// seen, so there are probably more missed clears than the page could carry. Under
+        /// announceLock.</summary>
+        private bool announceBeyondPage;
+
+        /// <summary>Something in the queue came from a login catch-up. Under announceLock.</summary>
+        private bool announceQueuedCatchUp;
+
+        /// <summary>
+        /// True while the announcer's own feed read is on the wire.
+        ///
+        /// The overlay waits for it before taking anything. At login a pushed clear can arrive a
+        /// moment before the catch-up read does, and taking it on its own would put one banner up
+        /// and then a summary of everything else straight after it - two notifications for what is
+        /// one piece of news. Only the request itself is waited on, never the catch-up flag: a read
+        /// that fails clears this, where a flag nothing came back to spend would hold the overlay
+        /// shut until the next login.
+        /// </summary>
+        public bool AnnounceReadInFlight => Volatile.Read(ref announceReadInFlight) != 0;
+
+        /// <summary>
+        /// Takes everything that is waiting, oldest first, or null when nothing is.
+        ///
+        /// ALL OF IT, NOT THE NEXT ONE. This used to hand over one clear at a time, so coming back
+        /// to ten missed clears meant ten banners in a row, each one something to sit through or
+        /// click away. The overlay now gets the lot and decides: one clear is the same line it
+        /// always was, more than one is a single summary. Taking is what removes them - the overlay
+        /// owns them from here and the service does not hold a second reference.
+        /// </summary>
+        public AnnouncementBatch? TakeAnnouncements()
         {
             lock (announceLock)
-                return announceQueue.Count > 0 ? announceQueue.Dequeue() : null;
+            {
+                if (announceQueue.Count == 0)
+                    return null;
+
+                var batch = new AnnouncementBatch(
+                    announceQueue.ToArray(), announceOverflow, announceBeyondPage, announceQueuedCatchUp);
+
+                announceQueue.Clear();
+                ResetAnnounceCounters();
+                return batch;
+            }
         }
 
         /// <summary>Empties the queue. Called when the setting is switched off, so a clear parked
@@ -229,7 +262,18 @@ namespace PfPresets
         public void ClearAnnouncements()
         {
             lock (announceLock)
+            {
                 announceQueue.Clear();
+                ResetAnnounceCounters();
+            }
+        }
+
+        /// <summary>Caller holds announceLock.</summary>
+        private void ResetAnnounceCounters()
+        {
+            announceOverflow = 0;
+            announceBeyondPage = false;
+            announceQueuedCatchUp = false;
         }
 
         /// <summary>
@@ -365,8 +409,15 @@ namespace PfPresets
 
             // TAKEN, not read: a catch-up is spent by the first page that observes it, and every
             // read after this one is an ordinary poll again.
-            bool catchUp = announceCatchUp;
-            announceCatchUp = false;
+            //
+            // BY A PAGE, NEVER BY A PUSH. A pushed clear comes through here too, and at login the
+            // stream can deliver one before the catch-up read has come back. When that push took
+            // the flag, the page that followed was judged as an ordinary poll - twenty-minute
+            // window, the smaller cap - and everything older that had been missed was marked seen
+            // and dropped, which is the one read the catch-up exists for.
+            bool catchUp = !pushed && announceCatchUp;
+            if (catchUp)
+                announceCatchUp = false;
 
             string? mine = api.LocalIdentity is { IsValid: true } me ? me.Key : null;
 
@@ -380,6 +431,7 @@ namespace PfPresets
             int cap = catchUp ? AnnounceCatchUpCap : AnnounceQueueCap;
 
             long newest = mark;
+            long oldestOnPage = long.MaxValue;
             var worth = new List<AchievementPost>();
 
             // Oldest first, so a poll that finds three clears announces them in the order they
@@ -395,6 +447,9 @@ namespace PfPresets
 
                 if (rank > newest)
                     newest = rank;
+
+                if (rank < oldestOnPage)
+                    oldestOnPage = rank;
 
                 if (seeding)
                     continue;
@@ -458,6 +513,12 @@ namespace PfPresets
             if (worth.Count == 0)
                 return;
 
+            // A FULL PAGE WITH NOTHING FAMILIAR ON IT. The login read is one page and cannot see
+            // past it, so when even its oldest post is newer than the mark, what was missed runs
+            // on beyond what came back. The summary says "16+" for that rather than a count it has
+            // no way of knowing.
+            bool beyondPage = catchUp && posts.Count >= AnnounceCatchUpCap && oldestOnPage > mark;
+
             lock (announceLock)
             {
                 foreach (var post in worth)
@@ -467,11 +528,19 @@ namespace PfPresets
                     // out of a duty to be told about the three oldest things that happened while
                     // you were in it, and never the ones that just landed, is the least useful
                     // possible eight. Dropping from the front keeps the survivors in order.
+                    //
+                    // Counted on the way out, so the summary can say how many more there were.
                     if (announceQueue.Count >= cap)
+                    {
                         announceQueue.Dequeue();
+                        announceOverflow++;
+                    }
 
                     announceQueue.Enqueue(post);
                 }
+
+                announceBeyondPage |= beyondPage;
+                announceQueuedCatchUp |= catchUp;
             }
         }
 
@@ -543,5 +612,18 @@ namespace PfPresets
         public void RevealFeedTop(bool firstClear)
             => (firstClear ? FirstClears : UltimateClears).Reveal();
     }
+
+    /// <summary>
+    /// Everything the announcer had waiting at the moment the overlay asked.
+    /// </summary>
+    /// <param name="Posts">Oldest first, and never empty.</param>
+    /// <param name="Earlier">How many more the queue's cap pushed out before this was taken. An
+    /// exact count: each of them was seen, it just was not kept.</param>
+    /// <param name="MayBeMore">The login read was a full page of unseen clears, so there are
+    /// probably more than <paramref name="Posts"/> and <paramref name="Earlier"/> add up to.</param>
+    /// <param name="CatchUp">Some of this is what happened while logged out, as opposed to what
+    /// landed during a fight.</param>
+    internal sealed record AnnouncementBatch(
+        IReadOnlyList<AchievementPost> Posts, int Earlier, bool MayBeMore, bool CatchUp);
 }
 #endif

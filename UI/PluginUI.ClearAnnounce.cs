@@ -1,5 +1,6 @@
 ﻿#if PFP_RATINGS
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -28,8 +29,9 @@ namespace PfPresets
     ///                         feed. Everything that was tried here and taken out again was a small
     ///                         good idea that added up to a card drawn over somebody's game.
     ///   a few seconds         Six by default, and it fades rather than blinking out.
-    ///   one at a time         The queue is capped in RatingService.Announce.cs. A busy evening does
-    ///                         not become a minute of somebody else's news.
+    ///   one notification      Whatever was waiting arrives together. One clear is this line;
+    ///                         several are a single summary with a row each - see
+    ///                         PluginUI.ClearDigest.cs. Never a banner per clear, one after another.
     ///   never in the way      Positioned above centre, where the game puts its own notices and
     ///                         where nothing the player is aiming at lives.
     ///   never yours           You were there.
@@ -141,10 +143,10 @@ namespace PfPresets
         /// </summary>
         private bool announceIsSample;
 
-        /// <summary>The post an announcement was pressed about, and how long the feed marks it for.
-        /// The card wears a ring so the clear that was announced is findable in a list where every
-        /// row looks alike.</summary>
-        private string announceFocusId = string.Empty;
+        /// <summary>The posts an announcement was pressed about, and how long the feed marks them
+        /// for. Each card wears a ring so the clears that were announced are findable in a list
+        /// where every row looks alike. One id for the single banner, all of them for a summary.</summary>
+        private readonly HashSet<string> announceFocusIds = new(StringComparer.Ordinal);
         private DateTime announceFocusUntil = DateTime.MinValue;
 
         /// <summary>The sample, built once. A real post shape so the preview measures and wraps
@@ -251,6 +253,10 @@ namespace PfPresets
         {
             // Touching the properties is what creates the handles.
             bool ready = AnnPluginFont.Available && AnnIconFont.Available;
+
+            // The three faces a summary's rows are set in. They belong to the system scale and are
+            // built at load with everything else, so this is a check rather than a request.
+            ready &= UiNameFont.Available && UiRowNameFont.Available && UiBodyFont.Available;
 
             var axis = AnnounceGameFace(AnnounceFaceAxis);
             var jupiter = AnnounceGameFace(AnnounceFaceJupiter);
@@ -404,6 +410,7 @@ namespace PfPresets
                 // Nothing parked behind a switch that has just been turned off. Somebody who says
                 // they do not want this should not get one more.
                 announcePost = null;
+                announceDigest = null;
                 announceIsSample = false;
                 ratings?.ClearAnnouncements();
                 return;
@@ -424,15 +431,28 @@ namespace PfPresets
             // clear landing mid-preview - it is a few seconds, and interrupting the thing somebody
             // pressed to watch would make the button a liar. The clear waits on the queue, which is
             // what the queue is for.
-            if (announcePost == null && ratings != null && fontsReady && !held)
+            //
+            // EVERYTHING THAT IS WAITING, IN ONE GO. One clear is the line it always was; more than
+            // one is a single summary. This used to take one at a time, which turned a login after
+            // a busy evening into ten banners in a row. Not while the announcer's own read is on
+            // the wire, so a clear pushed a moment before a catch-up lands is part of that
+            // catch-up rather than a banner of its own in front of it.
+            if (announcePost == null && announceDigest == null && ratings != null && fontsReady && !held
+                && !ratings.AnnounceReadInFlight)
             {
-                var next = ratings.TakeAnnouncement();
-                if (next != null)
-                    StartAnnouncement(next, sample: false);
+                var batch = ratings.TakeAnnouncements();
+                if (batch != null)
+                {
+                    if (batch.Posts.Count == 1)
+                        StartAnnouncement(batch.Posts[0], sample: false);
+                    else
+                        StartDigest(BuildDigest(batch), sample: false);
+                }
             }
 
             var post = announcePost;
-            if (post == null)
+            var digest = announceDigest;
+            if (post == null && digest == null)
                 return;
 
             var motion = AdvanceAnnouncement();
@@ -440,11 +460,15 @@ namespace PfPresets
             if (motion.Alpha <= 0f)
             {
                 announcePost = null;
+                announceDigest = null;
                 announceIsSample = false;
                 return;
             }
 
-            DrawAnnouncementBanner(post, motion, announceIsSample);
+            if (digest != null)
+                DrawDigestBanner(digest, motion, announceIsSample);
+            else
+                DrawAnnouncementBanner(post!, motion, announceIsSample);
         }
 
         // ══════════════════════════════════════════════════════════
@@ -472,12 +496,12 @@ namespace PfPresets
         /// <summary>
         /// Whether now is the wrong moment to put a clear on screen.
         ///
-        /// HELD, NOT DROPPED. The queue is what holds them - see TakeAnnouncement - so nothing is
+        /// HELD, NOT DROPPED. The queue is what holds them - see TakeAnnouncements - so nothing is
         /// lost by refusing here, and the clears that landed while somebody was inside a fight are
         /// still waiting when they come out. That is the whole feature: an announcement is worth
         /// reading, and a fight is precisely when it will not be read and precisely when a rectangle
-        /// appearing over the arena is most unwelcome. The cap on the queue is what keeps a long
-        /// duty from turning into a stack of them afterwards.
+        /// appearing over the arena is most unwelcome. Whatever built up during a long duty comes
+        /// out as one summary afterwards, never as a stack of banners.
         ///
         /// The Preview button does not come through here on purpose. It calls StartAnnouncement
         /// directly, because somebody who pressed a button to see the thing should see the thing,
@@ -502,6 +526,13 @@ namespace PfPresets
         private void StartAnnouncement(AchievementPost post, bool sample)
         {
             announcePost = post;
+            announceDigest = null;
+            ResetAnnouncementClock(sample);
+        }
+
+        /// <summary>The reset itself, shared by the line and the summary.</summary>
+        private void ResetAnnouncementClock(bool sample)
+        {
             announceIsSample = sample;
             announceElapsed = 0f;
             announceDismissing = false;
@@ -532,7 +563,7 @@ namespace PfPresets
         /// </summary>
         private AnnounceMotion AdvanceAnnouncement()
         {
-            float life = Math.Clamp(config.ClearAnnouncementSeconds, 2, 30);
+            float life = AnnouncementLife;
 
             // The sample pauses on hover exactly like the real thing, because it now has the same
             // hit target and is meant to feel identical. A banner that has been dismissed ignores
@@ -565,6 +596,14 @@ namespace PfPresets
             float e = Ease(gone);
             return new AnnounceMotion(1f - e, -AnnounceDriftTo * e);
         }
+
+        /// <summary>
+        /// Seconds at full for whatever is on screen: the setting for a line, and the setting plus
+        /// a little per row for a summary, because a list takes longer to read than a sentence.
+        /// </summary>
+        private float AnnouncementLife
+            => Math.Clamp(config.ClearAnnouncementSeconds, 2, 30)
+               + (announceDigest?.Rows.Length ?? 0) * DigestSecondsPerRow;
 
         /// <summary>Whether the cursor was over the banner last frame. Read by the countdown, which
         /// runs before the banner is drawn - so it is a frame behind, which is invisible and saves
@@ -1034,8 +1073,7 @@ namespace PfPresets
         /// </summary>
         private void DismissAnnouncement()
         {
-            float life = Math.Clamp(config.ClearAnnouncementSeconds, 2, 30);
-            announceElapsed = MathF.Max(announceElapsed, life);
+            announceElapsed = MathF.Max(announceElapsed, AnnouncementLife);
             announceDismissing = true;
         }
 
@@ -1068,18 +1106,19 @@ namespace PfPresets
             // in DrawPostList, where the three cases are ordered.
             ScrollFor(clearsView).ToTop = true;
 
-            announceFocusId = post.Id;
+            announceFocusIds.Clear();
+            announceFocusIds.Add(post.Id);
             announceFocusUntil = DateTime.UtcNow.AddSeconds(12);
 
             Ratings?.RevealFeedTop(first);
         }
 
-        /// <summary>Whether this card is the one an announcement was pressed about. Expires on its
+        /// <summary>Whether this card is one an announcement was pressed about. Expires on its
         /// own: a ring that never goes away stops meaning "this one".</summary>
         private bool IsAnnouncedCard(AchievementPost post)
-            => announceFocusId.Length > 0
+            => announceFocusIds.Count > 0
                && DateTime.UtcNow <= announceFocusUntil
-               && string.Equals(post.Id, announceFocusId, StringComparison.Ordinal);
+               && announceFocusIds.Contains(post.Id);
 
         // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
         //  SETTINGS
@@ -1111,14 +1150,16 @@ namespace PfPresets
                     if (!v)
                     {
                         announcePost = null;
+                        announceDigest = null;
                         Ratings?.ClearAnnouncements();
                     }
                 },
                 "A line across the middle of your screen when somebody on the feed clears an "
                 + "Ultimate or a savage tier, the way an MMO announces a world first. It fades "
                 + "after a few seconds, and unless it is click-through, clicking it opens the feed "
-                + "at that post so you can give it a heart. Your own clears are never announced - "
-                + "you were there.",
+                + "at that post so you can give it a heart. Clears you missed - logged out, in a "
+                + "duty, in combat - arrive together as one summary rather than a banner each. "
+                + "Your own clears are never announced - you were there.",
                 last: !config.ClearAnnouncementsEnabled);
 
             if (!config.ClearAnnouncementsEnabled)
@@ -1177,9 +1218,18 @@ namespace PfPresets
             // The preview: a row with a Play button, playing a sample where a real one would appear.
             if (DrawButtonRow("Preview", "Plays a sample announcement where a real one would appear, "
                     + "start to finish - how it arrives, how long it stays and how it leaves. Press "
-                    + "again to restart it.", "Play", FontAwesomeIcon.Play, last: true)
+                    + "again to restart it.", "Play", FontAwesomeIcon.Play)
                 && WarmAnnounceFonts())
                 StartAnnouncement(AnnouncePreviewPost, sample: true);
+
+            // The other shape it can take, so nobody meets the summary for the first time on the
+            // evening they come back to a dozen clears.
+            if (DrawButtonRow("Preview a catch-up", "Plays a sample of what you get when several "
+                    + "clears were waiting for you - after logging in, or coming out of a duty: one "
+                    + "summary with a row for each, instead of a banner per clear.",
+                    "Play", FontAwesomeIcon.Play, last: true)
+                && WarmAnnounceFonts())
+                StartDigest(PreviewDigest(), sample: true);
 
             // ONE SAVE PER GESTURE. Dragging across forty pixels writes forty values, and the
             // config file is not something to rewrite forty times for one adjustment - the
