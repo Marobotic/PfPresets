@@ -207,15 +207,17 @@ namespace PfPresets
 
         public void Tick()
         {
-            TickBrowse();
-
-            // Nothing to read for any more - see PfRetirement.
+            // Nothing to read for any more - see PfRetirement. Checked before the browse watch as
+            // well as the scheduled read: that watch looks the Party Finder up every frame and, with
+            // it open, walks its nodes for the pager - all to tidy a board that no longer exists.
             if (PfRetirement.Over)
             {
                 nextRead = null;
                 Status = "Off: the Party Finder board has retired.";
                 return;
             }
+
+            TickBrowse();
 
             if (!config.CommunityEnabled || !board.Uploading)
             {

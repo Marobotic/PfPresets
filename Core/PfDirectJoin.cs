@@ -211,6 +211,11 @@ namespace PfPresets
         /// </summary>
         public void Tick()
         {
+            // Both things this feeds are the board's, and the board has ended: applying needs a
+            // board on screen and sharing needs uploads, and neither exists any more.
+            if (PfRetirement.Over)
+                return;
+
             if (DateTime.UtcNow < nextViewRead || active != null)
                 return;
             nextViewRead = DateTime.UtcNow.AddMilliseconds(500);

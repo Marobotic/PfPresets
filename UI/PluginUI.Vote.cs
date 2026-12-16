@@ -34,6 +34,10 @@ namespace PfPresets
     {
         private PollResponse? poll;
         private bool pollBusy;
+
+        /// <summary>The server has answered the poll question at least once, with a poll or with
+        /// none. Written by the worker, read by the frame.</summary>
+        private volatile bool pollAnswered;
         private DateTime pollCheckedAt = DateTime.MinValue;
 
         private string pollChoice = string.Empty;
@@ -77,7 +81,11 @@ namespace PfPresets
         private void EnsurePollLoaded()
         {
             if (pollBusy || Ratings == null) return;
-            if (poll != null && DateTime.UtcNow - pollCheckedAt < PollRecheck) return;
+
+            // The long wait once the server has answered at all, whatever it said. "No poll" used
+            // to count as not having an answer, so with nothing running - which is nearly always -
+            // an open window asked again every thirty seconds, for as long as it stayed open.
+            if ((poll != null || pollAnswered) && DateTime.UtcNow - pollCheckedAt < PollRecheck) return;
             if (DateTime.UtcNow - pollCheckedAt < TimeSpan.FromSeconds(30)) return;
 
             pollBusy = true;
@@ -88,6 +96,8 @@ namespace PfPresets
                 try
                 {
                     var got = await Ratings.GetPollAsync().ConfigureAwait(false);
+                    pollAnswered = true;
+
                     if (got != null)
                     {
                         poll = got;
@@ -111,6 +121,20 @@ namespace PfPresets
                     pollBusy = false;
                 }
             });
+        }
+
+        /// <summary>
+        /// Opens a link the server sent, if it is a web page.
+        ///
+        /// The address comes down in the poll, and opening a link hands the string to the
+        /// operating system - which will launch a file, or any program registered for a scheme,
+        /// as readily as a browser. So only an absolute https address is passed on; anything else
+        /// is dropped, and the button does nothing rather than something nobody chose.
+        /// </summary>
+        private static void OpenServerLink(string? url)
+        {
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+                Dalamud.Utility.Util.OpenLink(uri.AbsoluteUri);
         }
 
         private void DrawVoteTab()
@@ -202,7 +226,7 @@ namespace PfPresets
 
                 if (DrawAccentOutlineButton("Read the post \u2197##pollpost",
                         new Vector2(148, ButtonHeight)))
-                    Dalamud.Utility.Util.OpenLink(p.PostUrl);
+                    OpenServerLink(p.PostUrl);
 
                 ImGui.Unindent(textLeft);
                 ImGui.Dummy(new Vector2(width, 15f));

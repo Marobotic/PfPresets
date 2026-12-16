@@ -174,6 +174,11 @@ namespace PfPresets
             {
                 BaseAddress = new Uri(ResolveBaseUrl(config, log)),
                 Timeout = RequestTimeout,
+
+                // The default is two gigabytes, which is how much a server that has gone wrong -
+                // or is not ours - could ask the game's process to hold for one answer. Nothing
+                // this API sends is within two orders of magnitude of the cap.
+                MaxResponseContentBufferSize = MaxResponseBytes,
             };
             http.DefaultRequestHeaders.UserAgent.ParseAdd($"PfPresets/{version}");
         }
@@ -196,15 +201,22 @@ namespace PfPresets
         /// the shipping one. A malformed override falls back rather than throwing - a typo in a
         /// settings box must not stop the plugin loading.
         /// </summary>
-        private static string ResolveBaseUrl(Configuration config, IPluginLog log)
+        internal const long MaxResponseBytes = 8 * 1024 * 1024;
+
+        internal static string ResolveBaseUrl(Configuration config, IPluginLog log)
         {
             string configured = config.RatingApiBaseUrl?.Trim() ?? string.Empty;
             if (configured.Length == 0)
                 return DefaultBaseUrl;
 
             // A relative BaseAddress makes every subsequent request throw, so it is checked here.
+            //
+            // HTTPS, OR PLAIN HTTP TO THIS MACHINE ONLY. Every request carries the session token
+            // and the first one carries the character's name, so an override is a place those are
+            // sent - and over http to anywhere else that is in the clear. Loopback stays allowed
+            // because that is what a development server is.
             if (!Uri.TryCreate(configured, UriKind.Absolute, out var uri)
-                || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                || !(uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)))
             {
                 log.Warning($"[Ratings] Ignoring invalid server override \"{configured}\"; using the default.");
                 return DefaultBaseUrl;

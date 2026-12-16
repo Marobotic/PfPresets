@@ -1841,7 +1841,9 @@ private void DrawPfBoardSearchRow(PfBoard board, float width)
                 return;
 
             int n = 0;
-            foreach (var w in board.Watched.ToList())
+            // No copy: the list is replaced whole when a watch is added or closed, never edited in
+            // place, so a close inside this loop swaps the property and leaves this one intact.
+            foreach (var w in board.Watched)
             {
                 var vp = ImGui.GetMainViewport();
                 ImGui.SetNextWindowPos(new Vector2(vp.WorkPos.X + 60f + n * 30f, vp.WorkPos.Y + 160f + n * 30f), ImGuiCond.FirstUseEver);

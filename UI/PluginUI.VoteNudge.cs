@@ -112,7 +112,7 @@ namespace PfPresets
                     && DrawAccentOutlineButton("Read the post ↗##nudgepost",
                         new Vector2(150, ButtonHeight)))
                 {
-                    Dalamud.Utility.Util.OpenLink(p.PostUrl);
+                    OpenServerLink(p.PostUrl);
                     Dismiss();
                 }
 

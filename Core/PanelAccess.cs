@@ -35,6 +35,15 @@ namespace PfPresets
     /// </summary>
     internal sealed class PanelAccess : IDisposable
     {
+        /// <summary>How server answers are read: no type names honoured and a depth limit, the
+        /// same terms the rest of the plugin reads the server on.</summary>
+        private static readonly JsonSerializerSettings PanelJson = new()
+        {
+            TypeNameHandling = TypeNameHandling.None,
+            MetadataPropertyHandling = MetadataPropertyHandling.Ignore,
+            MaxDepth = 32,
+        };
+
         private sealed class StoredKey
         {
             public string Label { get; set; } = string.Empty;
@@ -114,7 +123,10 @@ namespace PfPresets
         {
             this.pluginInterface = pluginInterface;
             this.log = log;
-            string baseUrl = (string.IsNullOrWhiteSpace(config.RatingApiBaseUrl) ? "https://api.marobotic.dev/pfp/v2/" : (config.RatingApiBaseUrl.TrimEnd('/') + "/"));
+            // The same resolver the rest of the plugin uses, so an override is checked once and
+            // the same way: this used to take whatever the config said, unvalidated, and throw out
+            // of the constructor on anything that was not a URL.
+            string baseUrl = PfApiClient.ResolveBaseUrl(config, log);
 
             // THE CONNECTION IS SET UP ONCE AND KEPT, which is most of why the console used to sit
             // on "Loading..." for several seconds. A default HttpClient opens a fresh socket per
@@ -138,6 +150,7 @@ namespace PfPresets
             {
                 BaseAddress = new Uri(baseUrl),
                 Timeout = TimeSpan.FromSeconds(20L),
+                MaxResponseContentBufferSize = PfApiClient.MaxResponseBytes,
                 DefaultRequestVersion = HttpVersion.Version20,
                 DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
             };
@@ -572,11 +585,22 @@ namespace PfPresets
             }
             string host = uri.Host.ToLowerInvariant();
             string[] parts = uri.AbsolutePath.Trim('/').Split('/');
-            if (host.EndsWith("fflogs.com", StringComparison.Ordinal) && parts.Length >= 4 && parts[0] == "character")
+
+            // THE SITE ITSELF OR A SUBDOMAIN OF IT, over https. These were bare EndsWith tests,
+            // which "notfinalfantasyxiv.com" passes - and the Lodestone branch below fetches the
+            // link, so a pasted look-alike would have had this machine call it.
+            static bool IsSite(string host, string site)
+                => host == site || host.EndsWith("." + site, StringComparison.Ordinal);
+
+            if (uri.Scheme != Uri.UriSchemeHttps)
+            {
+                return null;
+            }
+            if (IsSite(host, "fflogs.com") && parts.Length >= 4 && parts[0] == "character")
             {
                 return (TitleCaseName(Uri.UnescapeDataString(parts[3])), TitleCaseName(Uri.UnescapeDataString(parts[2])));
             }
-            if (host.EndsWith("tomestone.gg", StringComparison.Ordinal) && parts.Length >= 3)
+            if (IsSite(host, "tomestone.gg") && parts.Length >= 3)
             {
                 if (parts[0] == "character-name")
                 {
@@ -587,7 +611,7 @@ namespace PfPresets
                     return (TitleCaseName(Uri.UnescapeDataString(parts[2])), string.Empty);
                 }
             }
-            if (host.EndsWith("finalfantasyxiv.com", StringComparison.Ordinal))
+            if (IsSite(host, "finalfantasyxiv.com"))
             {
                 return await ReadLodestoneAsync(uri).ConfigureAwait(false);
             }
@@ -600,7 +624,10 @@ namespace PfPresets
             {
                 using HttpClient http = new HttpClient
                 {
-                    Timeout = TimeSpan.FromSeconds(12L)
+                    Timeout = TimeSpan.FromSeconds(12L),
+
+                    // A character page is a few hundred kilobytes.
+                    MaxResponseContentBufferSize = 4 * 1024 * 1024,
                 };
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; PfAnalysis)");
                 string haystack = await http.GetStringAsync(uri).ConfigureAwait(false);
@@ -687,10 +714,12 @@ namespace PfPresets
                 {
                     sessionToken = null;
                 }
-                log.Debug($"[Panel] {path} -> {(int)response.StatusCode} {text}");
+                // The start of the body is enough to say what went wrong, and a whole error page
+                // in the log is not.
+                log.Debug($"[Panel] {path} -> {(int)response.StatusCode} {(text.Length > 200 ? text[..200] + "..." : text)}");
                 return null;
             }
-            return JsonConvert.DeserializeObject<T>(text);
+            return JsonConvert.DeserializeObject<T>(text, PanelJson);
         }
 
         public void Dispose()

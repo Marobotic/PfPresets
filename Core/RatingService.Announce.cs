@@ -163,6 +163,11 @@ namespace PfPresets
         /// </summary>
         private bool announceWasLoggedIn;
 
+        /// <summary>The last answer to "is somebody logged in", and when it was asked. Frame
+        /// thread only.</summary>
+        private bool announceLoggedInNow;
+        private long announceIdentityTick;
+
         /// <summary>
         /// Set by the tick when a login is noticed, taken by the next read that observes a page.
         ///
@@ -298,7 +303,18 @@ namespace PfPresets
             // state, and the only way to see it is to compare against the last tick. Tracked even
             // while the announcer is switched off, because otherwise somebody sitting at the title
             // screen who turns it on hours into a session would have that tick read as a login.
-            bool loggedIn = api.LocalIdentity is { IsValid: true };
+            //
+            // Asked four times a second rather than every frame. Reading the identity builds it -
+            // the name, a world lookup, a new object - and a login noticed a quarter of a second
+            // late is still a login noticed.
+            long tick = Environment.TickCount64;
+            if (tick - announceIdentityTick >= 250)
+            {
+                announceIdentityTick = tick;
+                announceLoggedInNow = api.LocalIdentity is { IsValid: true };
+            }
+
+            bool loggedIn = announceLoggedInNow;
             bool justLoggedIn = loggedIn && !announceWasLoggedIn;
             announceWasLoggedIn = loggedIn;
 

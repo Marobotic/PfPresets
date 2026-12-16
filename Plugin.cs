@@ -639,7 +639,13 @@ namespace PfPresets
             // whether or not any window of ours is open, and a report that only refreshed while
             // somebody was looking at the plugin would be wrong exactly when it mattered.
             this.pfCrowdsource.Tick();
-            this.inputActivity.Tick();
+
+            // Only the board's scheduled reads and coordinated joining ever asked whether the
+            // player was away, and both ended with the board. Polling the cursor and every key four
+            // times a second for nobody is skipped.
+            if (!PfRetirement.Over)
+                this.inputActivity.Tick();
+
             this.pfBoard.Tick();
             // A listing opened in the game's own window goes on the board as the game shows it.
             this.pfDirectJoin.Tick();
@@ -738,6 +744,11 @@ namespace PfPresets
             this.pluginInterface.UiBuilder.Draw -= this.ui.Draw;
             this.pluginInterface.UiBuilder.OpenMainUi -= this.ui.ToggleMainWindow;
             this.pluginInterface.UiBuilder.OpenConfigUi -= this.ui.ToggleSettingsWindow;
+
+            // After the draw is unhooked, so nothing can push a font that has just been released.
+            // This was never called: every font handle, embedded icon and cached portrait the UI
+            // built was left for Dalamud to find on unload.
+            this.ui.Dispose();
 
             this.commandManager.RemoveHandler("/pfp");
             this.commandManager.RemoveHandler("/pfpresets");

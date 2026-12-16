@@ -60,8 +60,11 @@ namespace PfPresets
         private const float DigestFocusSeconds = 25f;
 
         /// <summary>One row of the summary, with every string it draws built once.</summary>
+        /// <param name="Post">The newest clear the row stands for; its art and its time.</param>
+        /// <param name="First">Whether any clear the row stands for was a first clear, which is
+        /// also which list pressing the row opens.</param>
         private readonly record struct DigestRow(
-            AchievementPost Post, string Fight, string Who, string World, string Kind, string Age);
+            AchievementPost Post, bool First, string Fight, string Who, string World, string Kind, string Age);
 
         /// <summary>
         /// A summary on screen. Built once when it starts; the strings do not change while it is
@@ -109,9 +112,40 @@ namespace PfPresets
         private AnnounceDigest BuildDigest(AnnouncementBatch batch)
         {
             var posts = batch.Posts;
-            int shown = Math.Min(posts.Count, DigestMaxRows);
             var now = DateTime.UtcNow;
 
+            // ONE ROW PER PERSON PER FIGHT. A farm party reclears the same Ultimate three or four
+            // times in an evening, and a row for each fills the list with one name - which is how
+            // the first real catch-up this was tried on read. Their clears fold into the newest,
+            // with a count, and the rows they free go to somebody else.
+            //
+            // The batch is oldest first; walked newest first, so each group is met at its newest
+            // clear and the rows come out in the order the feed reads.
+            var groups = new List<(AchievementPost Newest, int Times, bool First)>(DigestMaxRows);
+            var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+            int represented = 0;
+
+            for (int i = posts.Count - 1; i >= 0; i--)
+            {
+                var post = posts[i];
+                string fight = string.IsNullOrWhiteSpace(post.FightSlug) ? post.FightLabel : post.FightSlug;
+                string key = post.Identity.Key + "\n" + fight;
+
+                if (seen.TryGetValue(key, out int at))
+                {
+                    var g = groups[at];
+                    groups[at] = (g.Newest, g.Times + 1, g.First || post.IsFirstClear);
+                    represented++;
+                }
+                else if (groups.Count < DigestMaxRows)
+                {
+                    seen[key] = groups.Count;
+                    groups.Add((post, 1, post.IsFirstClear));
+                    represented++;
+                }
+            }
+
+            int shown = groups.Count;
             var digest = new AnnounceDigest
             {
                 Rows = new DigestRow[shown],
@@ -122,21 +156,21 @@ namespace PfPresets
                 AgeW = new float[shown],
             };
 
-            // The batch is oldest first; the newest of it is what gets the rows.
             for (int i = 0; i < shown; i++)
             {
-                var post = posts[posts.Count - 1 - i];
+                var (post, times, first) = groups[i];
                 var age = now - DateTime.SpecifyKind(post.ClearedAt, DateTimeKind.Utc);
                 string ago = ShortAge(age);
 
                 digest.Rows[i] = new DigestRow(
                     post,
+                    first,
                     // The short form - FRU, or a savage boss's own name. A row has room for the
                     // name of the person or the name of the duty in full, and the person wins.
                     string.IsNullOrWhiteSpace(post.FightLabel) ? post.Title : post.FightLabel,
                     DisplayName(post.Name),
-                    $" ({post.World})",
-                    post.IsFirstClear ? "First clear" : string.Empty,
+                    times > 1 ? $" ({post.World})  x{times}" : $" ({post.World})",
+                    first ? "First clear" : string.Empty,
                     age.TotalMinutes < 1 ? ago : ago + " ago");
             }
 
@@ -146,8 +180,10 @@ namespace PfPresets
                 digest.AnyFirst |= post.IsFirstClear;
             }
 
+            // Counted in clears, not rows: the heading says how many happened, and the footer how
+            // many of those have no row to speak for them.
             int total = posts.Count + batch.Earlier;
-            int unshown = total - shown;
+            int unshown = total - represented;
 
             // "16+" when the login read was a full page of clears this client had never seen: the
             // read is one page, so the true number is that or more, and a bare 16 would be a guess
@@ -178,7 +214,8 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// The Preview button's summary: five clears that look like a real evening.
+        /// The Preview button's summary: six clears that look like a real evening, two of them the
+        /// same player on the same fight so the folded row is part of what is previewed.
         ///
         /// Built through BuildDigest rather than by hand, so the sample is measured, worded and
         /// drawn by exactly the code a real catch-up goes through.
@@ -191,6 +228,7 @@ namespace PfPresets
             var now = DateTime.UtcNow;
             var posts = new[]
             {
+                SamplePost("d6", "Ilya Renn", "Odin", "TOP", "top", "ultimate_reclear", now.AddHours(-10)),
                 SamplePost("d5", "Ilya Renn", "Odin", "TOP", "top", "ultimate_reclear", now.AddHours(-9)),
                 SamplePost("d4", "Mira Solace", "Louisoix", "DSR", "dsr", "ultimate_first", now.AddHours(-6)),
                 SamplePost("d3", "Tobin Ashgrove", "Ragnarok", "FRU", "fru", "ultimate_reclear", now.AddHours(-3)),
@@ -220,7 +258,7 @@ namespace PfPresets
 
         private readonly record struct DigestLayout(
             IFontHandle HeaderFont, float HeaderH, float HeaderLineH,
-            float FightCol, float AgeCol, float FooterH,
+            float FightCol, float NameCol, float AgeCol, float FooterH,
             float RowsTop, float FooterTop, Vector2 Size);
 
         /// <summary>Room for the close on the heading's line, or none in click-through, where the
@@ -240,7 +278,7 @@ namespace PfPresets
             }
 
             // Each column measured in the face it is drawn in - see MeasureAnnouncement.
-            float fightCol = 0f, bodyCol = 0f, ageCol = 0f, footerW = 0f, footerH = 0f;
+            float fightCol = 0f, nameCol = 0f, kindCol = 0f, ageCol = 0f, footerW = 0f, footerH = 0f;
 
             using (UiNameFont.Push())
             {
@@ -257,6 +295,7 @@ namespace PfPresets
                 {
                     d.WhoW[i] = ImGui.CalcTextSize(d.Rows[i].Who).X;
                     d.WorldW[i] = ImGui.CalcTextSize(d.Rows[i].World).X;
+                    nameCol = MathF.Max(nameCol, d.WhoW[i] + d.WorldW[i]);
                 }
             }
 
@@ -267,10 +306,7 @@ namespace PfPresets
                     d.KindW[i] = d.Rows[i].Kind.Length > 0 ? ImGui.CalcTextSize(d.Rows[i].Kind).X : 0f;
                     d.AgeW[i] = ImGui.CalcTextSize(d.Rows[i].Age).X;
                     ageCol = MathF.Max(ageCol, d.AgeW[i]);
-
-                    float body = d.WhoW[i] + d.WorldW[i]
-                        + (d.KindW[i] > 0f ? DigestKindGap + d.KindW[i] : 0f);
-                    bodyCol = MathF.Max(bodyCol, body);
+                    kindCol = MathF.Max(kindCol, d.KindW[i]);
                 }
 
                 if (d.Footer.Length > 0)
@@ -280,7 +316,11 @@ namespace PfPresets
                 }
             }
 
-            float rowW = DigestArt + DigestArtGap + fightCol + DigestColGap + bodyCol + DigestColGap + ageCol;
+            // "First clear" gets a column of its own, starting after the longest name. Set straight
+            // after each name instead, it began somewhere different on every row and the list
+            // read as ragged.
+            float rowW = DigestArt + DigestArtGap + fightCol + DigestColGap + nameCol
+                + (kindCol > 0f ? DigestKindGap + kindCol : 0f) + DigestColGap + ageCol;
             float content = MathF.Max(MathF.Max(headerW + DigestCloseReserve, rowW), footerW);
 
             float width = Math.Clamp(content + AnnouncePadX * 2f, MathF.Min(DigestMinWidth, maxWidth), maxWidth);
@@ -290,7 +330,7 @@ namespace PfPresets
             float footerTop = rowsTop + d.Rows.Length * DigestRowH + DigestFooterGap;
             float height = (d.Footer.Length > 0 ? footerTop + footerH : footerTop - DigestFooterGap) + DigestPadY;
 
-            return new DigestLayout(headerFont, headerH, headerLineH, fightCol, ageCol, footerH,
+            return new DigestLayout(headerFont, headerH, headerLineH, fightCol, nameCol, ageCol, footerH,
                 rowsTop, footerTop, new Vector2(width, height));
         }
 
@@ -390,7 +430,7 @@ namespace PfPresets
             // A row opens the list its own clear is on; the heading opens the first clears if
             // there were any, because that is the half of a catch-up somebody is most likely to
             // want to read.
-            OpenAnnouncedDigest(digest, hotRow >= 0 ? digest.Rows[hotRow].Post.IsFirstClear : digest.AnyFirst);
+            OpenAnnouncedDigest(digest, hotRow >= 0 ? digest.Rows[hotRow].First : digest.AnyFirst);
         }
 
         /// <summary>Where the close sits: the right end of the heading's line. One place, so the
@@ -410,11 +450,13 @@ namespace PfPresets
         {
             Vector2 max = min + l.Size;
 
-            // The single banner's ground and the single banner's reasoning: soft dark grey, nearly
-            // opaque, closing the last of the gap on hover. See PaintAnnouncement.
+            // The single banner's ground - soft dark grey rather than black, see PaintAnnouncement -
+            // but closer to solid. One line survives a little of the game showing through it; a
+            // list does not, because whatever is behind lands between the rows and reads as more
+            // rows. Hovering closes the last of the gap, as it does there.
             var ground = new Vector4(0.10f, 0.10f, 0.12f, 1f);
             dl.AddRectFilled(min, max,
-                ImGui.ColorConvertFloat4ToU32(ground with { W = (hot ? 0.97f : 0.88f) * alpha }), Radius.Card);
+                ImGui.ColorConvertFloat4ToU32(ground with { W = (hot ? 0.98f : 0.94f) * alpha }), Radius.Card);
 
             // Nothing may draw outside the panel. A name long enough to reach the age column is
             // cut off at the edge rather than running out over the game.
@@ -489,7 +531,6 @@ namespace PfPresets
                     // The world steps back, the way the verb does on the single banner: it places
                     // the name, it is not the news.
                     dl.AddText(new Vector2(x, y), ImGui.ColorConvertFloat4ToU32(Dim with { W = alpha }), row.World);
-                    x += d.WorldW[i];
                 }
 
                 using (UiBodyFont.Push())
@@ -499,7 +540,7 @@ namespace PfPresets
                     // A first clear is the one fact about a row worth a second colour. A reclear
                     // says nothing here, because nothing is what there is to say about it.
                     if (row.Kind.Length > 0)
-                        dl.AddText(new Vector2(x + DigestKindGap, y),
+                        dl.AddText(new Vector2(bodyX + l.NameCol + DigestKindGap, y),
                             ImGui.ColorConvertFloat4ToU32(Accent with { W = alpha }), row.Kind);
 
                     dl.AddText(new Vector2(right - d.AgeW[i], y),

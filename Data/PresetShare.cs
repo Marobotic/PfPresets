@@ -193,6 +193,11 @@ namespace PfPresets
             // filling the rest in would put four unfillable openings on the listing. An empty list
             // is the one case with nothing to preserve, so it takes the shape for the content.
             var slots = p.Slots ?? new();
+
+            // A share code is text somebody pasted, and "Slots":[null] is valid JSON. The loop
+            // below would have thrown on it, out through the import and into the draw call.
+            slots.RemoveAll(s => s == null);
+
             if (slots.Count == 0)
                 slots = DutyComposition.DefaultFor(p.DutyCategoryId, p.DutyName);
             if (slots.Count > 8)

@@ -36,7 +36,33 @@ namespace PfPresets
         /// and normalised exactly the way the server normalises before hashing, so the two agree
         /// on what counts as the same character.</summary>
         [JsonIgnore]
-        public string Key => $"{Name.Trim().ToLowerInvariant()}@{World.Trim().ToLowerInvariant()}";
+        public string Key
+        {
+            get
+            {
+                // BUILT ONCE PER NAME AND WORLD, not once per read. This is the key every cache in
+                // the plugin is looked up by, and a party panel reads it some twenty-five times a
+                // person a frame - each of which used to be two lowercased copies and a join.
+                //
+                // Kept against the two strings it was made from, so a name or world that is set
+                // again later simply makes the next read rebuild it. One object swapped whole, so
+                // a read on another thread sees either the old triple or the new one, never a key
+                // paired with the wrong name.
+                var cached = keyCache;
+                string name = Name, world = World;
+
+                if (cached != null && ReferenceEquals(cached.Name, name) && ReferenceEquals(cached.World, world))
+                    return cached.Key;
+
+                string key = $"{name.Trim().ToLowerInvariant()}@{world.Trim().ToLowerInvariant()}";
+                keyCache = new KeyCache(name, world, key);
+                return key;
+            }
+        }
+
+        private sealed record KeyCache(string Name, string World, string Key);
+
+        private KeyCache? keyCache;
 
         /// <summary>How the character is shown in the UI.</summary>
         public override string ToString() => $"{Name}@{World}";

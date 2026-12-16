@@ -496,6 +496,9 @@ namespace PfPresets
             uiBodyFont?.Dispose();
             uiLabelFont?.Dispose();
             uiHelpFont?.Dispose();
+            uiPillFont?.Dispose();
+            uiSegmentFont?.Dispose();
+            uiPillFont = uiSegmentFont = null;
             uiPersonFont = uiCaptionFont = uiTitleFont = uiHeadingFont = null;
             uiNameFont = uiRowNameFont = null;
             uiBodyFont = uiLabelFont = uiHelpFont = null;

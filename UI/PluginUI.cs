@@ -213,16 +213,29 @@ namespace PfPresets
 
         private bool ComputeRecruitmentRefresherActive()
         {
+            // Asked of Dalamud every few seconds, not every frame: this walks every installed
+            // plugin, and whether another plugin is loaded does not change between two frames.
+            long now = Environment.TickCount64;
+            if (rrActiveCheckedTick != 0 && now - rrActiveCheckedTick < 5000)
+                return rrActiveCached;
+
+            rrActiveCheckedTick = now;
+
             try
             {
-                return pluginInterface.InstalledPlugins
+                rrActiveCached = pluginInterface.InstalledPlugins
                     .Any(p => (p.Name == "RecruitmentRefresher" || p.InternalName == "RecruitmentRefresher") && p.IsLoaded);
             }
             catch (Exception)
             {
-                return false;
+                rrActiveCached = false;
             }
+
+            return rrActiveCached;
         }
+
+        private bool rrActiveCached;
+        private long rrActiveCheckedTick;
 
         /// <summary>Whether recruiting is currently possible, computed at most once per frame
         /// (the check reads native party data, so per-card calls would add up).</summary>

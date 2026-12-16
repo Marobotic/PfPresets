@@ -472,6 +472,23 @@ namespace PfPresets
                 || message.Length == 0 || message.Length > 400)
                 return Task.FromResult(false);
 
+            // THE ADDRESS IS CHECKED AS WELL AS THE MESSAGE. Name and world arrive from a listing,
+            // which is to say from somebody else, and they are typed into the chat box verbatim: a
+            // line break in either would end the tell early and start a second line of its own. A
+            // character name has no control characters and no @, and a world has no spaces.
+            if (HasControl(name) || HasControl(world) || name.Contains('@') || world.Contains(' ') || world.Contains('@'))
+                return Task.FromResult(false);
+
+            static bool HasControl(string text)
+            {
+                foreach (char c in text)
+                {
+                    if (char.IsControl(c))
+                        return true;
+                }
+                return false;
+            }
+
             string command = $"/tell {name}@{world} {message}";
             return framework.RunOnFrameworkThread(() =>
             {

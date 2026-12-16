@@ -36,7 +36,12 @@ namespace PfPresets
 
         private int settingsPage;
 
-        private List<SettingsPage> SettingsPages() => new()
+        /// <summary>Built once. Each page's delegate captures nothing but this object, so one list
+        /// is good for the plugin's life - and it used to be rebuilt, closures and all, up to four
+        /// times a frame while Settings was open.</summary>
+        private List<SettingsPage>? settingsPages;
+
+        private List<SettingsPage> SettingsPages() => settingsPages ??= new()
         {
             // Everything that changes what the plugin puts in front of you while you are using the
             // Party Finder: the two buttons it adds, and the radar that reads listings.
@@ -534,18 +539,22 @@ namespace PfPresets
                     "This install stops being counted."),
             };
 
-            // Worth its own sentences: somebody changing a stats setting is not expecting to leave
-            // the community, and finding out afterwards is exactly the surprise this dialog is for.
+            // LEAVING GETS ONE SENTENCE, AND IT IS THE ONE ABOUT LEAVING. Somebody changing a stats
+            // setting is not expecting to leave the community, and finding out afterwards is the
+            // surprise this dialog is for - so that is what the detail says, alone. The reassurance
+            // about what is in the stats belongs on the other two dialogs, where data is being
+            // sent; tacked on here it made a wall nobody reads before pressing something.
             if (leaving)
             {
-                detail += " You will also be opted out of the community: the Clears feed, progress "
-                    + "lookups and your profile card go, and your clear posts are hidden from "
-                    + "everybody else. That stays true after uninstalling, until you set this back "
+                detail = "You are also opted out of the community: no Clears feed or lookups, and "
+                    + "your profile and clears are hidden from everyone, until you set this back "
                     + "to Full.";
             }
-
-            detail += " The install id is random and is never your character name; no chat, combat "
-                + "or hardware data is included.";
+            else
+            {
+                detail += " The install id is random and is never your character name; no chat, "
+                    + "combat or hardware data is included.";
+            }
 
             AskConfirm(
                 title, question,

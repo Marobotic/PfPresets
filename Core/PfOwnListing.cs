@@ -77,17 +77,23 @@ namespace PfPresets
             while (onFramework.TryDequeue(out var action))
                 action();
 
-            // A listing is only ever shared through the board, which has ended - see PfRetirement.
-            if (PfRetirement.Over)
-                return;
-
             var now = DateTime.UtcNow;
             if (now < nextTick)
                 return;
             nextTick = now + TickEvery;
 
             // Runs whether or not anything is shared, so the listing's clock is known either way.
+            //
+            // AND WHETHER OR NOT THE BOARD IS RETIRED. The retirement check used to sit above
+            // this, which was right for everything below it and wrong for this one call: it is the
+            // only caller, and what it tracks has nothing to do with the board - the jobs people
+            // joined on, which the slot adjuster reopens a seat by, and the count of re-posts it
+            // re-reads the layout on. Both went stale the minute the board ended.
             automation.TrackOwnListing();
+
+            // A listing is only ever shared through the board, which has ended - see PfRetirement.
+            if (PfRetirement.Over)
+                return;
 
             if (inFlight)
                 return;
