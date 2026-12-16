@@ -68,7 +68,7 @@
     <PackageReference Include="DalamudPackager" Version="11.0.0" />
 
     <!--
-      Pure-managed crypto, referenced ONLY when the moderator files are present.
+      Pure-managed crypto, referenced by every ratings build.
 
       .NET's own ECDsa and RSA go through Windows CNG (bcrypt/ncrypt). Under Wine those are
       partially implemented and ECDSA key generation is not: it fails with 0x80090029,
@@ -76,11 +76,16 @@
       asymmetric crypto unusable on Linux, which is where half the moderators are.
 
       BouncyCastle is managed end to end with no P/Invoke, so it behaves identically under Wine and
-      on Windows. The Condition keeps it out of the released plugin entirely - thirty thousand
-      people should not be downloading a crypto library for a feature two of them can use.
+      on Windows.
+
+      Tied to EnableRatings, which is what compiles Core/PanelAccess.cs - the file that uses it.
+      It used to be tied to the gitignored Core/AdminAccess.cs existing, so a fresh clone of this
+      repository could not build: PanelAccess.cs is tracked, and its usings had nothing to resolve
+      against. The release has always carried the library (package.sh requires the moderator
+      files), so this changes nothing about what ships.
     -->
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0"
-                      Condition="Exists('$(MSBuildProjectDirectory)/Core/AdminAccess.cs')" />
+                      Condition="'$(EnableRatings)' == 'true'" />
     <Reference Include="Dalamud">
       <HintPath>$(appdata)\XIVLauncher\addon\Hooks\dev\Dalamud.dll</HintPath>
       <Private>false</Private>
