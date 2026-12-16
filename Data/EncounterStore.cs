@@ -43,22 +43,6 @@ namespace PfPresets
         /// <summary>Encounters older than this are dropped on load and on every save.</summary>
         public const int MaxAgeDays = 7;
 
-        /// <summary>
-        /// How long after meeting someone you may still vote on them. Past this the encounter stays
-        /// in Contacts as a record of who you played with, but the vote is gone.
-        ///
-        /// ONE HOUR, down from twenty-four on 2026-08-10, and this number has to match the server's
-        /// - it enforces the same window and refuses anything older. A client offering a button the
-        /// server will decline is worse than one that offers nothing: the vote appears to be cast
-        /// and quietly is not.
-        ///
-        /// The long window turned out to be for nobody. The prompt appears when you leave the
-        /// instance and is answered or dismissed there; almost nothing arrived hours later. What it
-        /// did do was give a forged duty a full day of plausible slots to date itself into, which
-        /// is how three downvotes landed on somebody who had not entered a duty all day.
-        /// </summary>
-        public static readonly TimeSpan VotingWindow = TimeSpan.FromHours(1);
-
         private static readonly JsonSerializerSettings Settings = new()
         {
             TypeNameHandling = TypeNameHandling.None,
@@ -85,42 +69,9 @@ namespace PfPresets
             Load();
         }
 
-        /// <summary>Where the log lives, so the settings window can show the user the exact file.</summary>
-        public string FilePath => path;
-
         // ══════════════════════════════════════════════════════════
         //  READS
         // ══════════════════════════════════════════════════════════
-
-        /// <summary>Most recent first.</summary>
-        public List<DutyEncounter> Recent(int max = 20)
-        {
-            lock (gate)
-            {
-                return encounters
-                    .OrderByDescending(e => e.CompletedUtc)
-                    .Take(max)
-                    .ToList();
-            }
-        }
-
-        /// <summary>The newest duty that still has someone worth rating, or null. This is what the
-        /// post-duty prompt offers.</summary>
-        public DutyEncounter? LatestPromptable()
-        {
-            lock (gate)
-            {
-                return encounters
-                    .Where(e => !e.Dismissed && e.HasUnratedMembers)
-                    .OrderByDescending(e => e.CompletedUtc)
-                    .FirstOrDefault();
-            }
-        }
-
-        public int Count
-        {
-            get { lock (gate) { return encounters.Count; } }
-        }
 
         /// <summary>
         /// The people you have met, most recent first, one entry each and capped at
@@ -160,10 +111,6 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// The job this character was last seen on, or 0 if they aren't in the duty log. Used to
-        /// put an icon on history entries recovered from the cooldown list, which never stored one.
-        /// </summary>
-        /// <summary>
         /// Every duty this install has seen a character in, most recent first.
         ///
         /// Local only, and it stays that way. This is the viewer's own record of who they played
@@ -197,93 +144,6 @@ namespace PfPresets
             return seen;
         }
 
-        public uint LastKnownJob(CharacterIdentity who)
-        {
-            if (!who.IsValid)
-                return 0;
-
-            lock (gate)
-            {
-                foreach (var encounter in encounters.OrderByDescending(e => e.CompletedUtc))
-                {
-                    foreach (var member in encounter.Members)
-                    {
-                        if (member.IsValid && member.JobId != 0 && member.Identity.Equals(who))
-                            return member.JobId;
-                    }
-                }
-            }
-            return 0;
-        }
-
-        /// <summary>
-        /// Whether this character is someone the local player has actually finished a duty with.
-        /// This is the gate on rating: you may only rate people you have played with, so a name
-        /// typed into a search box is never rateable on its own.
-        /// </summary>
-        /// <summary>
-        /// The most recent duty inside the voting window that this character was in.
-        ///
-        /// The evidence a vote carries is built from this: which duty, how long it ran, and who
-        /// else was there. Most recent rather than first, because if you have run two duties with
-        /// somebody today it is the later one you have an opinion about.
-        /// </summary>
-        public DutyEncounter? LatestWith(CharacterIdentity who)
-        {
-            if (!who.IsValid)
-                return null;
-
-            var cutoff = DateTime.UtcNow - VotingWindow;
-            DutyEncounter? best = null;
-
-            lock (gate)
-            {
-                foreach (var encounter in encounters)
-                {
-                    if (encounter.CompletedUtc < cutoff)
-                        continue;
-                    if (best != null && encounter.CompletedUtc <= best.CompletedUtc)
-                        continue;
-
-                    foreach (var member in encounter.Members)
-                    {
-                        if (member.IsValid && member.Identity.Equals(who))
-                        {
-                            best = encounter;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            return best;
-        }
-
-        public bool HasMet(CharacterIdentity who)
-        {
-            if (!who.IsValid)
-                return false;
-
-            var cutoff = DateTime.UtcNow - VotingWindow;
-
-            lock (gate)
-            {
-                foreach (var encounter in encounters)
-                {
-                    // Met, but too long ago to still have an opinion worth recording.
-                    if (encounter.CompletedUtc < cutoff)
-                        continue;
-
-                    foreach (var member in encounter.Members)
-                    {
-                        if (member.IsValid && member.Identity.Equals(who))
-                            return true;
-                    }
-                }
-            }
-            return false;
-        }
-
         // ══════════════════════════════════════════════════════════
         //  WRITES
         // ══════════════════════════════════════════════════════════
@@ -297,18 +157,6 @@ namespace PfPresets
             {
                 encounters.Add(encounter);
                 Trim();
-                dirty = true;
-            }
-            Flush();
-        }
-
-        /// <summary>Deletes the whole log. Offered in settings so the user can clear the one thing
-        /// the plugin knows about other players without hunting for the file.</summary>
-        public void Clear()
-        {
-            lock (gate)
-            {
-                encounters.Clear();
                 dirty = true;
             }
             Flush();

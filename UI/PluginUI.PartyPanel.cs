@@ -36,37 +36,6 @@ namespace PfPresets
         /// from this before drawing, and the moment the two disagree it draws past its bottom
         /// edge and over whatever comes next.
         /// </summary>
-        /// <summary>
-        /// The people who have applied to your coordinated listing and hold (or are waiting for) a
-        /// seat, as party rows - so their progression can be read and fetched before they arrive,
-        /// the same as anybody already in. Empty unless you are hosting.
-        ///
-        /// NOT PARTY MEMBERS. They carry a made-up content id (high bit set, so it can never match a
-        /// real one) purely to key their row, and their rows never offer Kick.
-        /// </summary>
-        private List<PartyMemberInfo> ApplicantMembers()
-        {
-            var result = new List<PartyMemberInfo>();
-            var applicants = Coordination?.Host?.Last?.Applicants;
-            if (applicants == null || Worlds == null)
-                return result;
-
-            foreach (var a in applicants)
-            {
-                if (a.Status is not ("interested" or "joining"))
-                    continue;
-                uint world = Worlds.GetWorldId(a.World);
-                if (world == 0)
-                    continue;
-                ulong key = 0x8000000000000000UL | (ulong)(uint)StringComparer.OrdinalIgnoreCase.GetHashCode($"{a.Name}@{a.World}");
-                result.Add(new PartyMemberInfo(key, (uint)Math.Max(0, a.Job), a.Name, world, string.Empty, 0, false));
-            }
-
-            return result;
-        }
-
-        private static bool IsApplicantRow(PartyMemberInfo m) => (m.ContentId & 0x8000000000000000UL) != 0;
-
         /// <summary>The roomier Dancing Mad layout: the duty is Dancing Mad (Ultimate) and its
         /// mechanic approximation is on.</summary>
         private bool DmuLayout(string? dutyName, uint dutyRowId)
@@ -88,8 +57,7 @@ namespace PfPresets
             if (seats == null)
                 return null;
 
-            int held = ApplicantMembers().Count;
-            return (seats.Value.Vacant, Math.Max(0, seats.Value.Closed - held));
+            return (seats.Value.Vacant, Math.Max(0, seats.Value.Closed));
         }
 
         private int PartyMemberCount(string? dutyName = null, uint dutyRowId = 0)
@@ -124,7 +92,6 @@ namespace PfPresets
                 {
                     if (pfAutomation.GetLocalPartyMember() != null)
                         rows++;
-                    rows += ApplicantMembers().Count;
                     if (EmptySeatRows() is { } empty)
                         rows += empty.Vacant.Count + empty.Omitted;
                     if (ShowsProgressRow() && DutyHasProgress(dutyRowId) && !cardOwnsProgressAction)
@@ -269,10 +236,6 @@ namespace PfPresets
 
                 if (self != null)
                     players.Insert(0, self.Value);
-
-                // Then whoever has applied to your coordinated listing, after the party - read and
-                // fetched like everybody else, so you know where they are before they arrive.
-                players.AddRange(ApplicantMembers());
             }
 
             // One batch request covers the whole party.
@@ -298,8 +261,7 @@ namespace PfPresets
                 // much width the action column reserves, and that has to be the same on every row
                 // or the columns left of it stop lining up. Whether the buttons are actually
                 // drawn is decided per row.
-                DrawPartyMemberRow(member, allowKick, width, originX, isSelf, dutyName, dutyRowId,
-                    applicant: IsApplicantRow(member));
+                DrawPartyMemberRow(member, allowKick, width, originX, isSelf, dutyName, dutyRowId);
             }
 
             // Every seat, all the time, while the listing is up: the ones nobody is in, then the
@@ -1358,28 +1320,27 @@ namespace PfPresets
         /// <summary>One party member. Shares the list-row primitive with Recent players, so the
         /// two lists match in height, padding and hover behaviour by construction.</summary>
         private void DrawPartyMemberRow(PartyMemberInfo member, bool allowKick, float width,
-            float? originX, bool isSelf = false, string? dutyName = null, uint dutyRowId = 0,
-            bool applicant = false)
+            float? originX, bool isSelf = false, string? dutyName = null, uint dutyRowId = 0)
         {
             var identity = ToIdentity(member);
-            bool canKick = allowKick && pfAutomation.IsPartyLeader() && !applicant;
+            bool canKick = allowKick && pfAutomation.IsPartyLeader();
             bool dmu = DmuLayout(dutyName, dutyRowId);
 
             // The game is telling us what they are on, right now. That beats anything Tomestone can
             // say, so it is written down here and the network lookup stops happening for a week -
             // which is most of the point of caching jobs at all: the people you actually play with
             // never need fetching.
-            if (identity != null && member.JobId != 0 && !applicant)
+            if (identity != null && member.JobId != 0)
                 Ratings?.ObserveJob(identity, member.JobId);
 
             DrawHoverRow($"party{member.ContentId}{member.Name}",
                 rightEdge =>
                 {
                     if (dmu)
-                        DrawDmuMemberBody(member, identity, rightEdge, isSelf, dutyName, dutyRowId, applicant);
+                        DrawDmuMemberBody(member, identity, rightEdge, isSelf, dutyName, dutyRowId);
                     else
                         DrawPartyMemberBody(member, identity, canKick, rightEdge, isSelf,
-                            dutyName, dutyRowId, applicant);
+                            dutyName, dutyRowId);
                 },
                 height: PartyRowHeight(dutyName, dutyRowId),
                 width: width, originX: originX,
@@ -1407,7 +1368,7 @@ namespace PfPresets
 
         private void DrawPartyMemberBody(PartyMemberInfo member, CharacterIdentity? identity,
             bool isLeader, float rightEdge, bool isSelf = false, string? dutyName = null,
-            uint dutyRowId = 0, bool applicant = false)
+            uint dutyRowId = 0)
         {
             float iconSize = ImGui.GetTextLineHeight() + 4f;
             const float btnH = 22f;
@@ -1454,13 +1415,13 @@ namespace PfPresets
 
             string world = Worlds?.GetWorldName(member.HomeWorldId) ?? string.Empty;
             string shownName = DisplayName(member.Name);
-            string suffix = isSelf ? "  (you)" : applicant ? "  · applied" : string.Empty;
+            string suffix = isSelf ? "  (you)" : string.Empty;
             string label = (string.IsNullOrEmpty(world) ? shownName : $"{shownName}  @{world}") + suffix;
 
             ImGui.AlignTextToFramePadding();
             string shown = FitPlayerLabel(shownName, world, suffix,
                 cellLeft - (start.X + iconSize + 7f) - 8f);
-            ImGui.TextColored(member.IsOffline ? TextMuted : applicant ? Accent : TextPrimary, shown);
+            ImGui.TextColored(member.IsOffline ? TextMuted : TextPrimary, shown);
             if (shown != label && ImGui.IsItemHovered())
                 PaddedTooltip(label);
 
@@ -1542,7 +1503,7 @@ namespace PfPresets
         /// menu button, for that room; right-click still opens the menu.
         /// </summary>
         private void DrawDmuMemberBody(PartyMemberInfo member, CharacterIdentity? identity, float rightEdge,
-            bool isSelf, string? dutyName, uint dutyRowId, bool applicant)
+            bool isSelf, string? dutyName, uint dutyRowId)
         {
             float icon = ImGui.GetTextLineHeight() + 4f;
             Vector2 start = ImGui.GetCursorScreenPos();
@@ -1585,10 +1546,10 @@ namespace PfPresets
             float top = mid - (nameH + subH) * 0.5f;
 
             string world = Worlds?.GetWorldName(member.HomeWorldId) ?? string.Empty;
-            string name = DisplayName(member.Name) + (isSelf ? "  (you)" : applicant ? "  · applied" : string.Empty);
+            string name = DisplayName(member.Name) + (isSelf ? "  (you)" : string.Empty);
 
             ImGui.SetCursorScreenPos(new Vector2(textLeft, top));
-            ImGui.TextColored(member.IsOffline ? TextMuted : applicant ? Accent : TextPrimary, Fit(name, nameRoom));
+            ImGui.TextColored(member.IsOffline ? TextMuted : TextPrimary, Fit(name, nameRoom));
             if (world.Length > 0)
             {
                 ImGui.SetCursorScreenPos(new Vector2(textLeft, top + nameH));

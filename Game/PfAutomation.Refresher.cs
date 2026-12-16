@@ -295,7 +295,7 @@ namespace PfPresets
 
             // A coordinated handoff is taking the listing down and putting another up; refreshing
             // in the middle of that would re-post the one being replaced.
-            if (refreshStepInFlight || isRefreshExecuting || disposed || IsCoordinationBusy)
+            if (refreshStepInFlight || isRefreshExecuting || disposed)
                 return;
 
             var now = DateTime.UtcNow;
@@ -680,7 +680,7 @@ namespace PfPresets
         /// </summary>
         public void ExecuteRefreshTask()
         {
-            if (isRefreshExecuting || refreshStepInFlight || disposed || IsCoordinationBusy)
+            if (isRefreshExecuting || refreshStepInFlight || disposed)
                 return;
 
             if (config.AutoRefresherEnabled && IsRecruiting() && !maxDurationReached)

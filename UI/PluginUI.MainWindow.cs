@@ -339,7 +339,6 @@ namespace PfPresets
                         // its two. Which words those are is the whole state of the tab in three
                         // words - see LeftColumnTitle.
                         DrawRecruitHeading(snapshot);
-                        bool applying = DrawApplicationCard();
 
                         // THE PARTY LIST IS NOT PART OF THE CARD'S CONDITION.
                         //
@@ -357,7 +356,7 @@ namespace PfPresets
 #endif
 
                         // Only when there is genuinely nothing else: no card and no party.
-                        if (!(showCard && snapshot.HasAnythingToShow) && !InAPartyForColumn() && !applying)
+                        if (!(showCard && snapshot.HasAnythingToShow) && !InAPartyForColumn())
                             DrawSoloCard();
                     }
                     finally { ImGui.EndChild(); }
@@ -394,7 +393,6 @@ namespace PfPresets
                         // they are stacked rather than side by side, but a phone should not be a
                         // different tab from a tablet - only a narrower one.
                         DrawRecruitHeading(snapshot);
-                        bool applying = DrawApplicationCard();
 
                         // THE PARTY LIST IS NOT PART OF THE CARD'S CONDITION.
                         //
@@ -412,7 +410,7 @@ namespace PfPresets
 #endif
 
                         // Only when there is genuinely nothing else: no card and no party.
-                        if (!(showCard && snapshot.HasAnythingToShow) && !InAPartyForColumn() && !applying)
+                        if (!(showCard && snapshot.HasAnythingToShow) && !InAPartyForColumn())
                             DrawSoloCard();
 
                         DrawPresetsHeading();
@@ -434,41 +432,6 @@ namespace PfPresets
 
         /// <summary>The left column's heading, with "● Active listing" on the right while a listing
         /// is up - the dashboard mockup's header.</summary>
-        /// <summary>
-        /// The party you have applied to, while the application is open: the same view as the PF
-        /// Coordination window - the party filling in, where you stand, and Join party now or
-        /// Withdraw - so it is where you already look rather than in a window you may have shut.
-        /// True when drawn.
-        /// </summary>
-        private bool DrawApplicationCard()
-        {
-#if PFP_RATINGS
-            var c = Coordination;
-            var a = c?.Applicant;
-            if (c == null || a == null || a.Phase == PfCoordination.ApplicantPhase.Ended)
-                return false;
-
-            float width = ImGui.GetContentRegionAvail().X - 12f;
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 6f);
-            MeasuredPanel("recruitapplication", width, FbCard, FbBorder, Radius.Card, 14f, inner =>
-            {
-                string title = a.DutyLabel.Length > 0 ? a.DutyLabel : c.DutyName(a.DutyId);
-                using (UiHelpFont.Push())
-                    ImGui.TextColored(FbSlate400, "YOUR APPLICATION");
-                using (UiSegmentFont.Push())
-                    ImGui.TextColored(FbWhite, title);
-                using (UiHelpFont.Push())
-                    ImGui.TextColored(FbSlate400, $"{DisplayName(a.HostName)} @ {a.HostWorld}");
-                ImGui.Dummy(new Vector2(0, 4f));
-                DrawApplicantBody(c, a);
-            });
-            ImGui.Dummy(new Vector2(0, 8f));
-            return true;
-#else
-            return false;
-#endif
-        }
-
         private void DrawRecruitHeading(RecruitmentSnapshot snap)
             => DrawListHeading(LeftColumnTitle(snap),
                 note: snap.IsRecruiting ? "Active listing" : null,

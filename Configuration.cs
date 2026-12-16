@@ -529,50 +529,9 @@ namespace PfPresets
         // call about every stranger whose listing you open. Nothing ever read the setting, so it
         // was a switch in the config file that could not do anything, which is worse than no switch.
 
-        /// <summary>
-        /// Whether this character is published to the party finder while it is in a listing.
-        ///
-        /// WHAT IT SENDS IS ONLY YOU: your name, world and job, filed against the listing's leader
-        /// so other plugin users looking at that listing can see you are in it. Nothing about
-        /// anybody else in your party is sent - they have not agreed to be published and there is
-        /// no way to ask them - and the server refuses a report that names a different character
-        /// than the one signed in.
-        ///
-        /// The report is withdrawn when the listing ends, and the server forgets it within the hour
-        /// either way. Turning this off stops sending and removes what is up.
-        /// </summary>
-        public bool PfCrowdsourceEnabled { get; set; } = true;
-
-        /// <summary>
-        /// Coordinated joining: applying to other plugin users' omitted-slot listings from the
-        /// board, and taking applicants on your own. Both halves, because a Join button that
-        /// leads to a host who never answers is worse than no button.
-        ///
-        /// NOTHING ABOUT A COORDINATION IS STORED HERE. The coordination id, the private password
-        /// and the listing being followed all live in memory: two game clients can share this file,
-        /// and a shared coordination id makes the second client impersonate the first.
-        /// </summary>
-        public bool PfCoordinationEnabled { get; set; } = true;
-
         /// <summary>Dancing Mad (Ultimate): name the mechanic a party member's progress most likely
         /// means, from their phase and boss HP, in a roomier party list. On by default.</summary>
         public bool DmuProgressMechanicsEnabled { get; set; } = true;
-
-        /// <summary>Keep the board fresh in the background (every 30 seconds, or every 15 minutes
-        /// after an hour without input) rather than only while the tab is on screen.</summary>
-        public bool PfBoardBackgroundPollingEnabled { get; set; } = true;
-
-        /// <summary>
-        /// "Collect Party Finder data all night". On: PF Analysis reads the Party Finder every 10
-        /// minutes and shares it, whether or not the player is at the keyboard. Off (the default):
-        /// only after an hour with no input, then every 10 minutes until the player is back. Never
-        /// in an instance or in combat. See PfBoardFetch.
-        /// </summary>
-        public bool PfActiveShareEnabled { get; set; }
-
-        /// <summary>The Party Finder board as one line per listing rather than a card each. Kept
-        /// until changed.</summary>
-        public bool PfBoardCompact { get; set; }
 
         /// <summary>
         /// Override for the rating server, for development and for anyone self-hosting. Empty
@@ -614,10 +573,6 @@ namespace PfPresets
         /// second hook onto one function is how unload order starts to matter.
         /// </summary>
         public bool ListingDetailsEnabled { get; set; } = true;
-
-        /// <summary>The Party Finder's category-tab value for "All", learned when a read presses it,
-        /// so the player's own browsing can count as a read from then on. -1 until learned.</summary>
-        public int PfAllCategoryTab { get; set; } = -1;
 
         [NonSerialized]
         private IDalamudPluginInterface? pluginInterface;
@@ -800,10 +755,6 @@ namespace PfPresets
             // back on in Settings.
             if (Version < 9)
             {
-#if PFP_RATINGS
-                PfActiveShareEnabled = false;
-                log.Information("[Migration] v8 -> v9: all-night Party Finder collection off.");
-#endif
                 Version = 9;
             }
 

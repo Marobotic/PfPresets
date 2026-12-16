@@ -14,10 +14,8 @@ namespace PfPresets
     /// repeating them made the panel look busy while adding nothing. What the game does not show is
     /// who these people are and whether they have cleared the thing, so that is all this shows.
     ///
-    /// Names come from two places and the panel does not distinguish them, because the reader does
-    /// not care: characters this client already knows (party, free company, linkshells) and the
-    /// party published by somebody sitting in that listing through <see cref="PfCrowdsource"/> -
-    /// which, because one participant reports the whole party, is usually all of it.
+    /// Names come from what this client already knows: the leader, and the characters it can put
+    /// a name to (party, free company, linkshells).
     /// </summary>
     public partial class PluginUI
     {
@@ -264,9 +262,7 @@ namespace PfPresets
         /// Everybody the panel can put a name to, de-duplicated.
         ///
         /// The leader first because the listing names them and they are the one certainty; then
-        /// anybody this client already knew; then the party as reported by whoever in it is
-        /// sharing. The last of those is normally the whole party, so most of what is drawn here
-        /// arrives that way and the first two mostly deduplicate against it.
+        /// anybody this client already knew.
         /// </summary>
         private List<ListingPerson> CollectListingPeople(ListingSnapshot snapshot)
         {
@@ -289,11 +285,6 @@ namespace PfPresets
                 if (slot.Named)
                     Add(slot.Name, Worlds?.GetWorldName(slot.HomeWorldId) ?? string.Empty);
             }
-
-#if PFP_RATINGS
-            foreach (var member in CrowdRosterFor(snapshot))
-                Add(member.Name, member.World);
-#endif
 
             return people;
         }
@@ -355,21 +346,6 @@ namespace PfPresets
             // font's own line spacing - the list reads as a list, not as a paragraph.
             ImGui.Dummy(new Vector2(0, 4));
         }
-
-#if PFP_RATINGS
-
-        private IReadOnlyList<PfMember> CrowdRosterFor(ListingSnapshot snapshot)
-        {
-            if (snapshot.Leader.Length == 0)
-                return Array.Empty<PfMember>();
-
-            string world = LeaderWorldFor(snapshot);
-            if (world.Length == 0)
-                return Array.Empty<PfMember>();
-
-            return Crowd?.RosterFor(snapshot.Leader, world) ?? Array.Empty<PfMember>();
-        }
-#endif
 
         /// <summary>
         /// The leader's world.

@@ -21,7 +21,6 @@ namespace PfPresets
         Settings = 2,
         Achievements = 3,
         Vote = 4,
-        PartyFinder = 5,
         Feedback = 6,
 
         // Identities for tabs contributed by optional components. Nothing in this repository adds
@@ -80,41 +79,6 @@ namespace PfPresets
         // ══════════════════════════════════════════════════════════
         //  NAV STRIP
         // ══════════════════════════════════════════════════════════
-
-        /// <summary>How much of a tab the strip has room to show.</summary>
-        private enum NavFit
-        {
-            AllLabels,
-            ActiveLabelOnly,
-            IconsOnly,
-        }
-
-        /// <summary>What one tab needs, including the breathing room either side of it.</summary>
-        private float NavTabWidth(string label, MainTab tab, bool withLabel)
-        {
-            const float pad = 12f;
-            const float gap = 8f;
-
-            float glyph;
-            using (pluginInterface.UiBuilder.IconFontHandle.Push())
-                glyph = ImGui.CalcTextSize(FontAwesomeIcon.Star.ToIconString()).X;
-
-            // Icons only: the badge is drawn over the icon's corner rather than beside it, so it
-            // costs no width - the same thing a phone does to a home screen icon. It still carries
-            // its number there; overlaying is about width, not about what the badge is allowed to
-            // say.
-            if (!withLabel)
-                return glyph + pad * 2f;
-
-            float text = ImGui.CalcTextSize(label).X;
-            float beta = StatusChipFor(tab) is { } status ? StatusChipWidth(status) + 6f : 0f;
-
-            // Counted, not overlaid, wherever there are labels. The strip is measured to the pixel
-            // and an overlay would be the one thing on it free to land on the next tab's word.
-            float badge = BadgeWidth(TabBadgeFor(tab));
-
-            return glyph + gap + text + beta + badge + pad * 2f;
-        }
 
         /// <summary>
         /// A tab's release status, as a chip rather than part of the label - or null for none.
@@ -316,23 +280,6 @@ namespace PfPresets
                 Vector2 ts = ImGui.CalcTextSize(status.ToUpperInvariant());
                 dl.AddText(new Vector2(min.X + ChipPadX, min.Y + (ChipHeight - ts.Y) * 0.5f),
                     ImGui.ColorConvertFloat4ToU32(orange with { W = alpha }), status.ToUpperInvariant());
-            }
-        }
-
-        /// <summary>An icon on its own, centred in a cell.</summary>
-        private void DrawIconCentered(FontAwesomeIcon icon, Vector2 rectMin, Vector2 rectSize,
-            Vector4 color)
-        {
-            var dl = ImGui.GetWindowDrawList();
-
-            using (pluginInterface.UiBuilder.IconFontHandle.Push())
-            {
-                string glyph = icon.ToIconString();
-                Vector2 size = ImGui.CalcTextSize(glyph);
-
-                dl.AddText(new Vector2(rectMin.X + (rectSize.X - size.X) * 0.5f,
-                                       rectMin.Y + (rectSize.Y - size.Y) * 0.5f),
-                    ImGui.ColorConvertFloat4ToU32(color), glyph);
             }
         }
 

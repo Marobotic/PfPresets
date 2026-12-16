@@ -72,18 +72,6 @@ namespace PfPresets
         public override int GetHashCode() => Key.GetHashCode(StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The voter's relationship to the person being rated, which decides the collusion discount.
-    /// Asserted by the client because the server cannot see anyone's friend list; the server
-    /// still applies the weight itself rather than trusting a number off the wire.
-    /// </summary>
-    public enum SocialLink
-    {
-        None = 0,
-        FreeCompany = 1,
-        Friend = 2,
-    }
-
     // ══════════════════════════════════════════════════════════════
     //  REQUESTS
     // ══════════════════════════════════════════════════════════════

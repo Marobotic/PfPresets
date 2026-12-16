@@ -72,11 +72,6 @@ namespace PfPresets
         private readonly Configuration config;
         private readonly IPluginLog log;
 
-        /// <summary>The record of who this player has actually played with. Rating is gated on it,
-        /// so it is a dependency of the service rather than something the UI checks by hand -
-        /// a gate that lives in the UI is a gate every new screen can forget.</summary>
-        private readonly EncounterStore encounters;
-
         /// <summary>The permanent player list, which doubles as the on-disk cache for jobs and for
         /// the last rating seen. Survives a reload, unlike the in-memory caches here.</summary>
         private readonly PlayerHistory players;
@@ -97,17 +92,13 @@ namespace PfPresets
 
         private readonly CancellationTokenSource cancel = new();
 
-        /// <summary>The rating server actually in use, surfaced so settings can show it.</summary>
-        public string Endpoint => api.Endpoint;
-
         public RatingService(PfApiClient api, Configuration config, IPluginLog log,
-            EncounterStore encounters, PlayerHistory players)
+            PlayerHistory players)
         {
             this.api = api;
             this.players = players;
             this.config = config;
             this.log = log;
-            this.encounters = encounters;
 
             // The two clears lists. Built here because they need the api and the log, and defined
             // in RatingService.Achievements.cs so everything that reads them stays in one file.
@@ -153,33 +144,6 @@ namespace PfPresets
             // refresh from being scheduled on the next draw.
             return players.RatingFor(who);
         }
-
-        /// <summary>
-        /// What is already known about this player, without asking for anything.
-        ///
-        /// <see cref="Get"/> reads and requests in one gesture, which is right for a party of eight
-        /// and wrong for a list of everyone this install has ever met: calling it per row makes the
-        /// length of that list the size of the request, and scrolling it a way to poll the server.
-        ///
-        /// This is the read half on its own. The caller decides separately, and for far fewer
-        /// players, which of them are worth a lookup - see the recent players list, which asks only
-        /// about the rows actually on screen.
-        ///
-        /// Falls back to disk for the same reason Get does: what was true when we last looked beats
-        /// an empty column, and it is replaced the moment a real answer lands.
-        /// </summary>
-        public PlayerRating? Peek(CharacterIdentity who)
-        {
-            if (!who.IsValid)
-                return null;
-
-            return cache.TryGetValue(who.Key, out var entry) ? entry.Value : players.RatingFor(who);
-        }
-
-        /// <summary>True when a lookup for this player is queued or running and we have nothing
-        /// cached yet - the UI's cue to draw a spinner rather than "no ratings".</summary>
-        public bool IsLoading(CharacterIdentity who)
-            => who.IsValid && !cache.ContainsKey(who.Key) && pending.ContainsKey(who.Key);
 
         /// <summary>Queues a batch of players (the party panel and Contacts tab use this). Cheap
         /// to call repeatedly - anything already cached and fresh is skipped.</summary>
@@ -367,22 +331,6 @@ namespace PfPresets
         /// <summary>Seals a statement about this character's own settings. Erased, with every call
         /// to it, in a build without the evidence component.</summary>
         partial void BuildSettingEvidence(string kind, ref string evidence);
-
-        /// <summary>Whether the local player has finished a duty with this character. Rating is
-        /// only ever offered for people this returns true for.</summary>
-        public bool HasMet(CharacterIdentity who) => encounters.HasMet(who);
-
-        /// <summary>
-        /// Whether this character is hidden from the community half: banned, or opted out.
-        ///
-        /// One question, not two, because the plugin does the same thing for both and must not be
-        /// able to tell them apart - see PlayerRating.Hidden.
-        ///
-        /// Answered from whatever the last lookup said, so an unknown player reads as visible - the
-        /// server is the authority and refuses their votes regardless. This exists to keep them out
-        /// of lists, not to enforce anything.
-        /// </summary>
-        public bool IsHidden(CharacterIdentity who) => Get(who)?.Hidden == true;
 
         // ══════════════════════════════════════════════════════════
         //  WRITES

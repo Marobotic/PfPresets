@@ -353,57 +353,6 @@ namespace PfPresets
         /// happens next, so the dialog says plainly that the back catalogue goes too - and that it
         /// comes back, because "hidden" and "deleted" are very different promises.
         /// </summary>
-        /// <summary>
-        /// Confirms before this client starts or stops publishing the party it is sitting in.
-        ///
-        /// Asked in both directions like the others, and the ON dialog is specific about the thing
-        /// people will not guess: this publishes the PARTY, not only you. Anybody who would rather
-        /// it did not has to be able to find that out here, before they turn it on, rather than
-        /// from somebody else's screen afterwards.
-        /// </summary>
-        private void AskThenSetCrowdsource(bool enabled)
-        {
-            if (IsConfirming)
-                return;
-
-            if (enabled)
-            {
-                AskConfirm(
-                    "Share who is in your party finder listing?",
-                    "While your party is listed, other people running this plugin will see who is "
-                    + "in it - the whole party, not only you.",
-                    "Share it",
-                    () =>
-                    {
-                        config.PfCrowdsourceEnabled = true;
-                        config.Save();
-                    },
-                    detail: "Sent: the name, world and job of everybody in your party, filed "
-                        + "against the listing's leader. It is only ever sent while your party is "
-                        + "publicly listed, never for a private one; it is withdrawn when the "
-                        + "listing ends, and the server forgets it within the hour regardless.",
-                    danger: false);
-                return;
-            }
-
-            AskConfirm(
-                "Stop sharing your listing's party?",
-                "Your party will no longer be shown to other people looking at its listing.",
-                "Stop sharing",
-                () =>
-                {
-                    config.PfCrowdsourceEnabled = false;
-                    config.Save();
-
-                    // Down now rather than at the next expiry: somebody who just turned this off
-                    // should not still be on somebody else's screen for the next hour.
-                    Crowd?.Withdraw();
-                },
-                detail: "Anything this client has published is taken down straight away - though "
-                    + "another member of the same party who is also sharing will still be "
-                    + "describing it. You can still see listings other people are sharing.");
-        }
-
         private void AskThenSetBroadcast(bool enabled)
         {
             if (IsConfirming)
@@ -675,17 +624,6 @@ namespace PfPresets
         {
             BeginSettingsSection("PF Radar settings");
 
-            // THE SHARING SWITCH IS NOT NESTED UNDER THE PANEL ANY MORE. It used to be drawn only
-            // while "Show listing details" was on, which read sensibly enough when sharing existed
-            // to make that panel worth reading. It is a trap now that publishing runs on its own:
-            // turning the panel off would hide the switch while the party went on being published,
-            // and a setting somebody cannot see is one they cannot turn off either.
-#if PFP_RATINGS
-            const bool sharingRow = true;
-#else
-            const bool sharingRow = false;
-#endif
-
             // THE CONFLICT IS A TAG ON THIS ROW, because this row is the only thing it affects.
             // Only while the setting is on: with it off, "disabled" is what the switch already
             // says, and naming PFRadar as the reason would be untrue.
@@ -700,47 +638,8 @@ namespace PfPresets
                     ? "\n\nPFRadar is running and does the same job from the same part of the game, "
                       + "so this stays out of its way. Sharing your own listing is unaffected."
                     : string.Empty),
-                last: !sharingRow,
+                last: true,
                 tag: takenOver ? "Disabled - PFRadar active" : string.Empty);
-
-#if PFP_RATINGS
-            DrawSetting("Share who is in my party finder listing",
-                () => config.PfCrowdsourceEnabled,
-                AskThenSetCrowdsource,
-                "While your party is listed, publishes the party - each member's name, world "
-                + "and job - so other people running this plugin can see who is already in "
-                + "that listing. One person sharing is enough to describe the whole party, "
-                + "which is what makes the panel above worth reading. Only a listed party "
-                + "is ever sent; it comes down when the listing ends, and the server forgets "
-                + "it within the hour either way.");
-
-            // The Party Finder tab's two options, moved here from the top of the tab: they are
-            // decisions made once, and the tab is for the board.
-            DrawSetting("Collect Party Finder data all night",
-                () => config.PfActiveShareEnabled,
-                v =>
-                {
-                    config.PfActiveShareEnabled = v;
-                    if (v)
-                        BoardFetch?.ReadSoon();
-                },
-                "On: PF Analysis reads the Party Finder every 10 minutes and shares what it finds, "
-                + "whether or not you are at the keyboard.\n\n"
-                + "Off (the default): it only reads after an hour with no mouse or keyboard, when you "
-                + "press Refresh on your own data centre, or when you open the Party Finder yourself.\n\n"
-                + "Never in an instance or in combat.");
-
-            DrawSetting("Coordinated joining",
-                () => config.PfCoordinationEnabled,
-                v => config.PfCoordinationEnabled = v,
-                "Apply to listings with the Join button, and take applications on your own.\n\n"
-                + "Any listing you lead takes applications. Plugin users press Join, travel to your "
-                + "data centre with /li (Lifestream) if needed, and join it.\n\n"
-                + "To keep a listing up without strangers walking in, post a preset with its open "
-                + "seats omitted. When every omitted seat has an applicant, PF Analysis reposts it "
-                + "as a private listing and moves the applicants in with a password.",
-                last: true);
-#endif
 
             EndSettingsSection();
         }
@@ -770,6 +669,11 @@ namespace PfPresets
             // The server moved it, at login, because it holds an opt-out for this character. Said
             // here because otherwise the setting is simply not where it was left.
             string note = analyticsOptOutNote;
+
+            // Red is for an attempt of the player's own that failed, and only that. The server's
+            // note below is information, and must not inherit the colour of whatever was tried last.
+            bool failed = note.Length > 0 && analyticsOptOutFailed;
+
             if (note.Length == 0 && Ratings?.SettingLoweredByServer == true)
             {
                 note = "Set to Basic because this character is opted out on the server. Set it "
@@ -787,7 +691,7 @@ namespace PfPresets
             }
 
             if (note.Length > 0)
-                DrawStatusRow(note, analyticsOptOutFailed ? Negative : null, last: true);
+                DrawStatusRow(note, failed ? Negative : null, last: true);
 
             EndSettingsSection();
         }

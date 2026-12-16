@@ -36,23 +36,6 @@ namespace PfPresets
         internal ListingXray? Listings { get; set; }
         internal WorldHelper? Worlds { get; set; }
 
-#if PFP_RATINGS
-        /// <summary>Who has published themselves into the listing on screen.</summary>
-        internal PfCrowdsource? Crowd { get; set; }
-
-        /// <summary>The Party Finder tab's board.</summary>
-        internal PfBoard? Board { get; set; }
-
-        /// <summary>Coordinated joining: the board's Join button and the PF Coordination window.</summary>
-        internal PfCoordination? Coordination { get; set; }
-
-        /// <summary>Joining a listing on this data centre from the board. Set by Plugin.</summary>
-        internal PfDirectJoin? DirectJoin { get; set; }
-
-        /// <summary>When the Party Finder is read for the board.</summary>
-        internal PfBoardFetch? BoardFetch { get; set; }
-#endif
-
         // ── Window Visibility ─────────────────────────────────────
         private bool isMainWindowVisible = false;
         private bool isSettingsWindowVisible = false;
@@ -181,9 +164,6 @@ namespace PfPresets
                 ReportOverlayDiagnostic();
 #if PFP_RATINGS
                 DrawVoteNudge();
-                DrawCoordinationOverlay();
-                DrawWatchedListings();
-                DrawTellWindow();
 
                 // AFTER the main window, because the settings section inside it is what arms the
                 // placement preview - drawn before it, the sample would always be one frame stale

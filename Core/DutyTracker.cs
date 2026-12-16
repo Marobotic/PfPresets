@@ -70,7 +70,6 @@ namespace PfPresets
         private readonly WorldHelper worldHelper;
         private readonly DutyDataHelper dutyDataHelper;
         private readonly EncounterStore store;
-        private readonly SocialLinkResolver socialLinks;
 
         /// <summary>The duty in progress, or null when not in one. Members accumulate here and are
         /// only committed to the store when the duty actually completes.</summary>
@@ -110,8 +109,7 @@ namespace PfPresets
             PfAutomation pfAutomation,
             WorldHelper worldHelper,
             DutyDataHelper dutyDataHelper,
-            EncounterStore store,
-            SocialLinkResolver socialLinks)
+            EncounterStore store)
         {
             this.dutyState = dutyState;
             this.framework = framework;
@@ -122,7 +120,6 @@ namespace PfPresets
             this.worldHelper = worldHelper;
             this.dutyDataHelper = dutyDataHelper;
             this.store = store;
-            this.socialLinks = socialLinks;
 
             this.dutyState.DutyStarted += OnDutyStarted;
             this.dutyState.DutyCompleted += OnDutyCompleted;
@@ -406,7 +403,6 @@ namespace PfPresets
                         Name = member.Name,
                         World = world,
                         JobId = member.JobId,
-                        Social = socialLinks.Resolve(member.Name, member.HomeWorldId, member.FcTag),
                         AllianceIndex = member.AllianceIndex,
                     });
                 }

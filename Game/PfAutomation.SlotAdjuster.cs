@@ -222,7 +222,7 @@ namespace PfPresets
 
         private bool ScoutAndAdjust()
         {
-            if (isRefreshExecuting || disposed || IsCoordinationBusy) return false;
+            if (isRefreshExecuting || disposed) return false;
             var plan = ScoutListingSlots();
             if (plan == null) return true;
             if (plan.Count == 0)

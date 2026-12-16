@@ -36,12 +36,6 @@ namespace PfPresets
             return new RoleSlot { Role = RoleType.Free, AcceptedJobFlags = any ? 0 : flags };
         }
 
-        private static readonly RoleSlot OmittedSlot = new() { Role = RoleType.Omit };
-        private const string OmittedSeatTip = "Omitted - not recruiting for this seat";
-
-        private static bool IsOmittedMask(string? mask)
-            => !ulong.TryParse(mask, out ulong value) || value == 0;
-
         private static string PfJobList(List<uint> accepted)
         {
             var names = accepted.Select(job => JobData.FindById(job)?.Abbreviation)

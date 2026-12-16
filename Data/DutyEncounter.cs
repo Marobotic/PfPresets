@@ -15,11 +15,6 @@ namespace PfPresets
         /// <summary>Which alliance they were in (0-2), for splitting a 24-player prompt.</summary>
         public int AllianceIndex { get; set; }
 
-        /// <summary>The friend/FC link detected while the party still existed. Captured here
-        /// because it cannot be worked out after the duty ends - see
-        /// <see cref="SocialLinkResolver"/>.</summary>
-        public SocialLink Social { get; set; } = SocialLink.None;
-
         /// <summary>Set once this install has rated them for this encounter, so the prompt stops
         /// offering the same person twice for the same duty.</summary>
         public bool Rated { get; set; }

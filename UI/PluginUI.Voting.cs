@@ -20,9 +20,6 @@ namespace PfPresets
     public partial class PluginUI
     {
 
-        private const float RowPadX = 10f;
-        private const float RowPadY = 7f;
-
         // ══════════════════════════════════════════════════════════
         //  LAYOUT PRIMITIVES
         // ══════════════════════════════════════════════════════════
