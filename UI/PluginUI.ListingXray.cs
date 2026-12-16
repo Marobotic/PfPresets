@@ -111,7 +111,7 @@ namespace PfPresets
             {
                 using (UiHelpFont.Push())
                     ImGui.TextColored(Faint,
-                        "Nobody in this listing is known here yet - nobody in it is sharing.");
+                        "Nobody in this listing is known here yet.");
                 return;
             }
 

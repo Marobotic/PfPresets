@@ -106,7 +106,7 @@ namespace PfPresets
             {
                 leadLh = ImGui.GetTextLineHeight() * 1.5f;
                 leadH = OnbWrap(
-                    "Presets, the Party Finder board, clears and party progression. Two minutes to "
+                    "Presets, listing automation, clears and party progression. Two minutes to "
                     + "set up, or none at all.", OnbNarrowW).Count * leadLh;
             }
 
@@ -125,7 +125,7 @@ namespace PfPresets
             using (OnbLead.Push())
             {
                 y += OnbWrapped(dl,
-                    "Presets, the Party Finder board, clears and party progression. Two minutes to "
+                    "Presets, listing automation, clears and party progression. Two minutes to "
                     + "set up, or none at all.",
                     new Vector2(left, y), OnbNarrowW, Dim, leadLh);
             }

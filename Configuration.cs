@@ -492,15 +492,18 @@ namespace PfPresets
         public long ClearAnnouncementRankMark { get; set; }
 
         /// <summary>
-        /// The stats setting was lowered below Full, and the server could not be told.
+        /// The stats setting was stepped down to Basic by the server's answer at login, not by the
+        /// player: the character that logged in is opted out there, and a fresh install's Full
+        /// would have put them back in.
         ///
-        /// Below Full means out, and out has a server half: it is what hides this character from
-        /// everybody else. If that request fails - no connection, or the setting was changed at
-        /// the title screen with no character to name - the local half still holds and this
-        /// remembers that the other is owed. It is sent again at the next login and cleared when
-        /// the server has it.
+        /// IT IS REMEMBERED BECAUSE OF WHAT HAPPENS NEXT. Below Full, the plugin makes the server
+        /// agree for every character that logs in - that is what "out" means on an install with
+        /// several characters. If that rule ran after the SERVER lowered the setting, one
+        /// character opted out long ago would opt out every other character on the machine the
+        /// next time each logged in, and nobody would have chosen that. So while this is set the
+        /// rule stands down, and it is cleared the moment the player moves the setting themselves.
         /// </summary>
-        public bool OptOutUnsent { get; set; }
+        public bool StatsLoweredByServer { get; set; }
 
         /// <summary>
         /// The poll whose Vote tab has actually been opened, by slug. Empty until one has been.

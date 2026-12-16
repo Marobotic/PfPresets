@@ -165,6 +165,9 @@ namespace PfPresets
 #if PFP_RATINGS
                 DrawVoteNudge();
 
+                // Every frame, window open or not - see FlushSettingsSave.
+                FlushSettingsSave();
+
                 // AFTER the main window, because the settings section inside it is what arms the
                 // placement preview - drawn before it, the sample would always be one frame stale
                 // and would flicker as the section scrolled in and out of view.

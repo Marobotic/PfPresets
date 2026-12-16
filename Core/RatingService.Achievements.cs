@@ -801,43 +801,31 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// Reads this character's standing back from the server after a login.
+        /// Makes this character's standing on the server agree with the setting, after a login.
         ///
-        /// ONE DIRECTION ONLY: OUT STAYS OUT. A fresh install starts on Full, so somebody who left
-        /// last month and reinstalled would otherwise find themselves quietly back in - the server
-        /// remembering is the whole promise made to a person who opts out. So when the server says
-        /// this character is out, or has a request waiting, and the setting here says Full, the
-        /// setting steps down to Basic.
+        /// THE SETTING BELONGS TO THE INSTALL AND THE SERVER'S RECORD TO A CHARACTER, and login is
+        /// where the two meet. Two cases, and they point in opposite directions:
         ///
-        /// Never the other way. The server not knowing about an opt-out is no reason to move
-        /// somebody's setting up: below Full is their choice on this machine whatever the server
-        /// holds, and raising it is how they rejoin, by hand.
+        ///   setting on Full,     OUT STAYS OUT. A fresh install starts on Full, so somebody who
+        ///   server says out      left last month and reinstalled would otherwise be quietly back
+        ///                        in - the server remembering is the whole promise made to a
+        ///                        person who opts out. The setting steps down to Basic, and says
+        ///                        why. See <see cref="FlushServerOptOut"/>.
         ///
-        /// The answer arrives on a worker and the setting is moved on the frame - see
-        /// <see cref="FlushServerOptOut"/>.
+        ///   setting below Full,  THE SERVER IS TOLD. Below Full means out, for whoever plays on
+        ///   server says in       this install - so a second character logging in is opted out
+        ///                        too, as is one whose opt-out never reached the server because
+        ///                        the connection was down or the setting was changed at the title
+        ///                        screen. Without this the page would say "opted out" while every
+        ///                        character but the one that was logged in at the time stayed on
+        ///                        show.
+        ///
+        /// The second never runs when it was the SERVER that lowered the setting - see
+        /// <see cref="Configuration.StatsLoweredByServer"/> for the chain that prevents. And
+        /// nothing here ever moves the setting up: raising it is how somebody rejoins, by hand.
         /// </summary>
         public void SyncOptOutSetting()
         {
-            // AN OPT-OUT THE SERVER NEVER HEARD ABOUT GOES FIRST. The setting was lowered while
-            // the server could not be reached, so this character is out here and still visible
-            // everywhere else - and there is nothing to read back until that has been put right.
-            if (config.OptOutUnsent)
-            {
-                if (config.CommunityEnabled)
-                {
-                    // Raised back to Full since; nothing is owed any more.
-                    optOutSettled = true;
-                    return;
-                }
-
-                RequestOptOut(true, outcome =>
-                {
-                    if (outcome.Ok)
-                        optOutSettled = true;
-                });
-                return;
-            }
-
             _ = Task.Run(async () =>
             {
                 try
@@ -846,8 +834,29 @@ namespace PfPresets
                     if (!result.IsOk || result.Value?.Known != true)
                         return;
 
-                    if (result.Value.OptedOut || result.Value.Pending)
-                        serverSaysOptedOut = true;
+                    bool serverHasThemOut = result.Value.OptedOut || result.Value.Pending;
+
+                    if (config.CommunityEnabled)
+                    {
+                        if (serverHasThemOut)
+                            serverSaysOptedOut = true;
+
+                        return;
+                    }
+
+                    if (serverHasThemOut || config.StatsLoweredByServer)
+                        return;
+
+                    log.Debug("[Ratings] Usage stats are below Full and the server still shows this character; opting them out.");
+
+                    // Quietly: nobody is looking at the settings page at login, and a refusal -
+                    // an install too new for this character, most likely - is simply tried again
+                    // at the next one.
+                    RequestOptOut(true, outcome =>
+                    {
+                        if (!outcome.Ok)
+                            log.Debug($"[Ratings] Login opt-out not accepted: {outcome.Error}");
+                    });
                 }
                 catch (Exception ex)
                 {
@@ -859,35 +868,14 @@ namespace PfPresets
         /// <summary>Raised by the worker in <see cref="SyncOptOutSetting"/>, taken by the frame.</summary>
         private volatile bool serverSaysOptedOut;
 
-        /// <summary>The owed opt-out has reached the server, or stopped being owed. Raised from
-        /// either thread, taken by the frame, which is what clears the flag in the config.</summary>
-        private volatile bool optOutSettled;
-
         /// <summary>
-        /// True once the server's answer has moved this install's setting down, until the settings
-        /// page has said so. Without it the setting would simply be different from how it was left,
-        /// with nothing anywhere to explain why.
-        /// </summary>
-        public bool SettingLoweredByServer { get; set; }
-
-        /// <summary>
-        /// Applies what the login read found, on the thread that owns the config file. Saving
-        /// serialises the whole config, the preset list included, and that list belongs to the
-        /// frame - the same reason the announcer's mark is written from the tick.
+        /// Steps the setting down when the login read found this character opted out, on the
+        /// thread that owns the config file. Saving serialises the whole config, the preset list
+        /// included, and that list belongs to the frame - the same reason the announcer's mark is
+        /// written from the tick.
         /// </summary>
         private void FlushServerOptOut()
         {
-            if (optOutSettled)
-            {
-                optOutSettled = false;
-
-                if (config.OptOutUnsent)
-                {
-                    config.OptOutUnsent = false;
-                    config.Save();
-                }
-            }
-
             if (!serverSaysOptedOut)
                 return;
 
@@ -898,8 +886,8 @@ namespace PfPresets
 
             log.Debug("[Ratings] Server holds an opt-out for this character; usage stats Full -> Basic.");
             config.AnalyticsMode = AnalyticsMode.Basic;
+            config.StatsLoweredByServer = true;
             config.Save();
-            SettingLoweredByServer = true;
         }
 
         /// <summary>

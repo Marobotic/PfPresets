@@ -544,11 +544,15 @@ namespace PfPresets
             analyticsOptOutFailed = false;
             analyticsOptOutNote = string.Empty;
 
-            // The server's own note about moving this setting is spent the moment somebody moves
-            // it themselves.
+            // Whoever lowered it before, the player has moved it now - which also lets the login
+            // read go back to keeping the server in step. Saved here: this runs on the frame.
+            if (config.StatsLoweredByServer)
+            {
+                config.StatsLoweredByServer = false;
+                config.Save();
+            }
+
             var service = Ratings;
-            if (service != null)
-                service.SettingLoweredByServer = false;
 
             bool leaving = was == AnalyticsMode.Full;
             bool joining = mode == AnalyticsMode.Full;
@@ -566,14 +570,6 @@ namespace PfPresets
             {
                 if (outcome.Ok)
                 {
-                    // Whatever was owed to the server has now been said, in one direction or the
-                    // other.
-                    if (config.OptOutUnsent)
-                    {
-                        config.OptOutUnsent = false;
-                        analyticsSavePending = true;
-                    }
-
                     analyticsOptOutFailed = false;
                     analyticsOptOutNote = joining
                         ? "You're taking part. Your profile and clears are visible again."
@@ -589,27 +585,39 @@ namespace PfPresets
 
                 if (joining)
                 {
-                    // Back to where it was - see the note above. Saved on the next frame the page
-                    // is drawn rather than here: this runs on a worker, and the config file belongs
-                    // to the frame.
+                    // Back to where it was - see the note above. Saved on the next frame rather
+                    // than here: this runs on a worker, and the config file belongs to the frame.
                     config.AnalyticsMode = was;
                     analyticsSavePending = true;
                     analyticsOptOutNote = outcome.Error;
                     return;
                 }
 
-                // Owed, and sent again at the next login - see Configuration.OptOutUnsent.
-                config.OptOutUnsent = true;
-                analyticsSavePending = true;
+                // Nothing to remember: below Full with the server still showing this character
+                // is exactly what the login read looks for - see RatingService.SyncOptOutSetting.
                 analyticsOptOutNote = "Nothing more is sent from this install, but the server "
                     + "could not be told you have left (" + outcome.Error.TrimEnd('.') + "). It "
                     + "will be tried again the next time you log in.";
             });
         }
 
-        /// <summary>Set on a worker when the server's answer changed something in the config; the
-        /// page writes the file, on the thread that owns it.</summary>
+        /// <summary>Set on a worker when a refused opt-in put the setting back; the frame writes
+        /// the file, on the thread that owns it.</summary>
         private volatile bool analyticsSavePending;
+
+        /// <summary>
+        /// Writes a config change a worker made. Called from Draw on every frame, not from the
+        /// settings page: the answer it waits on can arrive after the window has been closed, and
+        /// a setting put back in memory but never on disk would return on the next launch.
+        /// </summary>
+        private void FlushSettingsSave()
+        {
+            if (!analyticsSavePending)
+                return;
+
+            analyticsSavePending = false;
+            config.Save();
+        }
 
         /// <summary>
         /// The listing panel's settings.
@@ -636,7 +644,7 @@ namespace PfPresets
                 + "loaded to draw that window - nothing is fetched and nobody is asked."
                 + (takenOver
                     ? "\n\nPFRadar is running and does the same job from the same part of the game, "
-                      + "so this stays out of its way. Sharing your own listing is unaffected."
+                      + "so this stays out of its way."
                     : string.Empty),
                 last: true,
                 tag: takenOver ? "Disabled - PFRadar active" : string.Empty);
@@ -656,14 +664,6 @@ namespace PfPresets
         /// </summary>
         private void DrawDataSettings()
         {
-            // The server's answer changed the config from a worker; the file is written here, on
-            // the thread that owns it.
-            if (analyticsSavePending)
-            {
-                analyticsSavePending = false;
-                config.Save();
-            }
-
             BeginSettingsSection("Data");
 
             // The server moved it, at login, because it holds an opt-out for this character. Said
@@ -674,7 +674,7 @@ namespace PfPresets
             // note below is information, and must not inherit the colour of whatever was tried last.
             bool failed = note.Length > 0 && analyticsOptOutFailed;
 
-            if (note.Length == 0 && Ratings?.SettingLoweredByServer == true)
+            if (note.Length == 0 && config.StatsLoweredByServer && !config.CommunityEnabled)
             {
                 note = "Set to Basic because this character is opted out on the server. Set it "
                     + "back to Full to take part again.";
