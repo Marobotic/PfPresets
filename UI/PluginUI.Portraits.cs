@@ -140,11 +140,23 @@ namespace PfPresets
                 {
                     byte[]? bytes = ReadPortraitFile(path);
 
+                    // A copy on disk that is not what its name says is thrown away and fetched
+                    // again, as if it had never been there.
+                    if (bytes != null && !IsImageNamed(path, bytes))
+                        bytes = null;
+
                     if (bytes == null)
                     {
                         var ratings = Ratings;
                         if (ratings != null)
                             bytes = await ratings.GetPortraitAsync(path).ConfigureAwait(false);
+
+                        // CHECKED BEFORE IT IS KEPT OR DECODED. An image's address is the SHA-256
+                        // of its own bytes, so the name says exactly what the answer must be - and
+                        // anything else is not the picture that was asked for, whoever sent it. It
+                        // is not written to disk and not handed to the image decoder.
+                        if (bytes != null && !IsImageNamed(path, bytes))
+                            bytes = null;
 
                         if (bytes != null)
                             WritePortraitFile(path, bytes);
@@ -185,6 +197,18 @@ namespace PfPresets
         /// <summary>The two shapes the server issues: <c>portrait/</c> or <c>art/</c> and
         /// sixty-four hex digits. It is about to become a filename, so nothing else is entertained -
         /// no separators, no dots, nothing to walk out of the directory with.</summary>
+        /// <summary>Whether these bytes are the image this path names: the path ends in the
+        /// lower-case hex SHA-256 of the image. Only called with a path that has passed
+        /// <see cref="IsImagePath"/>.</summary>
+        private static bool IsImageNamed(string path, byte[] bytes)
+        {
+            Span<byte> hash = stackalloc byte[32];
+            System.Security.Cryptography.SHA256.HashData(bytes, hash);
+
+            return path.AsSpan(path.IndexOf('/') + 1)
+                .Equals(Convert.ToHexString(hash), StringComparison.OrdinalIgnoreCase);
+        }
+
         private static bool IsImagePath(string path)
         {
             int slash = path.IndexOf('/');
