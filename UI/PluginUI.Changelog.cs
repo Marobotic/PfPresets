@@ -27,6 +27,12 @@ namespace PfPresets
 
         private static readonly ChangeEntry[] Changelog =
         {
+            new("4.2.1", "December 2026", new[]
+            {
+                "Fixed: if opting back in was refused, other characters on the same install could be opted out the next time they logged in.",
+                "Clears lit up on the feed no longer tint the fight's picture.",
+            }),
+
             new("4.2.0", "December 2026", new[]
             {
                 "Missed clears arrive as one notification. Log in after a busy evening, or come out of a duty or a fight, and everything that was waiting is one line saying how many - instead of a banner per clear.",

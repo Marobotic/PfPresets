@@ -544,18 +544,28 @@ namespace PfPresets
             analyticsOptOutFailed = false;
             analyticsOptOutNote = string.Empty;
 
-            // Whoever lowered it before, the player has moved it now - which also lets the login
-            // read go back to keeping the server in step. Saved here: this runs on the frame.
-            if (config.StatsLoweredByServer)
-            {
-                config.StatsLoweredByServer = false;
-                config.Save();
-            }
-
             var service = Ratings;
 
             bool leaving = was == AnalyticsMode.Full;
             bool joining = mode == AnalyticsMode.Full;
+
+            // THE "LOWERED BY THE SERVER" MARKER GOES WHEN THE PLAYER HAS SETTLED THE MATTER, and
+            // not a moment before. Two ways that happens: they move the setting somewhere that is
+            // still below Full, which is choosing out for themselves; or they raise it to Full and
+            // the server takes them back.
+            //
+            // It used to be cleared the instant the setting was touched. An opt-in the server then
+            // refused - too new on this device, too many changes today - put the setting back at
+            // Basic with the marker gone, which reads as "the player chose out", and from then on
+            // every other character that logged in here was opted out with it. So a refusal
+            // leaves the marker exactly as it found it; see the success branch below for the
+            // other half.
+            bool wasLowered = config.StatsLoweredByServer;
+            if (wasLowered && !joining)
+            {
+                config.StatsLoweredByServer = false;
+                config.Save();
+            }
 
             // Basic to Off and back is about this install only; the server has nothing to hear.
             if (!leaving && !joining)
@@ -570,6 +580,13 @@ namespace PfPresets
             {
                 if (outcome.Ok)
                 {
+                    // Taken back, so the setting is the player's again. Written by the frame.
+                    if (joining && wasLowered)
+                    {
+                        config.StatsLoweredByServer = false;
+                        analyticsSavePending = true;
+                    }
+
                     analyticsOptOutFailed = false;
                     analyticsOptOutNote = joining
                         ? "You're taking part. Your profile and clears are visible again."
@@ -676,8 +693,8 @@ namespace PfPresets
 
             if (note.Length == 0 && config.StatsLoweredByServer && !config.CommunityEnabled)
             {
-                note = "Set to Basic because this character is opted out on the server. Set it "
-                    + "back to Full to take part again.";
+                note = "Set to Basic because this character had left the community. Set it back "
+                    + "to Full to take part again.";
             }
 
             var stops = AnalyticsModeInfo.Labels;

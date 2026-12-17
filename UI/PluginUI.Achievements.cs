@@ -773,22 +773,29 @@ namespace PfPresets
             // A feed is a column of identically shaped rows, and "it is at the top" stops being
             // true the moment anybody else clears - so the thing that was clicked says which one it
             // was rather than leaving the reader to work it out from the timestamps.
-            //
-            // LIT, NOT ONLY OUTLINED. A catch-up marks several cards at once, some of them a scroll
-            // away, and a two-pixel ring is easy to read on one card and easy to lose on eight. A
-            // wash of the accent under the card's content makes the marked ones a different colour
-            // from their neighbours at a glance; the ring still says exactly where each one ends.
-            if (IsAnnouncedCard(post))
-            {
-                dl.AddRectFilled(min, max,
-                    ImGui.ColorConvertFloat4ToU32(Accent with { W = 0.13f }), Radius.Card);
+            bool lit = IsAnnouncedCard(post);
+            if (lit)
                 dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(Accent),
                     Radius.Card, ImDrawFlags.None, 2f);
-            }
 
             DrawCardBody(post, min, width, bodyHeight);
 
             float actionsY = min.Y + bodyHeight;
+
+            // LIT, NOT ONLY OUTLINED - AND NOT OVER THE PICTURE. A catch-up marks several cards at
+            // once, some of them a scroll away, and a two-pixel ring is easy to read on one card
+            // and easy to lose on eight. So the strip the heart and Share sit on takes a wash of
+            // the accent as well.
+            //
+            // Only that strip. The first version washed the whole card, and the fight's art is
+            // drawn part-transparent so it fades into the card - which meant the purple came
+            // straight through it and turned every picture to mud. The strip is flat ground with
+            // nothing to spoil.
+            if (lit)
+                dl.AddRectFilled(new Vector2(min.X + 1f, actionsY), new Vector2(max.X - 1f, max.Y - 1f),
+                    ImGui.ColorConvertFloat4ToU32(Accent with { W = 0.20f }),
+                    Radius.Card - 1f, ImDrawFlags.RoundCornersBottom);
+
             dl.AddRectFilled(new Vector2(min.X, actionsY), new Vector2(max.X, actionsY + 1f),
                 ImGui.ColorConvertFloat4ToU32(RuleHair));
 

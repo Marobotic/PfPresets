@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.2.1
+
+- Fixed: if opting back in was refused (too new on this device, or too many changes in a day), other characters on the same install could be opted out the next time they logged in. The same could happen to installs that had the old "Take part" switch off when they updated. Neither does now.
+- Clears lit up on the feed after clicking the catch-up no longer tint the fight's picture; the highlight is the outline and the strip under it.
+
 ## 4.2.0
 
 - Missed clears arrive as one notification. Log in after a busy evening, or come out of a duty or a fight, and everything that was waiting is one line saying how many. It used to be a banner per clear, one after another, each one to sit through or click away. Click it and the feed opens with every one of those clears lit up. Settings has a second Preview button for it.

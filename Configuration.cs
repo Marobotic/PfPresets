@@ -772,6 +772,13 @@ namespace PfPresets
                 if (!RatingsEnabled && AnalyticsMode == AnalyticsMode.Full)
                 {
                     AnalyticsMode = AnalyticsMode.Basic;
+
+                    // MARKED AS NOT THE PLAYER'S OWN MOVE ON THIS SETTING, because it was not. The
+                    // old switch followed the server at every login, so "off" says the character
+                    // that logged in last had left - not that every character on this install
+                    // should. Without the marker the login read would opt the others out one by
+                    // one, on the strength of a migration. See StatsLoweredByServer.
+                    StatsLoweredByServer = true;
                     log.Information("[Migration] v9 -> v10: community was off, usage stats Full -> Basic.");
                 }
 
