@@ -2,7 +2,7 @@
 
 ## 4.2.0
 
-- Missed clears arrive as one notification. Log in after a busy evening, or come out of a duty or a fight, and everything that was waiting is one summary: how many, and a row for each of the newest. It used to be a banner per clear, one after another, each one to sit through or click away. Somebody who cleared the same fight several times is one row with a count. Press the summary to open the feed with every one of those clears marked. Settings has a second Preview button for it.
+- Missed clears arrive as one notification. Log in after a busy evening, or come out of a duty or a fight, and everything that was waiting is one line saying how many. It used to be a banner per clear, one after another, each one to sit through or click away. Click it and the feed opens with every one of those clears lit up. Settings has a second Preview button for it.
 - Fixed: a clear announced the moment you logged in could use up the catch-up, so anything older than twenty minutes that you had missed was never shown.
 - One setting decides whether you take part. "Take part in the community" is gone: "Anonymous usage stats" on Full is taking part, and Basic or Off is opted out. It is now the first thing on the Community & privacy page. Setting it back to Full opts you back in, which used to need the second switch. If you had that switch off with stats on Full, you have been moved to Basic so you stay out. The setting covers every character you play on this install: below Full, each one is opted out as it logs in.
 - Opting out takes effect straight away. It used to be filed as a request and wait for a moderator.

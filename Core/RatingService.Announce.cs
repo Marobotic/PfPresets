@@ -22,10 +22,11 @@ namespace PfPresets
     ///   never your own      You were there. The feed already refuses you a heart on your own post
     ///                       for the same reason.
     ///   never a flood       Whatever is waiting is handed over together and shown as ONE
-    ///                       notification - a single clear is a line, several are a summary. It
-    ///                       used to be a banner each, one after another: ten missed clears was
-    ///                       ten banners to sit through or click away. At most
-    ///                       <see cref="AnnounceQueueCap"/> are kept by name; the rest are counted.
+    ///                       notification - a single clear is a line, several are one line saying
+    ///                       how many. It used to be a banner each, one after another: ten missed
+    ///                       clears was ten banners to sit through or click away. At most
+    ///                       <see cref="AnnounceQueueCap"/> are kept, to be lit up on the feed; the
+    ///                       rest are counted.
     ///   never lost to a     Combat and duties hold the queue rather than skipping it, so the
     ///   fight               clears that land while somebody is inside a fight are still waiting
     ///                       when they come out. See UpdateAnnouncementHold.
@@ -78,12 +79,12 @@ namespace PfPresets
         /// queue now has to cover a whole fight, which is ten to twenty polls rather than one, and
         /// at three the fourth clear of a raid night was marked seen and thrown away.
         ///
-        /// Eight is also what the summary has rows for, so everything kept is something it can
-        /// show. The cap still exists because it has to - a queue with no ceiling is the wall of
-        /// other people's evenings the header promises never to build.
+        /// The cap still exists because it has to - a queue with no ceiling is memory spent on
+        /// clears nobody may ever look at.
         ///
-        /// Anything past it is still marked seen, and counted so the summary can say "and 5 more";
-        /// it will be on the feed, which is where a clear that missed its moment belongs.
+        /// Anything past it is still marked seen, and counted so the one line that reports them
+        /// gives the true number; it will be on the feed, which is where a clear that missed its
+        /// moment belongs.
         /// </summary>
         private const int AnnounceQueueCap = 8;
 
@@ -97,7 +98,7 @@ namespace PfPresets
         ///
         /// Sixteen is the feed's own page, which is the real ceiling anyway: the announcer reads
         /// one page and cannot see past it, so this is "everything the read can offer" rather than
-        /// a limit picked to sit under one. All of it arrives as one summary; see
+        /// a limit picked to sit under one. All of it arrives as one line; see
         /// <see cref="TakeAnnouncements"/>.
         /// </summary>
         private const int AnnounceCatchUpCap = 16;
@@ -212,8 +213,8 @@ namespace PfPresets
         }
 
         /// <summary>How many clears the cap has pushed out of the queue since it was last taken.
-        /// Counted rather than forgotten, so a catch-up can say "and 5 more" instead of quietly
-        /// reporting a smaller evening than the one that happened. Under announceLock.</summary>
+        /// Counted rather than forgotten, so a catch-up reports the evening that happened and not
+        /// a smaller one. Under announceLock.</summary>
         private int announceOverflow;
 
         /// <summary>The login read came back as a full page with nothing on it this client had
@@ -242,7 +243,7 @@ namespace PfPresets
         /// ALL OF IT, NOT THE NEXT ONE. This used to hand over one clear at a time, so coming back
         /// to ten missed clears meant ten banners in a row, each one something to sit through or
         /// click away. The overlay now gets the lot and decides: one clear is the same line it
-        /// always was, more than one is a single summary. Taking is what removes them - the overlay
+        /// always was, more than one is a single line saying how many. Taking is what removes them - the overlay
         /// owns them from here and the service does not hold a second reference.
         /// </summary>
         public AnnouncementBatch? TakeAnnouncements()
@@ -535,7 +536,7 @@ namespace PfPresets
 
             // A FULL PAGE WITH NOTHING FAMILIAR ON IT. The login read is one page and cannot see
             // past it, so when even its oldest post is newer than the mark, what was missed runs
-            // on beyond what came back. The summary says "16+" for that rather than a count it has
+            // on beyond what came back. The catch-up says "16+" for that rather than a count it has
             // no way of knowing.
             bool beyondPage = catchUp && posts.Count >= AnnounceCatchUpCap && oldestOnPage > mark;
 
@@ -549,7 +550,7 @@ namespace PfPresets
                     // you were in it, and never the ones that just landed, is the least useful
                     // possible eight. Dropping from the front keeps the survivors in order.
                     //
-                    // Counted on the way out, so the summary can say how many more there were.
+                    // Counted on the way out, so the catch-up's number includes them.
                     if (announceQueue.Count >= cap)
                     {
                         announceQueue.Dequeue();

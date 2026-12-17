@@ -30,8 +30,8 @@ namespace PfPresets
     ///                         good idea that added up to a card drawn over somebody's game.
     ///   a few seconds         Six by default, and it fades rather than blinking out.
     ///   one notification      Whatever was waiting arrives together. One clear is this line;
-    ///                         several are a single summary with a row each - see
-    ///                         PluginUI.ClearDigest.cs. Never a banner per clear, one after another.
+    ///                         several are one line saying how many - see PluginUI.ClearDigest.cs.
+    ///                         Never a banner per clear, one after another, and never a list.
     ///   never in the way      Positioned above centre, where the game puts its own notices and
     ///                         where nothing the player is aiming at lives.
     ///   never yours           You were there.
@@ -145,7 +145,7 @@ namespace PfPresets
 
         /// <summary>The posts an announcement was pressed about, and how long the feed marks them
         /// for. Each card wears a ring so the clears that were announced are findable in a list
-        /// where every row looks alike. One id for the single banner, all of them for a summary.</summary>
+        /// where every row looks alike. One id for the single banner, all of them for a catch-up.</summary>
         private readonly HashSet<string> announceFocusIds = new(StringComparer.Ordinal);
         private DateTime announceFocusUntil = DateTime.MinValue;
 
@@ -253,10 +253,6 @@ namespace PfPresets
         {
             // Touching the properties is what creates the handles.
             bool ready = AnnPluginFont.Available && AnnIconFont.Available;
-
-            // The three faces a summary's rows are set in. They belong to the system scale and are
-            // built at load with everything else, so this is a check rather than a request.
-            ready &= UiNameFont.Available && UiRowNameFont.Available && UiBodyFont.Available;
 
             var axis = AnnounceGameFace(AnnounceFaceAxis);
             var jupiter = AnnounceGameFace(AnnounceFaceJupiter);
@@ -433,8 +429,8 @@ namespace PfPresets
             // what the queue is for.
             //
             // EVERYTHING THAT IS WAITING, IN ONE GO. One clear is the line it always was; more than
-            // one is a single summary. This used to take one at a time, which turned a login after
-            // a busy evening into ten banners in a row. Not while the announcer's own read is on
+            // one is a single line saying how many. This used to take one at a time, which turned a
+            // login after a busy evening into ten banners in a row. Not while the announcer's own read is on
             // the wire, so a clear pushed a moment before a catch-up lands is part of that
             // catch-up rather than a banner of its own in front of it.
             if (announcePost == null && announceDigest == null && ratings != null && fontsReady && !held
@@ -501,7 +497,7 @@ namespace PfPresets
         /// still waiting when they come out. That is the whole feature: an announcement is worth
         /// reading, and a fight is precisely when it will not be read and precisely when a rectangle
         /// appearing over the arena is most unwelcome. Whatever built up during a long duty comes
-        /// out as one summary afterwards, never as a stack of banners.
+        /// out as one line afterwards, never as a stack of banners.
         ///
         /// The Preview button does not come through here on purpose. It calls StartAnnouncement
         /// directly, because somebody who pressed a button to see the thing should see the thing,
@@ -597,13 +593,9 @@ namespace PfPresets
             return new AnnounceMotion(1f - e, -AnnounceDriftTo * e);
         }
 
-        /// <summary>
-        /// Seconds at full for whatever is on screen: the setting for a line, and the setting plus
-        /// a little per row for a summary, because a list takes longer to read than a sentence.
-        /// </summary>
-        private float AnnouncementLife
-            => Math.Clamp(config.ClearAnnouncementSeconds, 2, 30)
-               + (announceDigest?.Rows.Length ?? 0) * DigestSecondsPerRow;
+        /// <summary>Seconds at full for whatever is on screen. One number for one clear and for a
+        /// count of several: both are a single line, and take as long to read.</summary>
+        private float AnnouncementLife => Math.Clamp(config.ClearAnnouncementSeconds, 2, 30);
 
         /// <summary>Whether the cursor was over the banner last frame. Read by the countdown, which
         /// runs before the banner is drawn - so it is a frame behind, which is invisible and saves
@@ -1158,7 +1150,8 @@ namespace PfPresets
                 + "Ultimate or a savage tier, the way an MMO announces a world first. It fades "
                 + "after a few seconds, and unless it is click-through, clicking it opens the feed "
                 + "at that post so you can give it a heart. Clears you missed - logged out, in a "
-                + "duty, in combat - arrive together as one summary rather than a banner each. "
+                + "duty, in combat - arrive as one line saying how many, and clicking it opens the "
+                + "feed with all of them lit up. "
                 + "Your own clears are never announced - you were there.",
                 last: !config.ClearAnnouncementsEnabled);
 
@@ -1222,11 +1215,12 @@ namespace PfPresets
                 && WarmAnnounceFonts())
                 StartAnnouncement(AnnouncePreviewPost, sample: true);
 
-            // The other shape it can take, so nobody meets the summary for the first time on the
-            // evening they come back to a dozen clears.
+            // The other thing it can say, so nobody meets it for the first time on the evening
+            // they come back to a dozen clears.
             if (DrawButtonRow("Preview a catch-up", "Plays a sample of what you get when several "
                     + "clears were waiting for you - after logging in, or coming out of a duty: one "
-                    + "summary with a row for each, instead of a banner per clear.",
+                    + "line saying how many, instead of a banner per clear. Clicking a real one "
+                    + "opens the feed with those clears lit up.",
                     "Play", FontAwesomeIcon.Play, last: true)
                 && WarmAnnounceFonts())
                 StartDigest(PreviewDigest(), sample: true);

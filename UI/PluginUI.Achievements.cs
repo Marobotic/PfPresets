@@ -773,9 +773,18 @@ namespace PfPresets
             // A feed is a column of identically shaped rows, and "it is at the top" stops being
             // true the moment anybody else clears - so the thing that was clicked says which one it
             // was rather than leaving the reader to work it out from the timestamps.
+            //
+            // LIT, NOT ONLY OUTLINED. A catch-up marks several cards at once, some of them a scroll
+            // away, and a two-pixel ring is easy to read on one card and easy to lose on eight. A
+            // wash of the accent under the card's content makes the marked ones a different colour
+            // from their neighbours at a glance; the ring still says exactly where each one ends.
             if (IsAnnouncedCard(post))
+            {
+                dl.AddRectFilled(min, max,
+                    ImGui.ColorConvertFloat4ToU32(Accent with { W = 0.13f }), Radius.Card);
                 dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(Accent),
                     Radius.Card, ImDrawFlags.None, 2f);
+            }
 
             DrawCardBody(post, min, width, bodyHeight);
 

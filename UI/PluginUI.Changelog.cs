@@ -29,8 +29,8 @@ namespace PfPresets
         {
             new("4.2.0", "December 2026", new[]
             {
-                "Missed clears arrive as one notification. Log in after a busy evening, or come out of a duty or a fight, and everything that was waiting is one summary - how many, and a row for each of the newest - instead of a banner per clear.",
-                "Somebody who cleared the same fight several times is one row with a count, and pressing the summary opens the feed with every one of those clears marked. Settings has a second Preview button for it.",
+                "Missed clears arrive as one notification. Log in after a busy evening, or come out of a duty or a fight, and everything that was waiting is one line saying how many - instead of a banner per clear.",
+                "Click it and the feed opens with every one of those clears lit up. Settings has a second Preview button for it.",
                 "Clears you missed while logged out are no longer skipped when another clear is announced the moment you log in.",
                 "One setting decides whether you take part. Anonymous usage stats on Full is taking part; Basic or Off is opted out, and it takes effect straight away. The separate \"Take part in the community\" switch is gone, and setting it back to Full opts you back in. Below Full, every character you log in on is opted out.",
                 "The three Party Finder settings left over from the retired board are gone: sharing who is in your listing, collecting Party Finder data all night, and coordinated joining.",

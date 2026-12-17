@@ -28,9 +28,8 @@ framework used with XIVLauncher).
   without spending another lookup.
 - **Hear about clears, without a queue of banners.** When somebody on the feed clears an Ultimate
   or a savage floor for the first time, a line says so across the top of your screen. Clears that
-  landed while you were logged out, in a duty or in combat arrive together as one summary — how
-  many, and a row for each of the newest — rather than a banner apiece. Press it to open the feed
-  with every one of them marked.
+  landed while you were logged out, in a duty or in combat arrive as one line saying how many,
+  rather than a banner apiece. Click it to open the feed with every one of them lit up.
 - **Broadcast your Ultimate clears.** Clear an Ultimate or a savage tier and it goes up on the
   Clears feed for everybody to see, with a heart on each. *My clears* keeps every one of yours in
   one place. Profile cards also show what a player has killed — every Ultimate, the current
