@@ -48,7 +48,7 @@ public sealed class HistoryPage : ResNode {
     private readonly ScrollBarNode scrollBar;
     private readonly TextNode empty;
     private readonly TextButtonNode eraseShown, eraseAll;
-    private readonly CalendarNode calendar;
+    private CalendarNode? calendar; // built the first time it is asked for
     private readonly EraseQuestion question;
 
     private Period period;
@@ -86,7 +86,7 @@ public sealed class HistoryPage : ResNode {
 
         stepper = new Stepper(() => Step(-1), () => Step(+1)) { Position = new Vector2(0.0f, StepperTop), Size = new Vector2(width - 140.0f, Native.ButtonHeight) };
         stepper.AttachNode(body);
-        calendarButton = Native.Button(CalendarLabel, 124.0f, () => ShowCalendar(!calendar!.IsVisible));
+        calendarButton = Native.Button(CalendarLabel, 124.0f, () => ShowCalendar(!CalendarOpen));
         calendarButton.Position = new Vector2(width - 124.0f, StepperTop);
         calendarButton.AttachNode(body);
 
@@ -113,12 +113,6 @@ public sealed class HistoryPage : ResNode {
         eraseAll = Native.Button("Erase everything", 180.0f, AskAboutEverything);
         eraseAll.Position = new Vector2(width - 180.0f, height - Native.ButtonHeight);
         eraseAll.AttachNode(body);
-
-        calendar = new CalendarNode(width, height - ListTop, day => {
-            tabs.SelectTab(nameof(PeriodKind.Day));
-            Show(Period.Of(PeriodKind.Day, day, FirstDayOfWeek));
-        }) { Position = new Vector2(0.0f, ListTop), IsVisible = false };
-        calendar.AttachNode(body);
 
         question = new EraseQuestion(width, Erase, CloseQuestion) { Position = new Vector2(0.0f, TabsTop), IsVisible = false };
         question.AttachNode(this);
@@ -180,11 +174,7 @@ public sealed class HistoryPage : ResNode {
 
     // ------------------------------------------------------------- what is shown
 
-    private void ShowKind(PeriodKind kind) {
-        // The day to go on from: the latest one in view that has battles.
-        var from = source.Days.In(period, category).FirstOrDefault()?.Date ?? (period.Kind == PeriodKind.All ? today : period.Start);
-        Show(Period.Of(kind, from, FirstDayOfWeek));
-    }
+    private void ShowKind(PeriodKind kind) => Show(Period.Of(kind, Anchor, FirstDayOfWeek));
 
     private void Show(Period next) {
         period = next;
@@ -193,11 +183,11 @@ public sealed class HistoryPage : ResNode {
     }
 
     private void Step(int direction) {
-        var from = calendar.IsVisible ? calendar.Month : period;
+        var from = CalendarOpen ? calendar!.Month : period;
         if (source.Days.Beside(from, direction, category) is not { } day) return;
         var next = Period.Of(from.Kind, day, FirstDayOfWeek);
-        if (calendar.IsVisible) {
-            calendar.Month = next;
+        if (CalendarOpen) {
+            calendar!.Month = next;
         } else {
             period = next;
             scroll = 0;
@@ -205,9 +195,23 @@ public sealed class HistoryPage : ResNode {
         Refresh(force: true);
     }
 
+    private bool CalendarOpen => calendar is { IsVisible: true };
+
+    /// <summary>The day to go on from when the span changes: the latest one in view that has battles.</summary>
+    private DateOnly Anchor => source.Days.In(period, category).FirstOrDefault()?.Date ?? (period.Kind == PeriodKind.All ? today : period.Start);
+
     private void ShowCalendar(bool on) {
-        if (on) calendar.Month = Period.Of(PeriodKind.Month, source.Days.In(period, category).FirstOrDefault()?.Date ?? (period.Kind == PeriodKind.All ? today : period.Start), FirstDayOfWeek);
-        calendar.IsVisible = on;
+        if (on) {
+            if (calendar is null) {
+                calendar = new CalendarNode(Width, Height - ListTop, day => {
+                    tabs.SelectTab(nameof(PeriodKind.Day));
+                    Show(Period.Of(PeriodKind.Day, day, FirstDayOfWeek));
+                }) { Position = new Vector2(0.0f, ListTop) };
+                calendar.AttachNode(body);
+            }
+            calendar.Month = Period.Of(PeriodKind.Month, Anchor, FirstDayOfWeek);
+        }
+        if (calendar is not null) calendar.IsVisible = on;
         list.IsVisible = !on;
         calendarButton.String = on ? ListLabel : CalendarLabel;
         Refresh(force: true);
@@ -221,7 +225,7 @@ public sealed class HistoryPage : ResNode {
         today = now;
 
         var all = source.Days;
-        var shown = calendar.IsVisible ? calendar.Month : period;
+        var shown = CalendarOpen ? calendar!.Month : period;
         days = [.. all.In(period, category)];
         battles = [.. days.SelectMany((day, index) => day.Battles.Select(battle => (battle, index)))];
         scroll = Math.Clamp(scroll, 0, LastScroll);
@@ -234,11 +238,11 @@ public sealed class HistoryPage : ResNode {
         }
         count.String = $"{Battles(all.Count)} saved";
 
-        eraseShown.IsVisible = !calendar.IsVisible && battles.Count > 0 && battles.Count < all.Count;
+        eraseShown.IsVisible = !CalendarOpen && battles.Count > 0 && battles.Count < all.Count;
         eraseShown.String = battles.Count == 1 ? "Erase this battle" : $"Erase these {Battles(battles.Count)}";
-        eraseAll.IsVisible = !calendar.IsVisible && all.Count > 0;
+        eraseAll.IsVisible = !CalendarOpen && all.Count > 0;
 
-        if (calendar.IsVisible) calendar.Fill(all.In(calendar.Month, category).ToDictionary(d => d.Date, d => d.Battles.Count), FirstDayOfWeek, today);
+        if (CalendarOpen) calendar!.Fill(all.In(calendar.Month, category).ToDictionary(d => d.Date, d => d.Battles.Count), FirstDayOfWeek, today);
         else FillList();
     }
 

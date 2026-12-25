@@ -307,8 +307,8 @@ public sealed class BuffRow : ResNode {
 
     protected override void OnSizeChanged() {
         base.OnSizeChanged();
-        amountNode.X = Width - 72.0f; amountNode.Width = 68.0f;
-        nameNode.Width = Width - 104.0f;
+        amountNode.X = Width - 62.0f; amountNode.Width = 58.0f;
+        nameNode.Width = Width - 94.0f;
     }
 }
 
