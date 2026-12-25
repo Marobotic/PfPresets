@@ -843,8 +843,36 @@ namespace PfPresets
             float textLeft = pad + tile + tileGap;
             float textRoom = width - textLeft - chevron - pad - 8f;
 
+            // WHAT THE CARD IS FOR, AND WHETHER YOU CAN GET IN - a locked duty says so on the line
+            // that names it; with HideLockedDuties on, the name goes and only "locked" is left.
+            bool titleLocked = IsPresetLocked(preset);
+            string dutyTitle = string.IsNullOrEmpty(preset.DutyName) ? "No duty set" : preset.DutyName;
+            Vector4 titleColour = new Vector4(1, 1, 1, 1);
+
+            if (titleLocked)
+            {
+                if (config.HideLockedDuties)
+                {
+                    dutyTitle = "(Locked duty)";
+                    titleColour = Faint;
+                }
+                else
+                {
+                    dutyTitle = $"{dutyTitle} (Locked)";
+                }
+            }
+
+            // AND WHETHER THE PLUGIN CAN POST IT AT ALL, when only the developer override shows it.
+            if (DutyComposition.OfferUnsupported && !DutyComposition.IsSupported(preset.DutyCategoryId))
+                dutyTitle = $"{dutyTitle} (Unsupported)";
+
             float nameLineH, subLineH;
-            using (UiNameFont.Push()) nameLineH = ImGui.GetTextLineHeight();
+            List<string> titleLines;
+            using (UiNameFont.Push())
+            {
+                titleLines = WrapToWidth(dutyTitle, textRoom);
+                nameLineH = ImGui.GetTextLineHeight() * titleLines.Count;
+            }
             using (UiHelpFont.Push()) subLineH = ImGui.GetTextLineHeight();
 
             var chips = PresetChips(preset);
@@ -917,32 +945,10 @@ namespace PfPresets
             float tx = origin.X + textLeft;
             float ty = top + (headerH - (nameLineH + 2f + subLineH)) * 0.5f;
 
-            // WHAT THE CARD IS FOR, AND WHETHER YOU CAN GET IN - a locked duty says so on the line
-            // that names it; with HideLockedDuties on, the name goes and only "locked" is left.
-            bool titleLocked = IsPresetLocked(preset);
-            string dutyTitle = string.IsNullOrEmpty(preset.DutyName) ? "No duty set" : preset.DutyName;
-            Vector4 titleColour = new Vector4(1, 1, 1, 1);
-
-            if (titleLocked)
-            {
-                if (config.HideLockedDuties)
-                {
-                    dutyTitle = "(Locked duty)";
-                    titleColour = Faint;
-                }
-                else
-                {
-                    dutyTitle = $"{dutyTitle} (Locked)";
-                }
-            }
-
-            // AND WHETHER THE PLUGIN CAN POST IT AT ALL, when only the developer override shows it.
-            if (DutyComposition.OfferUnsupported && !DutyComposition.IsSupported(preset.DutyCategoryId))
-                dutyTitle = $"{dutyTitle} (Unsupported)";
-
             using (UiNameFont.Push())
-                dl.AddText(new Vector2(tx, ty), ImGui.ColorConvertFloat4ToU32(titleColour),
-                    Fit(dutyTitle, textRoom));
+                for (int i = 0; i < titleLines.Count; i++)
+                    dl.AddText(new Vector2(tx, ty + i * ImGui.GetTextLineHeight()),
+                        ImGui.ColorConvertFloat4ToU32(titleColour), titleLines[i]);
 
             ty += nameLineH + 2f;
             DrawPresetSubtitle(dl, preset, new Vector2(tx, ty), textRoom, subLineH);

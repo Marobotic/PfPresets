@@ -331,10 +331,12 @@ namespace PfPresets
             drawList.AddText(new Vector2(p0.X + JobSelLabelX + JobSelRoleIcon + 8f, midY - ts.Y * 0.5f),
                 ImGui.ColorConvertFloat4ToU32(AccentYellow), "Free");
 
-            float descX = JobSelLabelX + JobSelLabelColumn(contentW);
+            // In the icons' column, or as far left of it as the sentence needs.
+            const string desc = "Accepts any role and job for this slot";
+            float descX = MathF.Min(JobSelLabelX + JobSelLabelColumn(contentW), contentW - 4f - ImGui.CalcTextSize(desc).X);
             drawList.AddText(new Vector2(p0.X + descX, midY - ts.Y * 0.5f),
                 ImGui.ColorConvertFloat4ToU32(JsMuted),
-                Fit("Accepts any role and job for this slot", contentW - descX - 4f));
+                desc);
 
             ImGui.SetCursorScreenPos(p0);
             ImGui.Dummy(new Vector2(contentW, rowH));
@@ -381,10 +383,11 @@ namespace PfPresets
             dl.AddText(new Vector2(p0.X + JobSelLabelX + JobSelRoleIcon + 8f, midY - ts.Y * 0.5f),
                 ImGui.ColorConvertFloat4ToU32(selected ? AccentRed : JsText), "Omit");
 
-            float omitDescX = JobSelLabelX + JobSelLabelColumn(contentW);
+            const string omitDesc = "Removes the slot from recruitment";
+            float omitDescX = MathF.Min(JobSelLabelX + JobSelLabelColumn(contentW), contentW - 4f - ImGui.CalcTextSize(omitDesc).X);
             dl.AddText(new Vector2(p0.X + omitDescX, midY - ts.Y * 0.5f),
                 ImGui.ColorConvertFloat4ToU32(JsMuted),
-                Fit("Removes the slot from recruitment", contentW - omitDescX - 4f));
+                omitDesc);
 
             if (isLastActiveSlot) ImGui.EndDisabled();
 
@@ -439,7 +442,7 @@ namespace PfPresets
             var noClasses = Array.Empty<JobInfo>();
             const float subIndent = JobSelLabelX + JobSelSubIndent;
 
-            if (!BeginSheet("Jobs", $"Slot {jobSelectorSlotIndex + 1} — jobs & roles", 620f))
+            if (!BeginSheet("Jobs", $"Slot {jobSelectorSlotIndex + 1} — jobs & roles", 700f))
                 return;
 
             try

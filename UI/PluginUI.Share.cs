@@ -156,7 +156,7 @@ namespace PfPresets
                 return;
             }
 
-            if (!BeginSheet("ShareImport", "Import preset", 360f, ShareSheetWidth))
+            if (!BeginSheet("ShareImport", "Import preset", 420f, ShareSheetWidth))
                 return;
 
             try

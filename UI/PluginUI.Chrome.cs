@@ -710,7 +710,7 @@ namespace PfPresets
             using (UiNameFont.Push())
                 nameW = ImGui.CalcTextSize("PF Analysis").X;
 
-            string version = VersionLabel.ToUpperInvariant();
+            string version = VersionLabel;
             DecorateVersionLabel(ref version);
 
             float versionW;
@@ -762,7 +762,7 @@ namespace PfPresets
             // The label is decorated rather than rebuilt: an optional component may append to it -
             // see PluginUI.AdminHooks.cs - and in an ordinary build that call is erased and this is
             // exactly the string it always was.
-            string version = VersionLabel.ToUpperInvariant();
+            string version = VersionLabel;
             DecorateVersionLabel(ref version);
 
             // In a small chip, as the mockup sets it: white/5 fill and border, grey text.

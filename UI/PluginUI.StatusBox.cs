@@ -64,9 +64,9 @@ namespace PfPresets
             return 0f;
         }
 
-        /// <summary>Comments get two lines at most. Three starts to push the party list off the
+        /// <summary>Comments get three lines at most. A fourth starts to push the party list off the
         /// bottom of a small window, and a listing comment that long is usually a Discord link.</summary>
-        private const int CommentMaxLines = 2;
+        private const int CommentMaxLines = 3;
 
         /// <summary>
         /// Width available to the comment, derived exactly as the card derives its own.

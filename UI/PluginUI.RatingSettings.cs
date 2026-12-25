@@ -971,7 +971,7 @@ namespace PfPresets
 
             float valueW;
             using (UiBodyFont.Push())
-                valueW = options.Max(o => ImGui.CalcTextSize(o).X) + 28f;
+                valueW = ImGui.CalcTextSize(options[value]).X + 34f;
             var row = BeginSettingsRow(label, help, valueW);
             var dl = ImGui.GetWindowDrawList();
 

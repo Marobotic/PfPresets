@@ -65,7 +65,7 @@ namespace PfPresets
                 return;
             }
 
-            if (!BeginSheet("Report", "Report", 460f))
+            if (!BeginSheet("Report", "Report", 490f))
                 return;
 
             try
@@ -123,9 +123,10 @@ namespace PfPresets
             ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1.0f);
             // The 500-char cap is enforced here and again by the database. A counter on an
             // optional field is noise until you're near the limit, so there isn't one.
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10, 8));
             ImGui.InputTextMultiline("##ReportNote", ref reportNote, MaxReportNote,
-                new Vector2(-1, 60));
-            ImGui.PopStyleVar();
+                new Vector2(-1, 72));
+            ImGui.PopStyleVar(2);
             ImGui.PopStyleColor(2);
 
             ImGui.Dummy(new Vector2(0, 6));

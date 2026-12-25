@@ -698,12 +698,12 @@ namespace PfPresets
                 + "sends a name and world to the server when you look someone up.");
 
             ImGui.Dummy(new Vector2(0, 10));
-            ImGui.PopTextWrapPos();
 
             // No button. This notice only shows below Full, and Full is a decision that asks first
             // and tells the server - both of which live with the setting, so this points there.
             ImGui.TextColored(TextSecondary,
                 "Taking part needs \"Anonymous usage stats\" set to Full, under Settings.");
+            ImGui.PopTextWrapPos();
 
             ImGui.Unindent(8);
         }

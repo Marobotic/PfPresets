@@ -41,10 +41,10 @@ namespace PfPresets
         private bool DmuLayout(string? dutyName, uint dutyRowId)
             => config.DmuProgressMechanicsEnabled && DmuMechanics.IsDancingMad(dutyRowId, dutyName);
 
-        /// <summary>A party row's height - taller in the Dancing Mad layout, where the name and the
-        /// progress each take two lines.</summary>
+        /// <summary>A party row's height - taller in the Dancing Mad layout, where the progress has a
+        /// line of its own under the name.</summary>
         private float PartyRowHeight(string? dutyName, uint dutyRowId)
-            => HoverRowHeight() + (DmuLayout(dutyName, dutyRowId) ? 4f : 0f);
+            => HoverRowHeight() + (DmuLayout(dutyName, dutyRowId) ? 18f : 0f);
 
         /// <summary>
         /// While a listing is up - yours, or the one you joined - the seats nobody is in: each open
@@ -1290,21 +1290,35 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// A party row's name as it fits: full, then without the world, then ellipsised.
-        ///
-        /// Dropping "@World" before cutting into the name is the whole point. Between
-        /// "Lillianne Nel…" and "Lillianne Nelligan", the second identifies the person and the
-        /// first identifies nobody - and the world is a tiebreak that hardly ever has to be
-        /// broken, still one hover away on the rare row where it does.
+        /// A list row's name at the cursor, centred on <paramref name="midY"/>: with the world after
+        /// it, or with the world under it when the two are wider than the room. In the face pushed
+        /// around the call.
         /// </summary>
-        private static string FitPlayerLabel(string name, string world, string suffix, float maxWidth)
+        private void DrawPlayerLabel(string name, string world, string suffix, float room, float midY,
+            Vector4 colour)
         {
-            string full = (string.IsNullOrEmpty(world) ? name : $"{name}  @{world}") + suffix;
-            if (maxWidth <= 0f || ImGui.CalcTextSize(full).X <= maxWidth)
-                return full;
+            float x = ImGui.GetCursorScreenPos().X;
+            float lineH = ImGui.GetTextLineHeight();
+            string label = (string.IsNullOrEmpty(world) ? name : $"{name}  @{world}") + suffix;
+            bool under = !string.IsNullOrEmpty(world) && ImGui.CalcTextSize(label).X > room;
 
-            string bare = name + suffix;
-            return ImGui.CalcTextSize(bare).X <= maxWidth ? bare : Fit(bare, maxWidth);
+            float subH;
+            using (UiHelpFont.Push())
+                subH = under ? ImGui.GetTextLineHeight() : 0f;
+            float top = midY - (lineH + subH) * 0.5f;
+
+            string shown = Fit(under ? name + suffix : label, room);
+            ImGui.SetCursorScreenPos(new Vector2(x, top));
+            ImGui.TextColored(colour, shown);
+            if (shown != label && ImGui.IsItemHovered())
+                PaddedTooltip(label);
+
+            if (!under)
+                return;
+
+            using (UiHelpFont.Push())
+                ImGui.GetWindowDrawList().AddText(new Vector2(x, top + lineH),
+                    ImGui.ColorConvertFloat4ToU32(Faint), Fit($"@{world}", room));
         }
 
         private CharacterIdentity? ToIdentity(PartyMemberInfo member)
@@ -1414,14 +1428,9 @@ namespace PfPresets
             string world = Worlds?.GetWorldName(member.HomeWorldId) ?? string.Empty;
             string shownName = DisplayName(member.Name);
             string suffix = isSelf ? "  (you)" : string.Empty;
-            string label = (string.IsNullOrEmpty(world) ? shownName : $"{shownName}  @{world}") + suffix;
 
-            ImGui.AlignTextToFramePadding();
-            string shown = FitPlayerLabel(shownName, world, suffix,
-                cellLeft - (start.X + iconSize + 7f) - 8f);
-            ImGui.TextColored(member.IsOffline ? TextMuted : TextPrimary, shown);
-            if (shown != label && ImGui.IsItemHovered())
-                PaddedTooltip(label);
+            DrawPlayerLabel(shownName, world, suffix, cellLeft - (start.X + iconSize + 7f) - 8f,
+                start.Y + ImGui.GetFrameHeight() * 0.5f, member.IsOffline ? TextMuted : TextPrimary);
 
             if (identity != null)
             {
@@ -1496,9 +1505,10 @@ namespace PfPresets
 
         /// <summary>
         /// The Dancing Mad row, at the ordinary row's size and fonts: the job, the name with the
-        /// world under it in the smaller face, and on the right one line - "P4 58% - Grand Cross 3
-        /// - Kefka Says" - fitted to the room there is, so the list never grows or scrolls. No
-        /// menu button, for that room; right-click still opens the menu.
+        /// world, and under them the whole of "P4 58% - Grand Cross 3 - Kefka Says", which is wider
+        /// than any row has left beside a name. Without a mechanic to name, the world goes under the
+        /// name and the short word stays on the right. No menu button; right-click still opens the
+        /// menu.
         /// </summary>
         private void DrawDmuMemberBody(PartyMemberInfo member, CharacterIdentity? identity, float rightEdge,
             bool isSelf, string? dutyName, uint dutyRowId)
@@ -1524,24 +1534,22 @@ namespace PfPresets
                 ? DmuMechanics.Lookup(progress.Phase, progress.Percent)
                 : null;
 
-            // The progress line, and how much of the row it gets: at most 60%, so the name keeps
-            // its share. What does not fit is cut, never wrapped.
             float textLeft = start.X + icon + 7f;
             float rowRoom = rightEdge - textLeft;
             string line = cell == null ? string.Empty
                 : mech is { } m && !cell.Value.IsButton ? $"{cell.Value.Text} - {m.Mechanic} - {m.Boss}"
                 : cell.Value.Text;
-            // The pill's padding is on top of the text, not taken out of it - taking it out cut
-            // every line short by that much, room or no room: "(Cle…", "P4 58.5% - … - Kefk…".
+            bool under = mech != null && !cell!.Value.IsButton;
             float lineW = cell == null ? 0f
                 : cell.Value.IsButton ? ProgressCellWidth(cell.Value)
-                : Math.Min(ImGui.CalcTextSize(line).X + ProgressPillPad * 2f, rowRoom * 0.66f);
+                : Math.Min(ImGui.CalcTextSize(line).X + ProgressPillPad * 2f, rowRoom);
 
-            float nameRoom = rowRoom - lineW - 12f;
+            float nameRoom = under ? rowRoom : rowRoom - lineW - 12f;
             float nameH = ImGui.GetTextLineHeight();
             float subH;
             using (UiHelpFont.Push()) subH = ImGui.GetTextLineHeight();
-            float top = mid - (nameH + subH) * 0.5f;
+            float pillH = nameH + 4f;
+            float top = mid - (under ? nameH + 4f + pillH : nameH + subH) * 0.5f;
 
             string world = Worlds?.GetWorldName(member.HomeWorldId) ?? string.Empty;
             string name = DisplayName(member.Name) + (isSelf ? "  (you)" : string.Empty);
@@ -1550,7 +1558,11 @@ namespace PfPresets
             ImGui.TextColored(member.IsOffline ? TextMuted : TextPrimary, Fit(name, nameRoom));
             if (world.Length > 0)
             {
-                ImGui.SetCursorScreenPos(new Vector2(textLeft, top + nameH));
+                float nameW = under ? ImGui.CalcTextSize(name).X + 8f : 0f;
+                nameRoom -= nameW;
+                ImGui.SetCursorScreenPos(under
+                    ? new Vector2(textLeft + nameW, top + (nameH - subH) * 0.5f)
+                    : new Vector2(textLeft, top + nameH));
                 using (UiHelpFont.Push())
                     ImGui.TextColored(Faint, Fit($"@{world}", nameRoom));
             }
@@ -1560,17 +1572,20 @@ namespace PfPresets
 
             if (cell.Value.IsButton)
             {
-                DrawProgressCell(cell.Value, identity, dutyName, rightEdge - lineW, start.Y, lineW);
+                DrawProgressCell(cell.Value, identity, dutyName, rightEdge - lineW,
+                    mid - ImGui.GetFrameHeight() * 0.5f, lineW);
                 return;
             }
 
             // In a pill, as the dashboard mockup shows it.
             string shown = Fit(line, lineW - ProgressPillPad * 2f);
             float w = ImGui.CalcTextSize(shown).X;
-            var pillMin = new Vector2(rightEdge - w - ProgressPillPad * 2f, mid - nameH * 0.5f - 3f);
-            DrawProgressPillBg(ImGui.GetWindowDrawList(), pillMin, new Vector2(rightEdge, mid + nameH * 0.5f + 3f),
-                cell.Value.Colour);
-            ImGui.SetCursorScreenPos(new Vector2(rightEdge - ProgressPillPad - w, mid - nameH * 0.5f));
+            var pillMin = under
+                ? new Vector2(textLeft, top + nameH + 4f)
+                : new Vector2(rightEdge - w - ProgressPillPad * 2f, mid - pillH * 0.5f);
+            DrawProgressPillBg(ImGui.GetWindowDrawList(), pillMin,
+                pillMin + new Vector2(w + ProgressPillPad * 2f, pillH), cell.Value.Colour);
+            ImGui.SetCursorScreenPos(pillMin + new Vector2(ProgressPillPad, 2f));
             ImGui.TextColored(cell.Value.Colour, shown);
 
             if (ImGui.IsItemHovered())
@@ -1618,8 +1633,11 @@ namespace PfPresets
             using (UiHelpFont.Push())
             {
                 float lh = ImGui.GetTextLineHeight();
-                dl.AddText(new Vector2(left + 2f, cy - lh * 0.5f), ImGui.ColorConvertFloat4ToU32(PfSlate300),
-                    Fit("Enable progress approximation mechanic by phase / percentage", right - left - FbSwitchW - 14f));
+                List<string> lines = WrapToWidth("Enable progress approximation mechanic by phase / percentage",
+                    right - left - FbSwitchW - 14f);
+                for (int i = 0; i < lines.Count; i++)
+                    dl.AddText(new Vector2(left + 2f, cy + (i - lines.Count * 0.5f) * lh),
+                        ImGui.ColorConvertFloat4ToU32(PfSlate300), lines[i]);
             }
             DrawFbSwitch(dl, new Vector2(right - FbSwitchW, cy - FbSwitchH * 0.5f), config.DmuProgressMechanicsEnabled, ref dmuSwitchT);
 

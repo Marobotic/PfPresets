@@ -109,7 +109,7 @@ namespace PfPresets
                 ImGui.SameLine(0, 10);
 
                 if (!string.IsNullOrWhiteSpace(p.PostUrl)
-                    && DrawAccentOutlineButton("Read the post ↗##nudgepost",
+                    && DrawAccentOutlineButton("Read the post##nudgepost",
                         new Vector2(150, ButtonHeight)))
                 {
                     OpenServerLink(p.PostUrl);

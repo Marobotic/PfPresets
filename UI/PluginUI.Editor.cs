@@ -296,6 +296,7 @@ namespace PfPresets
             // game draws it - the sprout sits on the Objective row, not in the right-hand column.
             // Worded as the game words its own tooltip, so somebody comparing the two windows is
             // reading the same sentence twice rather than guessing they mean the same thing.
+            ImGui.Dummy(new Vector2(0, 2));
             DrawStyledCheckbox("Beginners/first-timers welcome", ref editorBeginnersWelcome);
             ImGui.Dummy(new Vector2(0, 6));
 
