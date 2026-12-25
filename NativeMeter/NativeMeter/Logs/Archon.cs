@@ -10,63 +10,15 @@ using Microsoft.Win32;
 namespace NativeMeter.Logs;
 
 /// <summary>
-/// FFLogs' own uploader, the Archon App or Archon App Lite. This starts it and no more: the player signs in there, and it
-/// does the uploading. Nothing goes to FFLogs from here.
+/// FFLogs' own uploader, the Archon App or Archon App Lite: where it is, and what it understands when it starts. The player
+/// signs in there, and it does the uploading. Nothing goes to FFLogs from here. See <see cref="ArchonHelper"/>.
 /// </summary>
 /// <remarks>
 /// RPGLogs doesn't document the launch options; other tools use them (github.com/Danpiel/cr-sidekick). They count when
-/// Archon starts and are ignored while it is open. So whoever presses a button also gets the path, to choose it there.
-/// It has one more operation, splitALog, but nobody has written down what that takes, so it is not used.
+/// Archon starts and are ignored while it is open. It has one more operation, splitALog, but nobody has written down what
+/// that takes, so it is not used.
 /// </remarks>
 public static class Archon {
-    private const string DownloadPage = "https://github.com/RPGLogs/Uploaders-archon-lite/releases/latest";
-
-    /// <summary>Opens it for the sign-in, or the page to get it from.</summary>
-    /// <param name="system">What runs the game: Windows, or the system around Wine. Archon is a program of that one.</param>
-    /// <returns>What came of it, for the player. The same goes for the others.</returns>
-    public static string SignIn(OSPlatform system, Action<string> openPage) =>
-        Run(system, [], openPage, "Choose Final Fantasy XIV in Archon and sign in.", "Open Archon, choose Final Fantasy XIV and sign in.");
-
-    /// <summary>Has it upload a whole log, or follow the one being written.</summary>
-    /// <param name="path">The log, or for <paramref name="live"/> the folder it is in.</param>
-    public static string Upload(string path, bool live, OSPlatform system, Action<string> openPage) {
-        var byHand = $"press {(live ? "Live Log" : "Upload a Log")} there and paste the path, it is copied.";
-        if (system == OSPlatform.Windows && Find(system) is { } program && IsOpen(program))
-            return $"Archon is open already: {byHand}";
-        return Run(system, Options(system == OSPlatform.Linux ? OutsideWine(path) : path, live), openPage,
-            $"Archon is opening. If nothing happens, {byHand}", $"Open Archon, {byHand}");
-    }
-
-    /// <summary>
-    /// Opens it without the log. Told about one when it starts it uploads every fight in it, and there is no option for only
-    /// some: that is a switch on its own page.
-    /// </summary>
-    public static string UploadSome(OSPlatform system, Action<string> openPage) {
-        const string byHand = "press Upload a Log, paste the path (it is copied) and choose to select fights.";
-        return Run(system, [], openPage, $"In Archon, {byHand}", $"Open Archon, {byHand}");
-    }
-
-    /// <param name="done">What to say when it has been started.</param>
-    /// <param name="yourself">What to say when the player has to open it.</param>
-    private static string Run(OSPlatform system, string[] options, Action<string> openPage, string done, string yourself) {
-        // shortcut: on a Mac the player opens it. Starting it from Wine would be the same as on Linux, once somebody can try it.
-        if (system == OSPlatform.OSX) return yourself;
-        if (Find(system) is not { } program) {
-            openPage(DownloadPage);
-            return system == OSPlatform.Linux
-                ? "Get the Archon AppImage from the page that opened, leave it in Downloads and allow it to run."
-                : "Get the Archon App from the page that opened, then sign in.";
-        }
-        var start = new ProcessStartInfo(program) { WorkingDirectory = Path.GetDirectoryName(program) };
-        foreach (var option in options) start.ArgumentList.Add(option);
-        try {
-            Process.Start(start)?.Dispose(); // null for a program outside Wine: it runs, but Wine has no process for it
-            return done;
-        } catch (Win32Exception) {
-            return $"Archon could not be started from the game. {yourself}";
-        }
-    }
-
     /// <summary>The path as the system outside Wine has it, for the clipboard and for programs there.</summary>
     public static string OutsideWine(string path) {
         try {
@@ -81,7 +33,8 @@ public static class Archon {
     }
 
     internal static string[] Options(string path, bool live) => live
-        ? ["--operation-name", "liveLog", "--directory-path", path]
+        // The run may have begun before the app did: without the second one it would only send what comes after that.
+        ? ["--operation-name", "liveLog", "--directory-path", path, "--include-entire-file-in-report", "true", "--enable-real-time-uploading", "true"]
         : ["--operation-name", "uploadALog", "--file-path", path];
 
     // ------------------------------------------------------------- where it is
@@ -132,7 +85,7 @@ public static class Archon {
         _ => @"Z:\",
     };
 
-    /// <summary>Whether it is open. On Linux that can't be seen from inside Wine; starting it again there only brings it to the front.</summary>
+    /// <summary>Whether it is open. On Linux that can't be seen from inside Wine.</summary>
     public static bool IsRunning(OSPlatform system) => system == OSPlatform.Windows && Find(system) is { } program && IsOpen(program);
 
     private static bool IsOpen(string program) {

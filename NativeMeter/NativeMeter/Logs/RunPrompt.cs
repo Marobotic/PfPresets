@@ -50,7 +50,7 @@ public sealed class RunPrompt {
         }
 
         if (territory != 0) {
-            wasLive |= m.Live;
+            wasLive = m.Live; // one that failed is asked about again
             hadLog |= m.LogGrows;
             if (m.InCombat && !wasInCombat) Pulls++;
             wasInCombat = m.InCombat;

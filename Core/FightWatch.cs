@@ -39,7 +39,7 @@ namespace PfPresets
         /// <summary>Every frame, on the game's thread.</summary>
         public void Update()
         {
-            bool live = FfLogs.LiveSince != null;
+            bool live = FfLogs.Job is { Live: true, Step: not (UploadStep.Failed or UploadStep.NeedsApp) };
             if (!config.FightsAskLive && !config.FightsAskUpload && !live && Prompt.Question == RunQuestion.None)
                 return;
 

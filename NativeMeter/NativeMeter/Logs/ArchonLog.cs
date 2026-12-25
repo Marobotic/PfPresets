@@ -12,7 +12,9 @@ namespace NativeMeter.Logs;
 /// <param name="Site">Where that went, such as https://www.fflogs.com: Archon is for other games as well. Empty when it didn't say.</param>
 /// <param name="ReportUtc">When it last said which report on FFLogs it made.</param>
 /// <param name="Report">That report's code. Empty for none.</param>
-public sealed record ArchonNews(DateTime? BeganUtc, string Site, DateTime? ReportUtc, string Report) {
+/// <param name="FailedUtc">When it last gave up, and why.</param>
+/// <param name="SignedOutUtc">When it last looked who is signed in, if that was nobody. Null when it was somebody.</param>
+public sealed record ArchonNews(DateTime? BeganUtc, string Site, DateTime? ReportUtc, string Report, DateTime? FailedUtc = null, string Failure = "", DateTime? SignedOutUtc = null) {
     public static ArchonNews None { get; } = new(null, string.Empty, null, string.Empty);
 
     public bool IsAnotherGame => Site.Length > 0 && !Site.Contains("fflogs.com", StringComparison.OrdinalIgnoreCase);
@@ -42,6 +44,12 @@ public sealed partial class ArchonLog(string settings) {
     [GeneratedRegex(@"Report code: ([A-Za-z0-9]+)")]
     private static partial Regex Report { get; }
 
+    [GeneratedRegex(@"Operation failed:\s*(.+)")]
+    private static partial Regex Failed { get; }
+
+    [GeneratedRegex(@"\[UserEventStream\] connect\(\) called .*""userId"":(null)?")]
+    private static partial Regex User { get; }
+
     private ArchonNews news = ArchonNews.None;
     private string seen = string.Empty;
 
@@ -70,6 +78,8 @@ public sealed partial class ArchonLog(string settings) {
                 if (!DateTime.TryParse(entry.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out at)) continue;
                 beginning = line.Contains("Starting upload-a-log operation") || line.Contains("Starting live log operation");
                 if (beginning) news = news with { BeganUtc = at, Site = string.Empty };
+                if (User.Match(line) is { Success: true } user) news = news with { SignedOutUtc = user.Groups[1].Success ? at : null };
+                if (Failed.Match(line) is { Success: true } failed) news = news with { FailedUtc = at, Failure = failed.Groups[1].Value.Trim() };
                 if (!news.IsAnotherGame && Report.Match(line) is { Success: true } report) news = news with { ReportUtc = at, Report = report.Groups[1].Value };
             }
             if (beginning && news.Site.Length == 0 && Site.Match(line) is { Success: true } site) news = news with { Site = site.Groups[1].Value };

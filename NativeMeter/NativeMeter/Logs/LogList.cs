@@ -11,7 +11,6 @@ public sealed record LogFile(string Path, long Length, DateTime WrittenUtc, bool
 
 /// <summary>The logs there are, and which of them are being written. One thread at a time, and not the game's: every look touches files.</summary>
 public sealed class LogList : IDisposable {
-    private const int Listed = 30;
     private const int Watched = 5; // the newest; an older one isn't being written
     private readonly Dictionary<string, WatchedLog> watched = [];
     private readonly Dictionary<string, DateTime> began = [];
@@ -31,7 +30,6 @@ public sealed class LogList : IDisposable {
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
             .SelectMany(f => new DirectoryInfo(f.Folder).EnumerateFiles("Network_*.log").Select(file => (File: file, f.KeptOpen)))
             .OrderByDescending(f => f.File.LastWriteTimeUtc)
-            .Take(Listed)
             .ToList();
         foreach (var (file, keptOpen) in newest.Take(Watched)) {
             if (!watched.TryGetValue(file.FullName, out var known)) watched[file.FullName] = known = new WatchedLog(file.FullName, keptOpen);
@@ -55,6 +53,17 @@ public sealed class LogList : IDisposable {
             return began[path] = DateTimeOffset.TryParse(time, CultureInfo.InvariantCulture, out var at) ? at.UtcDateTime : default;
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
             return default;
+        }
+    }
+
+    /// <summary>Deletes a file, unless somebody has it open.</summary>
+    public static bool TryDelete(FileInfo file) {
+        try {
+            using (new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Delete)) { } // Windows would delete it under its reader
+            file.Delete();
+            return true;
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            return false;
         }
     }
 

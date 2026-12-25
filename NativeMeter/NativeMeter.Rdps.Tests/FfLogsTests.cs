@@ -247,6 +247,43 @@ public sealed class FfLogsTests : IDisposable {
     }
 
     [Fact]
+    public void AnUploadGoesByWhatTheAppsLogSays() {
+        var start = new DateTime(2026, 12, 25, 9, 0, 0, DateTimeKind.Utc);
+        var job = new UploadJob(start, start, false, false, UploadStep.Opening);
+        UploadJob After(double seconds, bool running, params string[] log) => job.Next(ArchonLog.Read(log), start, running, start.AddSeconds(seconds));
+        const string begun = "[2026-12-25T09:00:20.000Z] [info] [Uploader] Starting upload-a-log operation {", done = "[2026-12-25T09:01:00.000Z] [info] Report code: aBc123XY";
+        const string before = "[2026-12-25T08:00:00.000Z] [info] Report code: old", failedBefore = "[2026-12-25T08:00:00.000Z] [error] Operation failed: old";
+
+        Assert.Equal(UploadStep.Opening, After(5, true, before, failedBefore).Step);
+        // From the app itself, 9.7.55.
+        const string nobody = """[2026-12-25T09:00:10.584Z] [info]  [UserEventStream] connect() called {"isCloudVideoEnabled":false,"tokenMatchesSiteAndUser":false,"userId":null,"baseUrl":"https://www.warcraftlogs.com"}""";
+        Assert.Equal(UploadStep.SignIn, After(15, true, before, nobody).Step);
+        Assert.Equal(UploadStep.Opening, After(15, true, before, nobody, nobody.Replace("null", "123")).Step);
+        Assert.Equal(UploadStep.Uploading, After(25, true, nobody, begun).Step); // has signed in
+        Assert.Equal(UploadStep.SignIn, After(61, true, before).Step);
+        Assert.Equal("Pick Final Fantasy XIV in Archon, then try again.", After(25, true, begun + "baseUrl: 'https://www.warcraftlogs.com'").Says);
+        Assert.Equal(UploadStep.Uploading, After(25, true, before, begun).Step);
+        Assert.Equal(UploadStep.Done, After(61, true, begun, done).Step);
+        Assert.Equal(UploadStep.Done, After(61, false, begun, done).Step);
+        Assert.Equal((UploadStep.Failed, "Archon was closed before it finished."), (After(30, false, begun).Step, After(30, false, begun).Says));
+        Assert.Equal("FFLogs says: Network Error", After(30, true, begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: Network Error").Says);
+        Assert.Equal("This log is too big for FFLogs.", After(30, true, begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: file_too_large").Says);
+
+        job = job with { Live = true };
+        Assert.Equal(UploadStep.Uploading, After(61, true, begun.Replace("upload-a-log", "live log"), done).Step); // it has a report from the start, and goes on
+    }
+
+    [Fact]
+    public void WhatIsDownloadedIsReadFromTheReleasesOwnList() {
+        var sha = new string('A', 86) + "==";
+        var yml = $"version: 9.7.55\nfiles:\n  - url: archon-lite-v9.7.55.AppImage\n    sha512: {sha}\n    size: 123144533\n    blockMapSize: 129385\npath: archon-lite-v9.7.55.AppImage\nsha512: {sha}\nreleaseDate: '2026-12-03T16:14:16.190Z'\n";
+        Assert.Equal(new ArchonRelease("9.7.55", "archon-lite-v9.7.55.AppImage", sha, 123144533), ArchonRelease.Parse(yml));
+        Assert.Null(ArchonRelease.Parse(yml.Replace("path: archon", "path: ../archon")));
+        Assert.Null(ArchonRelease.Parse(yml.Replace(sha, "short")));
+        Assert.Null(ArchonRelease.Parse("<html>Not found</html>"));
+    }
+
+    [Fact]
     public void ItIsTheNewestOfArchonsMainLogsThatCounts() {
         Assert.Same(ArchonNews.None, new ArchonLog(Path.Combine(dir, "nowhere")).Read());
         var log = new ArchonLog(dir);

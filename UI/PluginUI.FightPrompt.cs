@@ -24,10 +24,16 @@ namespace PfPresets
         {
             if (Fights is not { } fights)
                 return;
-            if (fights.Prompt.Question != RunQuestion.None)
-                DrawFightQuestion(fights, fights.Prompt.Question);
-            else if (fights.FfLogs.LiveSince != null)
-                DrawLiveMark(fights);
+            if (fights.FfLogs.Job is { Step: UploadStep.NeedsApp or UploadStep.Installing } || (setupOpen && fights.FfLogs.Job is { Step: UploadStep.Failed }))
+                DrawFfLogsSetup(fights.FfLogs);
+            else
+            {
+                setupOpen = false;
+                if (fights.Prompt.Question != RunQuestion.None)
+                    DrawFightQuestion(fights, fights.Prompt.Question);
+                else if (fights.FfLogs.Job is { } job && (job.Live || !isMainWindowVisible) && JobMarkShows(job))
+                    DrawJobMark(fights, job);
+            }
         }
 
         private void DrawFightQuestion(FightWatch fights, RunQuestion question)
@@ -76,7 +82,10 @@ namespace PfPresets
             ImGui.SetCursorScreenPos(new Vector2(left + button.X + gap, y));
             if (BigButton("##promptyes", live ? "Go live" : "Upload", live ? FontAwesomeIcon.BroadcastTower : FontAwesomeIcon.ArrowUp, button, true))
             {
-                CopyPath(live ? fights.FfLogs.GoLive(prompt.Territory, prompt.Since) : fights.FfLogs.Upload(prompt.Since, prompt.Until));
+                if (live)
+                    fights.FfLogs.GoLive(prompt.Territory, prompt.Since);
+                else
+                    fights.FfLogs.Upload(prompt.Since, prompt.Until);
                 prompt.Answer();
             }
 
@@ -87,11 +96,86 @@ namespace PfPresets
             ImGui.End();
         }
 
-        /// <summary>A pill with a red dot. The cross ends it: nothing after that goes up.</summary>
-        private void DrawLiveMark(FightWatch fights)
+        /// <summary>The window that installs FFLogs' app is up, and stays when that fails.</summary>
+        private bool setupOpen;
+
+        private UploadJob? jobShown;
+        private DateTime jobShownSince;
+
+        /// <summary>One that is over shows for a few seconds and goes.</summary>
+        private bool JobMarkShows(UploadJob job)
+        {
+            if (job.Step != jobShown?.Step)
+                jobShownSince = DateTime.UtcNow;
+            jobShown = job;
+            return job.Busy || DateTime.UtcNow - jobShownSince < TimeSpan.FromSeconds(job.Step == UploadStep.Failed ? 12 : 6);
+        }
+
+        /// <summary>
+        /// FFLogs' app is missing. One button gets it, and what was to go up goes up after that: nobody has to find a page, a
+        /// file or a folder. Only when that fails is the page offered.
+        /// </summary>
+        private void DrawFfLogsSetup(FfLogs fflogs)
+        {
+            if (fflogs.Job is not { } job)
+                return;
+            setupOpen = true;
+            const float height = 172f, radius = 26f, gap = 10f, buttonH = 46f;
+            if (!BeginPrompt("##PfPresetsFfLogsSetup", new Vector2(PromptW, height)))
+                return;
+            var dl = ImGui.GetWindowDrawList();
+            Vector2 min = ImGui.GetWindowPos(), max = min + new Vector2(PromptW, height);
+            dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(Field), radius);
+            dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.15f)), radius);
+
+            float left = min.X + PromptPad, width = PromptW - PromptPad * 2f, y = max.Y - PromptPad - buttonH;
+            bool failed = job.Step == UploadStep.Failed, installing = job.Step == UploadStep.Installing;
+            FightTextAt(dl, UiPersonFont, failed ? "That didn't work" : installing ? "Setting up FFLogs" : "Set up FFLogs?", White, new Vector2(left, min.Y + 20f));
+            using (UiPlainFont.Push())
+            {
+                float lineY = min.Y + 50f;
+                foreach (string text in WrapToWidth(failed ? job.Error : installing ? job.Says : "Installs FFLogs' free uploader. You sign in once.", width))
+                {
+                    dl.AddText(new Vector2(left, lineY), ImGui.ColorConvertFloat4ToU32(OnPicture), text);
+                    lineY += 21f;
+                }
+            }
+
+            var half = new Vector2((width - gap) * 0.5f, buttonH);
+            if (installing)
+            {
+                var bar = new Vector2(left, y + buttonH * 0.5f - 4f);
+                float stop = width - 86f - gap;
+                dl.AddRectFilled(bar, bar + new Vector2(stop, 8f), ImGui.ColorConvertFloat4ToU32(RuleStrong), 4f);
+                dl.AddRectFilled(bar, bar + new Vector2(MathF.Max(8f, stop * (float)job.Progress), 8f), ImGui.ColorConvertFloat4ToU32(Accent), 4f);
+                ImGui.SetCursorScreenPos(new Vector2(max.X - PromptPad - 86f, y));
+                if (BigButton("##setupstop", "Stop", null, new Vector2(86f, buttonH), false))
+                    fflogs.Cancel();
+            }
+            else
+            {
+                ImGui.SetCursorScreenPos(new Vector2(left, y));
+                if (BigButton("##setupno", failed ? "Get it myself" : "Not now", null, half, false))
+                {
+                    if (failed)
+                        FfLogs.OpenPage();
+                    fflogs.PutAway();
+                }
+                ImGui.SetCursorScreenPos(new Vector2(left + half.X + gap, y));
+                if (BigButton("##setupyes", failed ? "Try again" : "Set up", failed ? FontAwesomeIcon.Redo : FontAwesomeIcon.ArrowDown, half, true))
+                    fflogs.Install();
+            }
+            ImGui.End();
+        }
+
+        /// <summary>
+        /// A pill at the top: live, or an upload whose card isn't on screen. The cross ends it, and nothing after that goes
+        /// up. Pressing one that is done opens the report.
+        /// </summary>
+        private void DrawJobMark(FightWatch fights, UploadJob job)
         {
             const float height = 44f, cross = 28f;
-            string text = fights.Prompt.Pulls > 0 ? $"Live, pull {fights.Prompt.Pulls}" : "Live";
+            string text = job is { Live: true, Step: UploadStep.Uploading } && fights.Prompt.Pulls > 0 ? $"Live, pull {fights.Prompt.Pulls}" : job.Says;
             float textW;
             using (UiNameFont.Push())
                 textW = ImGui.CalcTextSize(text).X;
@@ -103,16 +187,31 @@ namespace PfPresets
             Vector2 min = ImGui.GetWindowPos(), max = min + size;
             dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, 0.88f)), height * 0.5f);
             dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.15f)), height * 0.5f);
-            dl.AddCircleFilled(new Vector2(min.X + 20.5f, min.Y + height * 0.5f), 4.5f, ImGui.ColorConvertFloat4ToU32(Negative), 24);
+            dl.AddCircleFilled(new Vector2(min.X + 20.5f, min.Y + height * 0.5f), 4.5f, ImGui.ColorConvertFloat4ToU32(JobColour(job)), 24);
             using (UiNameFont.Push())
                 dl.AddText(new Vector2(min.X + 35f, min.Y + (height - ImGui.GetTextLineHeight()) * 0.5f), ImGui.ColorConvertFloat4ToU32(White), text);
             ImGui.SetCursorScreenPos(new Vector2(max.X - 8f - cross, min.Y + 8f));
             if (RoundButton("##liveend", FontAwesomeIcon.Times, cross))
-                fights.FfLogs.EndLive();
-            if (ImGui.IsItemHovered())
-                PaddedTooltip("Stop live log");
+            {
+                if (!job.Busy)
+                    fights.FfLogs.PutAway();
+                else if (fights.FfLogs.LiveSince != null && job.Step == UploadStep.Uploading)
+                    fights.FfLogs.EndLive();
+                else
+                    fights.FfLogs.Cancel();
+            }
             ImGui.End();
         }
+
+        /// <summary>Red is live and what went wrong, green is up, orange waits for the player.</summary>
+        private static Vector4 JobColour(UploadJob job) => job.Step switch
+        {
+            UploadStep.Failed => Negative,
+            UploadStep.Done => Positive,
+            UploadStep.SignIn => AccentYellow,
+            UploadStep.Uploading when job.Live => Negative,
+            _ => Dim,
+        };
 
         /// <summary>At the top in the middle, where a phone puts a notification. True when it is to be drawn, and ended.</summary>
         private static bool BeginPrompt(string id, Vector2 size)

@@ -18,7 +18,7 @@ namespace PfPresets
     /// there, and one button that sends it to FFLogs.
     ///
     /// AS FEW WORDS AS IT CAN DO WITH. Whether a run is up is a mark on its card, how a pull went is its bar. What there
-    /// is to explain is said once, when it happens, by <see cref="FfLogs.Result"/>.
+    /// is to explain is said once, when it happens, by <see cref="FfLogs.Job"/>.
     /// </summary>
     public partial class PluginUI
     {
@@ -161,16 +161,17 @@ namespace PfPresets
 
             // The round button first: the card under it is a button too, and the first one gets the click.
             SentRun? sent = fflogs.SentOf(run.StartUtc, run.EndUtc);
+            UploadJob? job = JobOf(run, fflogs);
             bool canUpload = sent?.Link != null || fflogs.LogOf(run.StartUtc, run.EndUtc) != null;
             bool hot = false;
             if (canUpload)
             {
                 ImGui.SetCursorScreenPos(button);
                 if (ImGui.InvisibleButton($"##up{run.StartUtc.Ticks}", new Vector2(round)))
-                    PressUpload(run, sent, fflogs);
+                    PressUpload(run, sent, job, fflogs);
                 hot = ImGui.IsItemHovered();
                 if (hot)
-                    PaddedTooltip(sent?.Link != null ? "Open on FFLogs" : "Upload");
+                    PaddedTooltip(job is { Busy: true } ? "Stop" : sent?.Link != null ? "Open on FFLogs" : "Upload");
             }
 
             ImGui.SetCursorScreenPos(min);
@@ -179,7 +180,6 @@ namespace PfPresets
                 fightOpen = run.StartUtc;
                 fightPull = run.Best;
                 fightPicked = null;
-                fflogs.ClearResult();
             }
             bool over = ImGui.IsItemHovered();
             if (over || hot)
@@ -193,18 +193,45 @@ namespace PfPresets
                 DrawFightChip(dl, "Cleared", min + new Vector2(14f, 14f));
 
             float textW = size.X - 32f - (canUpload ? round + 12f : 0f);
-            FightTextAt(dl, UiPlainFont, FightSummary(run), OnPicture, new Vector2(min.X + 16f, max.Y - 34f));
+            string says = job?.Says ?? string.Empty;
+            using (UiPlainFont.Push())
+                dl.AddText(new Vector2(min.X + 16f, max.Y - 34f), ImGui.ColorConvertFloat4ToU32(says.Length > 0 ? JobText(job!) : OnPicture),
+                    Fit(says.Length > 0 ? says : FightSummary(run), textW));
             using (UiCardFont.Push())
                 dl.AddText(new Vector2(min.X + 16f, max.Y - 36f - ImGui.GetTextLineHeight()), ImGui.ColorConvertFloat4ToU32(White), Fit(FightName(run.Name), textW));
 
             if (canUpload)
             {
-                Vector4 fill = sent != null ? new Vector4(1f, 1f, 1f, hot ? 0.28f : 0.17f) : hot ? AccentHover : Accent;
-                dl.AddCircleFilled(button + new Vector2(round * 0.5f), round * 0.5f, ImGui.ColorConvertFloat4ToU32(fill), 40);
-                // The mark only once Archon has said which report it became; handed over is not up yet.
-                DrawGlyphAtOn(dl, sent?.Link != null ? FontAwesomeIcon.Check : FontAwesomeIcon.ArrowUp, button + new Vector2(12f), round - 24f,
-                    sent?.Link != null ? Positive : White, UiIconRow);
+                bool busy = job is { Busy: true }, up = sent?.Link != null;
+                Vector4 fill = busy || up ? new Vector4(1f, 1f, 1f, hot ? 0.28f : 0.17f) : hot ? AccentHover : Accent;
+                Vector2 centre = button + new Vector2(round * 0.5f);
+                dl.AddCircleFilled(centre, round * 0.5f, ImGui.ColorConvertFloat4ToU32(fill), 40);
+                if (busy && !hot)
+                    DrawTurning(dl, centre, 11f, White);
+                else
+                    DrawGlyphAtOn(dl, busy ? FontAwesomeIcon.Times : up ? FontAwesomeIcon.Check : FontAwesomeIcon.ArrowUp, button + new Vector2(12f), round - 24f,
+                        up && !busy ? Positive : White, UiIconRow);
             }
+        }
+
+        /// <summary>The upload of this run, going on or just over.</summary>
+        private static UploadJob? JobOf(FightRun run, FfLogs fflogs) =>
+            fflogs.Job is { } job && FightRuns.Overlap(job.FromUtc, job.ToUtc, run.StartUtc, run.EndUtc) ? job : null;
+
+        private static Vector4 JobText(UploadJob job) => job.Step switch
+        {
+            UploadStep.Failed => ColorFromHex("#ff6961"),
+            UploadStep.Done => Positive,
+            UploadStep.SignIn => AccentYellow,
+            _ => OnPicture,
+        };
+
+        /// <summary>The circle that turns while something is under way.</summary>
+        private static void DrawTurning(ImDrawListPtr dl, Vector2 centre, float radius, Vector4 colour)
+        {
+            float from = (float)(ImGui.GetTime() * 5.0 % (Math.PI * 2));
+            dl.PathArcTo(centre, radius, from, from + MathF.PI * 1.4f, 28);
+            dl.PathStroke(ImGui.ColorConvertFloat4ToU32(colour), ImDrawFlags.None, 2.4f);
         }
 
         private static string FightSummary(FightRun run)
@@ -213,25 +240,15 @@ namespace PfPresets
             return run.Pulls.Count == 1 ? $"1 pull, {length}" : $"{run.Pulls.Count} pulls, {(run.Cleared ? length : $"best {length}")}";
         }
 
-        /// <summary>On FFLogs already: opens it there. Else sends it.</summary>
-        private void PressUpload(FightRun run, SentRun? sent, FfLogs fflogs)
+        /// <summary>On FFLogs already: opens it there. On its way: stops it. Else sends it, and its card says how that goes.</summary>
+        private static void PressUpload(FightRun run, SentRun? sent, UploadJob? job, FfLogs fflogs)
         {
-            if (sent?.Link is { } link)
+            if (job is { Busy: true })
+                fflogs.Cancel();
+            else if (sent?.Link is { } link)
                 Dalamud.Utility.Util.OpenLink(link);
             else
-            {
-                CopyPath(fflogs.Upload(run.StartUtc, run.EndUtc));
-                fightOpen = run.StartUtc;
-                fightPull = run.Best;
-                fightPicked = null;
-            }
-        }
-
-        private void CopyPath(string? path)
-        {
-            signInSaid = false;
-            if (path != null)
-                ImGui.SetClipboardText(path);
+                fflogs.Upload(run.StartUtc, run.EndUtc);
         }
 
         // ── One of them ───────────────────────────────────────────
@@ -245,7 +262,8 @@ namespace PfPresets
             Vector2 page = ImGui.GetCursorScreenPos();
             Vector2 all = ImGui.GetContentRegionAvail();
             SentRun? sent = fflogs.SentOf(run.StartUtc, run.EndUtc);
-            string result = signInSaid || sent?.Link != null ? string.Empty : fflogs.Result;
+            UploadJob? job = JobOf(run, fflogs);
+            string result = job?.Says ?? string.Empty;
             List<string> said = [];
             if (result.Length > 0)
                 using (UiPlainFont.Push())
@@ -304,11 +322,11 @@ namespace PfPresets
             float y = page.Y + all.Y - below + 8f;
             foreach (string text in said)
             {
-                FightTextAt(ImGui.GetWindowDrawList(), UiPlainFont, text, OnPicture, new Vector2(pageL, y));
+                FightTextAt(ImGui.GetWindowDrawList(), UiPlainFont, text, JobText(job!), new Vector2(pageL, y));
                 y += 21f;
             }
             if (foot)
-                DrawFightButtons(run, sent, canUpload, fflogs, new Vector2(pageL, page.Y + all.Y - footH + 12f), pageW);
+                DrawFightButtons(run, sent, job, canUpload, fflogs, new Vector2(pageL, page.Y + all.Y - footH + 12f), pageW);
             ImGui.PopStyleVar();
         }
 
@@ -389,7 +407,7 @@ namespace PfPresets
             ImGui.Dummy(new Vector2(width, height));
         }
 
-        private void DrawFightButtons(FightRun run, SentRun? sent, bool canUpload, FfLogs fflogs, Vector2 min, float width)
+        private void DrawFightButtons(FightRun run, SentRun? sent, UploadJob? job, bool canUpload, FfLogs fflogs, Vector2 min, float width)
         {
             const float height = 50f, gap = 10f;
             RunPull pull = run.Pulls[fightPull];
@@ -402,9 +420,15 @@ namespace PfPresets
                 int n = fightPicked!.Count;
                 if (BigButton("##fightmain", n == 0 ? "Pick your pulls" : n == 1 ? "Upload 1 pull" : $"Upload {n} pulls", FontAwesomeIcon.ArrowUp, new Vector2(main, height), true, n > 0))
                 {
-                    CopyPath(fflogs.Upload(run.StartUtc, run.EndUtc, onlySome: n < run.Pulls.Count));
+                    if (fflogs.Upload(run.StartUtc, run.EndUtc, onlySome: n < run.Pulls.Count) is { } path)
+                        ImGui.SetClipboardText(path);
                     fightPicked = null;
                 }
+            }
+            else if (job is { Busy: true })
+            {
+                if (BigButton("##fightmain", "Stop", FontAwesomeIcon.Times, new Vector2(main, height), false))
+                    fflogs.Cancel();
             }
             else if (sent?.Link is { } link)
             {
@@ -413,8 +437,10 @@ namespace PfPresets
             }
             else if (canUpload)
             {
-                if (BigButton("##fightmain", fflogs.Working ? "One moment" : "Upload", FontAwesomeIcon.ArrowUp, new Vector2(main, height), true, !fflogs.Working))
-                    CopyPath(fflogs.Upload(run.StartUtc, run.EndUtc));
+                // One at a time: the app takes no more.
+                bool free = fflogs.Job is not { Busy: true };
+                if (BigButton("##fightmain", job is { Step: UploadStep.Failed } ? "Try again" : "Upload", FontAwesomeIcon.ArrowUp, new Vector2(main, height), true, free))
+                    fflogs.Upload(run.StartUtc, run.EndUtc);
             }
             else if (pull.Record.Length > 0)
             {
@@ -441,7 +467,7 @@ namespace PfPresets
                 if (canUpload && run.Pulls.Count > 1 && IosMenuItem("Pick pulls to upload", FontAwesomeIcon.CheckDouble))
                     fightPicked = new HashSet<int>();
                 if (canUpload && sent != null && IosMenuItem("Upload again", FontAwesomeIcon.ArrowUp))
-                    CopyPath(fflogs.Upload(run.StartUtc, run.EndUtc));
+                    fflogs.Upload(run.StartUtc, run.EndUtc);
                 if (sent?.Link is { } copy && IosMenuItem("Copy link", FontAwesomeIcon.Copy))
                     ImGui.SetClipboardText(copy);
                 ImGui.PopStyleVar();
