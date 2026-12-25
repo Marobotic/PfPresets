@@ -8,11 +8,11 @@ namespace NativeMeter.Live;
 /// Matches the name text the party list shows against full character names. Handles what the
 /// game puts around or in place of the name:
 /// <list type="bullet">
-/// <item>a level prefix ("Lv70 Mayo Botic") and icon glyphs (Private Use Area: cross-world mark,
+/// <item>a level prefix ("Lv70 Mona Boric") and icon glyphs (Private Use Area: cross-world mark,
 /// boxed slot numbers, role marks);</item>
-/// <item>a world after the name ("Mayo Botic@Cerberus", "Mayo Botic Cerberus" after the cross-world
+/// <item>a world after the name ("Mona Boric@Cerberus", "Mona Boric Cerberus" after the cross-world
 /// glyph is stripped);</item>
-/// <item>the Character Name Display settings: "Mayo B.", "M. Botic", "M. B.";</item>
+/// <item>the Character Name Display settings: "Mona B.", "M. Boric", "M. B.";</item>
 /// <item>names cut off with an ellipsis.</item>
 /// </list>
 /// Pure string logic; no game dependencies (unit tested).
@@ -88,7 +88,7 @@ public static class PartyNameMatch {
         var at = shown.IndexOf(full, StringComparison.OrdinalIgnoreCase);
         if (at > 0 && shown[at - 1] == ' ' && (at + full.Length == shown.Length || shown[at + full.Length] is ' ' or '@')) return 80;
 
-        // Cut off with an ellipsis: "Ultranova Vio..." / "Ultranova Vio…".
+        // Cut off with an ellipsis: "Ursula Van..." / "Ursula Van…".
         var cut = TrimEllipsis(shown);
         if (cut.Length != shown.Length && cut.Length >= 3 && full.StartsWith(cut, StringComparison.OrdinalIgnoreCase)) return 60;
 
@@ -99,7 +99,7 @@ public static class PartyNameMatch {
             for (var start = 0; start + 1 < shownWords.Length; start++) {
                 if (WordMatches(shownWords[start], fullWords[0]) && WordMatches(shownWords[start + 1], fullWords[1])) {
                     var exactWords = (Same(shownWords[start], fullWords[0]) ? 1 : 0) + (Same(shownWords[start + 1], fullWords[1]) ? 1 : 0);
-                    return 40 + exactWords * 5; // "Mayo B." / "M. Botic" = 45, "M. B." = 40
+                    return 40 + exactWords * 5; // "Mona B." / "M. Boric" = 45, "M. B." = 40
                 }
             }
         }
@@ -107,7 +107,7 @@ public static class PartyNameMatch {
         return 0;
     }
 
-    /// <summary>"Mayo" matches "Mayo"; "M." matches "Mayo".</summary>
+    /// <summary>"Mona" matches "Mona"; "M." matches "Mona".</summary>
     private static bool WordMatches(string shown, string full) {
         if (Same(shown, full)) return true;
         return shown.Length == 2 && shown[1] == '.' && full.Length > 0 && char.ToUpperInvariant(shown[0]) == char.ToUpperInvariant(full[0]);

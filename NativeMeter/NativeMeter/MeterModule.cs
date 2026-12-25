@@ -222,18 +222,18 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
                 OnDumpCommand();
                 return;
             case "callouts":
-                Framework.RunOnFrameworkThread(() => ChatGui.Print(callouts?.Command(rest) ?? "Callouts didn't start; see /xllog.", "NativeMeter"));
+                Framework.RunOnFrameworkThread(() => ChatGui.Print(callouts?.Command(rest) ?? "Callouts didn't start; see /xllog.", "PF Analysis"));
                 return;
             case "live":
                 Framework.RunOnFrameworkThread(() => {
                     if (live is null) return;
                     live.GoLive();
-                    ChatGui.Print("Showing the live/latest encounter.", "NativeMeter");
+                    ChatGui.Print("Showing the live/latest encounter.", "PF Analysis");
                 });
                 return;
         }
 
-        ChatGui.PrintError($"Unknown option \"{verb}\". Use /nmeter, /nmeter callouts, /nmeter dump, /nmeter live or /nmeter key.", "NativeMeter");
+        ChatGui.PrintError($"Unknown option \"{verb}\". Use /nmeter, /nmeter callouts, /nmeter dump, /nmeter live or /nmeter key.", "PF Analysis");
     }
 
     private void OnDumpCommand() {
@@ -241,11 +241,11 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             .Unwrap()
             .ContinueWith(task => Framework.RunOnFrameworkThread(() => {
                 if (task.IsCompletedSuccessfully) {
-                    ChatGui.Print($"Encounter written to {task.Result}", "NativeMeter");
+                    ChatGui.Print($"Encounter written to {task.Result}", "PF Analysis");
                 } else {
                     var error = task.Exception?.GetBaseException();
                     if (error is not InvalidOperationException) Log.Error(error!, "[NativeMeter] Dump failed");
-                    ChatGui.PrintError($"Dump failed: {error?.Message ?? "unknown error"}", "NativeMeter");
+                    ChatGui.PrintError($"Dump failed: {error?.Message ?? "unknown error"}", "PF Analysis");
                 }
             }), TaskScheduler.Default);
     }
@@ -255,23 +255,23 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             var current = LoadBinding();
             ChatGui.Print(current is { } k
                 ? $"Battle Record hotkey: {k}. Change it with /nmeter key <combo>, turn it off with /nmeter key off."
-                : "Battle Record hotkey is off. Set one with /nmeter key <combo>, e.g. /nmeter key ctrl+shift+b.", "NativeMeter");
+                : "Battle Record hotkey is off. Set one with /nmeter key <combo>, e.g. /nmeter key ctrl+shift+b.", "PF Analysis");
             return;
         }
 
         if (combo.Equals("off", StringComparison.OrdinalIgnoreCase) || combo.Equals("none", StringComparison.OrdinalIgnoreCase)) {
             ApplyBinding(null);
-            ChatGui.Print("Battle Record hotkey turned off. /nmeter still opens the window.", "NativeMeter");
+            ChatGui.Print("Battle Record hotkey turned off. /nmeter still opens the window.", "PF Analysis");
             return;
         }
 
         if (!Hotkey.TryParse(combo, out var parsed, out var error)) {
-            ChatGui.PrintError(error, "NativeMeter");
+            ChatGui.PrintError(error, "PF Analysis");
             return;
         }
 
         ApplyBinding(parsed);
-        ChatGui.Print($"Battle Record hotkey set to {parsed}.", "NativeMeter");
+        ChatGui.Print($"Battle Record hotkey set to {parsed}.", "PF Analysis");
     }
 
     private Hotkey? LoadBinding()

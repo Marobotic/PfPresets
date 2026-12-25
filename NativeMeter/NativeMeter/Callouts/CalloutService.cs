@@ -36,8 +36,8 @@ internal sealed class CalloutService(
         if (!announced && (worker.Filter is not null || worker.Failure is not null)) {
             announced = true;
             var problem = worker.Failure is { } failure ? $"stopped: {failure}" : capture.Problem() is { } off ? $"are running, but these are not being read: {off}" : null;
-            if (problem is null) chat.Print("Dancing Mad callouts ready.", "NativeMeter");
-            else chat.PrintError($"Dancing Mad callouts {problem}. Keep cactbot open for this one.", "NativeMeter");
+            if (problem is null) chat.Print("Dancing Mad callouts ready.", "PF Analysis");
+            else chat.PrintError($"Dancing Mad callouts {problem}. Keep cactbot open for this one.", "PF Analysis");
         }
         while (worker.TryTake(out var c)) {
             log.Information($"[NativeMeter.Callouts] {c.Kind} \"{c.Text}\" {c.DurationMs} ms ({c.TriggerId})");
@@ -140,7 +140,7 @@ internal sealed class CalloutService(
         node.Show(CalloutKind.Alarm, "TANK LB!!", ms);
         node.Show(CalloutKind.Alert, "TANK CLEAVE ON YOU", ms);
         node.Show(CalloutKind.Info, "Spread + Safe zone", ms);
-        node.Show(CalloutKind.Info, "Knockback from YOU, Violet (later)", ms);
+        node.Show(CalloutKind.Info, "Knockback from YOU, Alex (later)", ms);
     }
 
     private static unsafe System.Numerics.Vector2 Screen() {
