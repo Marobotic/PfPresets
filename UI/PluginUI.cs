@@ -36,6 +36,11 @@ namespace PfPresets
         internal ListingXray? Listings { get; set; }
         internal WorldHelper? Worlds { get; set; }
 
+#if PFP_RATINGS
+        /// <summary>The Party Finder tab's listings.</summary>
+        internal PfBoard? Board { get; set; }
+#endif
+
         // ── Window Visibility ─────────────────────────────────────
         private bool isMainWindowVisible = false;
         private bool isSettingsWindowVisible = false;

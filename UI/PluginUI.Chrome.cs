@@ -72,6 +72,10 @@ namespace PfPresets
             var tabs = new List<(string, FontAwesomeIcon, MainTab)>
             {
                 ("Recruit", FontAwesomeIcon.Users, MainTab.Presets),
+
+                // Not gated with the community tabs below: it is this client reading the game, and
+                // nothing about it is sent or shared.
+                ("Party Finder", FontAwesomeIcon.Binoculars, MainTab.PartyFinder),
             };
 
             // BOTH OR NEITHER. Opting out is opting out of the community half of the plugin, and
@@ -1031,6 +1035,7 @@ namespace PfPresets
                 MainTab.Ratings => "My Profile",
                 MainTab.Achievements => "Clears",
                 MainTab.Vote => "Vote",
+                MainTab.PartyFinder => "Party Finder",
                 MainTab.Feedback => "Feedback",
                 MainTab.Settings => SettingsPages() is { Count: > 0 } sp
                     ? sp[Math.Clamp(settingsPage, 0, sp.Count - 1)].Label

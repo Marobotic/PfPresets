@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Small JavaScript interpreter in plain C# (BSD-2-Clause); no browser. -->
+    <PackageReference Include="Jint" Version="4.18.2" />
+    <!-- cactbot's trigger runner + Dancing Mad file, bundled by tools/callouts/build.sh. -->
+    <None Include="LICENSE-cactbot.txt;THIRD-PARTY.md" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="dmu-engine.js" LogicalName="dmu-engine.js" />
+  </ItemGroup>
+</Project>

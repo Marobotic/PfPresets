@@ -21,6 +21,7 @@ namespace PfPresets
         Settings = 2,
         Achievements = 3,
         Vote = 4,
+        PartyFinder = 5,
         Feedback = 6,
 
         // Identities for tabs contributed by optional components. Nothing in this repository adds

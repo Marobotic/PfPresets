@@ -8,9 +8,8 @@ namespace PfPresets
     /// <summary>One listing as the Party Finder window received it.</summary>
     internal sealed class PfBoardUpload
     {
-        /// <summary>The game's listing id. A ulong, so sent as a string - JSON numbers stop being
-        /// exact at 2^53.</summary>
-        public string Id { get; set; } = string.Empty;
+        /// <summary>The game's listing id.</summary>
+        public ulong Id { get; set; }
 
         public string LeaderName { get; set; } = string.Empty;
 
@@ -19,6 +18,9 @@ namespace PfPresets
 
         /// <summary>The world the listing was put up on, which is what decides its data centre.</summary>
         public string CreatedWorld { get; set; } = string.Empty;
+
+        /// <summary>The data centre of <see cref="CreatedWorld"/>.</summary>
+        public string DataCentre { get; set; } = string.Empty;
 
         public int DutyId { get; set; }
         public int DutyType { get; set; }
@@ -36,6 +38,9 @@ namespace PfPresets
         public int SlotsFilled { get; set; }
         public int SlotsTotal { get; set; }
         public int SecondsRemaining { get; set; }
+
+        /// <summary>When it runs out, by this machine's clock.</summary>
+        public DateTime EndsAt { get; set; }
     }
 
     internal sealed class PfBoardSlot

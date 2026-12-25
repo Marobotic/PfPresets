@@ -9,10 +9,13 @@ using Dalamud.Plugin.Services;
 namespace PfPresets
 {
     /// <summary>
-    /// Reads the listings the game hands this client when the Party Finder window loads, and keeps
-    /// the last one seen from each leader, so a party member whose game has lost the leader's
-    /// listing can still be told the duty and the seats - see <see cref="LeaderListing"/>.
-    /// Nothing is sent anywhere, and <c>args.Visible</c> is never touched.
+    /// The Party Finder tab's listings: everything the game has up, read when the player asks for
+    /// it - see <see cref="Refresh"/>.
+    ///
+    /// It also keeps the last listing seen from each leader, whoever asked the game for it, so a
+    /// party member whose game has lost the leader's listing can still be told the duty and the
+    /// seats - see <see cref="LeaderListing"/>. Nothing is sent anywhere, and <c>args.Visible</c>
+    /// is never touched.
     /// </summary>
     internal sealed class PfBoard : IDisposable
     {
@@ -22,18 +25,20 @@ namespace PfPresets
         private readonly IDataManager dataManager;
         private readonly IPluginLog log;
         private readonly WorldHelper worlds;
+        private readonly PfAutomation automation;
 
         private readonly object gate = new();
 
         private Dictionary<int, uint>? jobByFlagBit;
 
         public PfBoard(IPartyFinderGui partyFinderGui, IDataManager dataManager, IPluginLog log,
-            WorldHelper worlds)
+            WorldHelper worlds, PfAutomation automation)
         {
             this.partyFinderGui = partyFinderGui;
             this.dataManager = dataManager;
             this.log = log;
             this.worlds = worlds;
+            this.automation = automation;
 
             this.partyFinderGui.ReceiveListing += OnReceiveListing;
         }
@@ -41,6 +46,81 @@ namespace PfPresets
         public void Dispose()
         {
             this.partyFinderGui.ReceiveListing -= OnReceiveListing;
+        }
+
+        // ── The tab ───────────────────────────────────────────────
+
+        /// <summary>What the last finished read found. Replaced whole, never edited in place, so
+        /// the window can be drawing it while a read runs.</summary>
+        public IReadOnlyList<PfBoardUpload> Listings { get; private set; } = Array.Empty<PfBoardUpload>();
+
+        /// <summary>When <see cref="Listings"/> was read. Null before the first read.</summary>
+        public DateTime? ReadAt { get; private set; }
+
+        /// <summary>What stopped or shortened the last read, for the tab. Null when it read
+        /// everything.</summary>
+        public string? Problem { get; private set; }
+
+        /// <summary>True while a read is running.</summary>
+        public bool Reading => incoming != null;
+
+        /// <summary>How many listings the read in progress has so far.</summary>
+        public int ReadingCount
+        {
+            get
+            {
+                lock (gate)
+                    return incoming?.Count ?? 0;
+            }
+        }
+
+        /// <summary>Listings the read in progress has been handed, by id: one that moves a page
+        /// while it is being read arrives twice.</summary>
+        private volatile Dictionary<ulong, PfBoardUpload>? incoming;
+
+        /// <summary>Reads every listing from the game. The old list stays up until the new one is
+        /// complete, and after a read that failed.</summary>
+        public void Refresh()
+        {
+            lock (gate)
+            {
+                if (incoming != null)
+                    return;
+                incoming = new Dictionary<ulong, PfBoardUpload>();
+            }
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var (usable, problem) = await automation.ReadAllListingsAsync().ConfigureAwait(false);
+                    if (usable)
+                    {
+                        lock (gate)
+                            Listings = incoming!.Values.ToList();
+                        ReadAt = DateTime.UtcNow;
+                    }
+                    Problem = problem;
+                }
+                catch (Exception ex)
+                {
+                    log.Error(ex, "[PF Board] Reading the Party Finder failed.");
+                    Problem = "Reading the Party Finder failed. The log has the details.";
+                }
+                finally
+                {
+                    incoming = null;
+                }
+            });
+        }
+
+        /// <summary>The list belongs to whoever read it: another character can be in another region,
+        /// with other duties unlocked.</summary>
+        public void Clear()
+        {
+            Listings = Array.Empty<PfBoardUpload>();
+            ReadAt = null;
+            Problem = null;
         }
 
         private void OnReceiveListing(IPartyFinderListing listing, IPartyFinderListingEventArgs args)
@@ -55,6 +135,8 @@ namespace PfPresets
                 // still knows the duty and the seats. See LeaderListing.
                 lock (gate)
                 {
+                    if (incoming != null)
+                        incoming[upload.Id] = upload;
                     seenByLeader[$"{upload.LeaderName}@{upload.LeaderWorld}".ToLowerInvariant()] = (upload, DateTime.UtcNow);
                     if (seenByLeader.Count > 2000)
                         seenByLeader.Clear();
@@ -126,7 +208,7 @@ namespace PfPresets
             if (leader.Length == 0 || leaderWorld.Length == 0 || createdWorld.Length == 0)
                 return null;
 
-            // A listing lives an hour at most; the server refuses anything else, so do not send it.
+            // A listing lives an hour at most; anything else is not one that is up.
             if (listing.SecondsRemaining <= 0 || listing.SecondsRemaining > 3600)
                 return null;
 
@@ -158,10 +240,11 @@ namespace PfPresets
 
             return new PfBoardUpload
             {
-                Id = listing.Id.ToString(),
+                Id = listing.Id,
                 LeaderName = leader,
                 LeaderWorld = leaderWorld,
                 CreatedWorld = createdWorld,
+                DataCentre = worlds.GetDataCentre(createdWorld),
                 DutyId = listing.RawDuty,
                 DutyType = (int)listing.DutyType,
                 Category = (int)listing.Category,
@@ -178,6 +261,7 @@ namespace PfPresets
                 SlotsFilled = listing.SlotsFilled,
                 SlotsTotal = listing.SlotsAvailable,
                 SecondsRemaining = listing.SecondsRemaining,
+                EndsAt = DateTime.UtcNow.AddSeconds(listing.SecondsRemaining),
             };
         }
 

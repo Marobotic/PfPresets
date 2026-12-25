@@ -1,0 +1,312 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Dalamud.Game.ClientState.Keys;
+using Dalamud.Game.Command;
+using Dalamud.IoC;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using KamiToolKit;
+using NativeMeter.Callouts;
+using NativeMeter.Combat;
+using NativeMeter.Live;
+using NativeMeter.Ui;
+
+namespace NativeMeter;
+
+/// <summary>
+/// NativeMeter: a native "Battle Record" window, party-list numbers and a server info bar entry,
+/// fed by live combat capture (CombatTracker) and the rDPS engine (NativeMeter.Rdps).
+/// The window opens from /nmeter, the info bar entry and a configurable hotkey.
+/// </summary>
+/// <remarks>
+/// Was a plugin of its own; PF Analysis runs it now (Core/MeterHost.cs). Load and dispose it off the framework
+/// thread: closing the window waits for frames that thread has to draw. One object is one run.
+/// </remarks>
+public sealed class MeterModule(Configuration config) : IAsyncDisposable {
+    /// <summary>
+    /// The window's name inside the game. Not the old plugin's: closing a window waits until no window has its
+    /// name, so with one name for both, closing either would wait on the other.
+    /// </summary>
+    public const string WindowName = "PfPresetsBattleRecord";
+
+    private const string Command = "/nmeter";
+    private const string MoveCommand = "/nmove";
+
+    [PluginService] internal static IDalamudPluginInterface PluginInterface { get; set; } = null!;
+    [PluginService] internal static ICommandManager CommandManager { get; set; } = null!;
+    [PluginService] internal static IFramework Framework { get; set; } = null!;
+    [PluginService] internal static IDtrBar DtrBar { get; set; } = null!;
+    [PluginService] internal static IKeyState KeyState { get; set; } = null!;
+    [PluginService] internal static ICondition Condition { get; set; } = null!;
+    [PluginService] internal static IClientState ClientState { get; set; } = null!;
+    [PluginService] internal static IChatGui ChatGui { get; set; } = null!;
+    [PluginService] internal static IGameInteropProvider GameInterop { get; set; } = null!;
+    [PluginService] internal static IObjectTable ObjectTable { get; set; } = null!;
+    [PluginService] internal static IPartyList PartyList { get; set; } = null!;
+    [PluginService] internal static IDutyState DutyState { get; set; } = null!;
+    [PluginService] internal static IDataManager DataManager { get; set; } = null!;
+    [PluginService] internal static ISigScanner SigScanner { get; set; } = null!;
+    [PluginService] internal static IPluginLog Log { get; set; } = null!;
+
+    private CombatTracker? tracker;
+    private LiveMeter? live;
+    private BattleRecordAddon? battleRecord;
+    private PartyListNumbers? partyListNumbers;
+    private BattleRecordDtr? dtrEntry;
+    private HotkeyListener? hotkey;
+    private CalloutService? callouts;
+    private readonly CancellationTokenSource warmupCancel = new();
+    private Task? warmup;
+
+    public async Task LoadAsync() {
+        await KamiToolKitLibrary.InitializeAsync(PluginInterface, "NativeMeter");
+
+        // Capture + rDPS first, on the framework thread (hooks and game data).
+        await Framework.RunOnFrameworkThread(() => {
+            var text = new GameText(DataManager);
+            tracker = new CombatTracker(GameInterop, Framework, ObjectTable, PartyList, ClientState, Condition, DutyState, DataManager, Log);
+            tracker.Enable();
+            // Every finished battle is kept on disk (history/), across sessions.
+            var history = new Data.HistoryStore(System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history"));
+            live = new LiveMeter(tracker, text, Log, PluginInterface.GetPluginConfigDirectory(), history,
+                () => ObjectTable.LocalPlayer?.Name.TextValue ?? string.Empty);
+            Try("callouts", () => callouts = new CalloutService(tracker, GameInterop, SigScanner, ObjectTable, PartyList, Condition, ClientState, ChatGui, Log,
+                PluginInterface.GetPluginConfigDirectory()));
+            // Subscribed after the tracker's own handler, so each frame's events are processed before the meter ticks.
+            Framework.Update += OnFrameworkUpdate;
+        });
+
+        battleRecord = new BattleRecordAddon {
+            InternalName = WindowName,
+            Title = "Battle Record",
+            Subtitle = string.Empty,
+            Size = BattleRecordAddon.ListSize,
+            Source = live,
+        };
+
+        partyListNumbers = new PartyListNumbers(BarSource, Log);
+        await partyListNumbers.EnableAsync();
+
+        await Framework.RunOnFrameworkThread(() => {
+            dtrEntry = new BattleRecordDtr(DtrBar, Framework, BarSource, ToggleWindow);
+            hotkey = new HotkeyListener(Framework, KeyState, LoadBinding());
+            hotkey.Pressed += ToggleWindow;
+        });
+
+        AddCommands();
+
+        // Compile the window's code off the main thread now, so the first open doesn't hitch.
+        var token = warmupCancel.Token;
+        warmup = Task.Run(() => {
+            try {
+                var (methods, elapsed) = JitWarmup.Run(token, typeof(BattleRecordAddon).Assembly, typeof(KamiToolKitLibrary).Assembly);
+                Log.Debug($"[NativeMeter] JIT warm-up: {methods} methods in {elapsed.TotalMilliseconds:0} ms");
+            } catch (Exception ex) {
+                Log.Warning(ex, "[NativeMeter] JIT warm-up failed (harmless; the first open is just slower)");
+            }
+        }, token);
+    }
+
+    /// <summary>Adds the chat commands nobody holds. Called again once the old plugin, which has the same ones, is gone.</summary>
+    public void AddCommands() {
+        if (!CommandManager.Commands.ContainsKey(Command)) CommandManager.AddHandler(Command, new CommandInfo(OnCommand) {
+            HelpMessage = "Open or close the Battle Record window.\n"
+                + "/nmeter dump → write the shown/current/last encounter (events + rDPS) as JSON to the plugin config folder\n"
+                + "/nmeter live → jump back to the live/latest encounter\n"
+                + "/nmeter callouts → Dancing Mad (Ultimate) text callouts: on, off, test, move, import\n"
+                + "/nmeter key → show the hotkey · /nmeter key <combo> → set it (e.g. ctrl+shift+b, alt+m) · /nmeter key off → disable it",
+        });
+        if (!CommandManager.Commands.ContainsKey(MoveCommand)) CommandManager.AddHandler(MoveCommand, new CommandInfo((_, _) => OnCommand(Command, "callouts move")) {
+            HelpMessage = "Move the Dancing Mad callouts; type it again to lock them.",
+        });
+    }
+
+    public async ValueTask DisposeAsync() {
+        CommandManager.RemoveHandler(Command);
+        CommandManager.RemoveHandler(MoveCommand);
+
+        warmupCancel.Cancel();
+        if (warmup is not null) {
+            try {
+                await warmup.WaitAsync(TimeSpan.FromSeconds(5));
+            } catch (Exception) {
+                // Cancelled or timed out; it only compiles code.
+            }
+        }
+        warmupCancel.Dispose();
+
+        // Hooks off first. Each step is isolated so one failure can't leave hooks or listeners behind.
+        await Framework.RunOnFrameworkThread(() => {
+            Framework.Update -= OnFrameworkUpdate;
+            Try("callouts", () => callouts?.Dispose());
+            callouts = null;
+            Try("live meter", () => live?.Dispose());
+            Try("combat tracker", () => tracker?.Dispose());
+
+            Try("hotkey", () => {
+                if (hotkey is null) return;
+                hotkey.Pressed -= ToggleWindow;
+                hotkey.Dispose();
+                hotkey = null;
+            });
+
+            Try("info bar", () => dtrEntry?.Dispose());
+            dtrEntry = null;
+        });
+
+        if (partyListNumbers is not null) {
+            try {
+                await partyListNumbers.DisposeAsync();
+            } catch (Exception ex) {
+                Log.Error(ex, "[NativeMeter] Error disposing party-list numbers");
+            }
+            partyListNumbers = null;
+        }
+
+        if (battleRecord is not null) {
+            try {
+                await battleRecord.DisposeAsync();
+            } catch (Exception ex) {
+                Log.Error(ex, "[NativeMeter] Error disposing the Battle Record window");
+            }
+            battleRecord = null;
+        }
+
+        await KamiToolKitLibrary.DisposeAsync();
+        live = null;
+        tracker = null;
+    }
+
+    private static void Try(string what, Action action) {
+        try {
+            action();
+        } catch (Exception ex) {
+            Log.Error(ex, $"[NativeMeter] Error in {what}");
+        }
+    }
+
+    private void OnFrameworkUpdate(IFramework framework) {
+        try {
+            live?.Tick(DateTime.UtcNow);
+        } catch (Exception ex) {
+            Log.Error(ex, "[NativeMeter] Meter tick failed");
+        }
+        try {
+            callouts?.Update();
+        } catch (Exception ex) {
+            Log.Error(ex, "[NativeMeter] Callouts update failed");
+        }
+    }
+
+    /// <summary>Info bar and party-list numbers: live/latest snapshot, shown during a fight and after it until the next pull or a zone change.</summary>
+    private (Data.MeterSnapshot Snapshot, bool Show) BarSource() =>
+        live is null ? (Data.MeterSnapshot.Empty, false) : (live.BarSnapshot, live.ShowBar);
+
+    private void OnCommand(string command, string arguments) {
+        var args = arguments.Trim();
+        if (args.Length == 0) {
+            ToggleWindow();
+            return;
+        }
+
+        var space = args.IndexOf(' ');
+        var verb = space < 0 ? args : args[..space];
+        var rest = space < 0 ? string.Empty : args[(space + 1)..].Trim();
+
+        switch (verb.ToLowerInvariant()) {
+            case "key":
+                OnKeyCommand(rest);
+                return;
+            case "dump":
+                OnDumpCommand();
+                return;
+            case "callouts":
+                Framework.RunOnFrameworkThread(() => ChatGui.Print(callouts?.Command(rest) ?? "Callouts didn't start; see /xllog.", "PF Analysis"));
+                return;
+            case "live":
+                Framework.RunOnFrameworkThread(() => {
+                    if (live is null) return;
+                    live.GoLive();
+                    ChatGui.Print("Showing the live/latest encounter.", "PF Analysis");
+                });
+                return;
+        }
+
+        ChatGui.PrintError($"Unknown option \"{verb}\". Use /nmeter, /nmeter callouts, /nmeter dump, /nmeter live or /nmeter key.", "PF Analysis");
+    }
+
+    private void OnDumpCommand() {
+        Framework.RunOnFrameworkThread<Task<string>>(() => live?.DumpAsync() ?? Task.FromException<string>(new InvalidOperationException("Meter not running.")))
+            .Unwrap()
+            .ContinueWith(task => Framework.RunOnFrameworkThread(() => {
+                if (task.IsCompletedSuccessfully) {
+                    ChatGui.Print($"Encounter written to {task.Result}", "PF Analysis");
+                } else {
+                    var error = task.Exception?.GetBaseException();
+                    if (error is not InvalidOperationException) Log.Error(error!, "[NativeMeter] Dump failed");
+                    ChatGui.PrintError($"Dump failed: {error?.Message ?? "unknown error"}", "PF Analysis");
+                }
+            }), TaskScheduler.Default);
+    }
+
+    private void OnKeyCommand(string combo) {
+        if (combo.Length == 0) {
+            var current = LoadBinding();
+            ChatGui.Print(current is { } k
+                ? $"Battle Record hotkey: {k}. Change it with /nmeter key <combo>, turn it off with /nmeter key off."
+                : "Battle Record hotkey is off. Set one with /nmeter key <combo>, e.g. /nmeter key ctrl+shift+b.", "PF Analysis");
+            return;
+        }
+
+        if (combo.Equals("off", StringComparison.OrdinalIgnoreCase) || combo.Equals("none", StringComparison.OrdinalIgnoreCase)) {
+            ApplyBinding(null);
+            ChatGui.Print("Battle Record hotkey turned off. /nmeter still opens the window.", "PF Analysis");
+            return;
+        }
+
+        if (!Hotkey.TryParse(combo, out var parsed, out var error)) {
+            ChatGui.PrintError(error, "PF Analysis");
+            return;
+        }
+
+        ApplyBinding(parsed);
+        ChatGui.Print($"Battle Record hotkey set to {parsed}.", "PF Analysis");
+    }
+
+    private Hotkey? LoadBinding()
+        => Hotkey.TryParse(config.ToggleHotkey, out var k, out _) ? k : null;
+
+    private void ApplyBinding(Hotkey? binding) {
+        config.ToggleHotkey = binding?.ToString() ?? string.Empty;
+        config.Save();
+        Framework.RunOnFrameworkThread(() => {
+            if (hotkey is not null) hotkey.Binding = binding;
+        });
+    }
+
+    public bool IsWindowOpen => battleRecord?.IsOpen == true;
+
+    /// <summary>
+    /// For the settings page, each frame while it waits for a new hotkey: takes the keys being pressed. Escape keeps
+    /// the current hotkey, Delete turns it off. True once that has happened.
+    /// </summary>
+    public bool CaptureHotkey() {
+        if (hotkey?.Held() is not { } held) return false;
+        if (held.Key == VirtualKey.DELETE) ApplyBinding(null);
+        else if (held.Key != VirtualKey.ESCAPE) ApplyBinding(held);
+        return true;
+    }
+
+    public void ToggleWindow() {
+        // NativeAddon.Open/Close must run on the game's main thread. RunOnTick queues it for the start
+        // of the next frame instead of running it inline inside the caller (the hotkey's or the info
+        // bar's update handler), so building the window never stalls those handlers.
+        Framework.RunOnTick(() => {
+            if (battleRecord is null) return;
+            // Open at the size the current data needs, so the very first frame is already right.
+            if (!battleRecord.IsOpen) battleRecord.Size = BattleRecordAddon.ListSizeFor(live?.Current.Players.Count ?? 0);
+            battleRecord.Toggle();
+        });
+    }
+}

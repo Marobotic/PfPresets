@@ -215,6 +215,7 @@ namespace PfPresets
             this.condition = condition;
 
             openPartyFinder = ResolveOpenPartyFinder(sigScanner);
+            ResolveListingRequests(sigScanner);
         }
 
         public void Dispose()

@@ -76,6 +76,8 @@ namespace PfPresets
                 DrawClearAnnounceSettings();
             }, "shield-check"),
 
+            new("Meter", FontAwesomeIcon.TachometerAlt, DrawMeterSettings, "gauge"),
+
             // Lag compensation for your own actions. A plugin of its own until it moved in here, so
             // it keeps its name and has a page to itself.
             new(ClippingPageLabel, FontAwesomeIcon.Stopwatch, DrawClippingSettings, "timer"),
@@ -673,6 +675,58 @@ namespace PfPresets
             EndSettingsSection();
         }
 
+        private bool meterHotkeyWaiting;
+
+        /// <summary>
+        /// The damage meter: its switch, and what there is to do with it while it runs.
+        ///
+        /// The other rows follow whether the meter is UP rather than where the switch sits. Until it is there is no
+        /// window to open and nothing listening for a key, and when it cannot start the line under the switch says why.
+        /// </summary>
+        private void DrawMeterSettings()
+        {
+            BeginSettingsSection("Meter");
+
+            bool running = Meter?.Running == true;
+            string problem = Meter?.Problem ?? string.Empty;
+
+            DrawSetting("Damage meter", () => config.MeterEnabled,
+                v =>
+                {
+                    config.MeterEnabled = v;
+                    Meter?.Apply();
+                },
+                "Shows how much everyone did in each fight: a Battle Record window, a number beside each party "
+                + "member and an entry in the server info bar, with text callouts in Dancing Mad (Ultimate). It reads "
+                + "your own game and keeps every battle on this computer. Off removes all of it from the screen; "
+                + "saved battles stay.",
+                last: !running && problem.Length == 0);
+
+            if (problem.Length > 0)
+                DrawStatusRow(problem, last: !running);
+
+            if (running)
+            {
+                if (DrawButtonRow("Battle Record",
+                        "The meter's window: the fight going on now, and every saved battle under History. /nmeter "
+                        + "opens it too.",
+                        Meter!.IsWindowOpen ? "Close" : "Open", FontAwesomeIcon.ExternalLinkAlt))
+                    Meter.ToggleWindow();
+
+                string keys = config.MeterHotkey.Length > 0 ? config.MeterHotkey : "None";
+                if (DrawButtonRow("Hotkey",
+                        "Opens and closes the Battle Record. Click it, then press the keys you want. Escape keeps the "
+                        + "ones you have, Delete leaves it without a hotkey.",
+                        meterHotkeyWaiting ? "Press the keys" : keys, FontAwesomeIcon.Pen, last: true))
+                    meterHotkeyWaiting = !meterHotkeyWaiting;
+
+                if (meterHotkeyWaiting && Meter.CaptureHotkey())
+                    meterHotkeyWaiting = false;
+            }
+
+            EndSettingsSection();
+        }
+
         /// <summary>The help on the stats row: every stop and what it means. Built once - it was
         /// being joined out of three formatted strings on every frame the page was open.</summary>
         private static readonly string AnalyticsExplain = string.Join("\n\n",
@@ -994,9 +1048,8 @@ namespace PfPresets
         /// <summary>A row whose control is a small button at the right - "Play" for the preview.</summary>
         private bool DrawButtonRow(string label, string help, string button, FontAwesomeIcon icon, bool last = false)
         {
-            float bw;
-            using (UiBodyFont.Push())
-                bw = ImGui.CalcTextSize(button).X + 44f;
+            // In the font the button draws its label in, which is a size up from the row's.
+            float bw = ImGui.CalcTextSize(button).X + 44f;
             var row = BeginSettingsRow(label, help, bw);
             ImGui.SetCursorScreenPos(new Vector2(row.Min.X + row.Width - bw, row.CentreY - 15f));
             bool clicked = DrawIosButton(button, $"##rowbtn{label}", icon, new Vector2(bw, 30f), primary: true);
