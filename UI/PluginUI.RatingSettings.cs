@@ -1001,6 +1001,12 @@ namespace PfPresets
 
             bool changed = false;
             ImGui.SetNextWindowPos(bMin + new Vector2(boxW, bSize.Y + 4f), ImGuiCond.Always, new Vector2(1f, 0f));
+
+            // A long list scrolls. A menu placed by hand is not kept on the screen by ImGui, and the
+            // end of one that runs off the bottom cannot be reached.
+            var viewport = ImGui.GetMainViewport();
+            float room = viewport.Pos.Y + viewport.Size.Y - (bMin.Y + bSize.Y + 12f);
+            ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, Math.Clamp(room, 150f, 330f)));
             PushIosMenuStyle();
             if (ImGui.BeginPopup(popup))
             {
