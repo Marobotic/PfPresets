@@ -212,7 +212,12 @@ namespace PfPresets
                     Right(UiPlainFont, $"{Megabytes(job.Total)} MB", Dim, line);
             }
             else
-                FightTextAt(dl, UiPlainFont, job.Says, OnPicture, new Vector2(min.X, line));
+            {
+                bool finding = job.Step == UploadStep.Preparing;
+                FightTextAt(dl, UiPlainFont, finding ? "Finding this run in its log" : job.Says, OnPicture, new Vector2(min.X, line));
+                if (finding && job.Progress > 0)
+                    Right(UiPersonFont, $"{(int)(shown * 100f)}%", White, min.Y);
+            }
 
             DrawJobBar(dl, new Vector2(min.X, min.Y + 68f), width, 10f, counting || job.Step == UploadStep.Preparing && job.Progress > 0 ? shown : null, Accent);
         }
