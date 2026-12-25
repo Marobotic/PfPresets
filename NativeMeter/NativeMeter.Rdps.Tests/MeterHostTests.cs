@@ -8,9 +8,12 @@ namespace NativeMeter.Rdps.Tests {
     public sealed class MeterHostTests {
         private readonly IDalamudPluginInterface dalamud = new();
         private readonly PfPresets.Configuration config = new();
+        private readonly IFramework framework = new();
+        private readonly IChatGui chat = new();
+        private bool loggedIn;
         private readonly MeterHost host;
 
-        public MeterHostTests() => host = new(dalamud, config, new(), dalamud.Commands, new(), new(), () => true);
+        public MeterHostTests() => host = new(dalamud, config, framework, dalamud.Commands, chat, new(), () => loggedIn);
 
         private static void Broken(MeterModule meter) => throw new InvalidOperationException("broken by a game patch");
 
@@ -48,6 +51,38 @@ namespace NativeMeter.Rdps.Tests {
             host.Start();
             await StartsStayAt(1);
             Assert.False(dalamud.OldPluginLoaded);
+        }
+
+        [Fact]
+        public async Task TheLineAboutTheOldPluginWaitsForTheLogin() {
+            dalamud.OldPluginLoaded = true;
+            host.Start();
+            await StartsStayAt(1);
+            framework.Frame();
+            Assert.Empty(chat.Lines);
+
+            loggedIn = true;
+            framework.Frame();
+            framework.Frame();
+            Assert.Single(chat.Lines);
+        }
+
+        [Fact]
+        public async Task AMeterThatCannotReadDamageRunsAndSaysSo() {
+            dalamud.Starting = meter => meter.ReadsDamage = false;
+            host.Start();
+            await StartsStayAt(1);
+            Assert.True(host.Running);
+            Assert.StartsWith("The meter can't read any damage", host.Problem);
+        }
+
+        [Fact]
+        public async Task AMeterThatFailsToStopDoesNotFailTheUnload() {
+            dalamud.Starting = meter => meter.StopFails = true;
+            host.Start();
+            await StartsStayAt(1);
+            await host.DisposeAsync();
+            Assert.False(host.Running);
         }
     }
 }
@@ -123,13 +158,13 @@ namespace PfPresets {
 namespace NativeMeter {
     public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         public const string WindowName = "PfPresetsBattleRecord";
-        public bool ReadsDamage => true;
+        public bool ReadsDamage = true, StopFails;
         public bool IsWindowOpen => false;
         public string Hotkey => config.ToggleHotkey;
         public Task LoadAsync() => Task.CompletedTask;
         public void AddCommands() { }
         public void ToggleWindow() { }
         public bool CaptureHotkey() => true;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() => StopFails ? throw new InvalidOperationException("cannot stop") : ValueTask.CompletedTask;
     }
 }
