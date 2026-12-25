@@ -39,16 +39,20 @@ namespace PfPresets
         private readonly ICommandManager commandManager;
         private readonly IChatGui chatGui;
         private readonly IPluginLog log;
+        private readonly Func<bool> loggedIn;
 
         private readonly SemaphoreSlim gate = new(1, 1);
         private MeterModule? meter;
         private volatile bool disposed;
 
+        /// <summary>The last start ended in an error.</summary>
+        private volatile bool failed;
+
         /// <summary>Set while the old plugin has been asked to go and has not gone yet.</summary>
         private volatile TaskCompletionSource? oldPluginLeaving;
 
         public MeterHost(IDalamudPluginInterface pluginInterface, Configuration config, IFramework framework,
-            ICommandManager commandManager, IChatGui chatGui, IPluginLog log)
+            ICommandManager commandManager, IChatGui chatGui, IPluginLog log, Func<bool> loggedIn)
         {
             this.pluginInterface = pluginInterface;
             this.config = config;
@@ -56,12 +60,13 @@ namespace PfPresets
             this.commandManager = commandManager;
             this.chatGui = chatGui;
             this.log = log;
+            this.loggedIn = loggedIn;
         }
 
         /// <summary>Whether the meter is up. Not the same as switched on: starting takes a moment, and can fail.</summary>
         public bool Running { get; private set; }
 
-        /// <summary>Why the meter is not up although it is switched on, for the settings page. Empty when all is well.</summary>
+        /// <summary>What is wrong with a meter that is switched on, for the settings page. Empty when all is well.</summary>
         public string Problem { get; private set; } = string.Empty;
 
         public bool IsWindowOpen => meter?.IsWindowOpen == true;
@@ -75,19 +80,20 @@ namespace PfPresets
         public void Start()
         {
             pluginInterface.ActivePluginsChanged += OnPluginsChanged;
-            Apply();
+            Task.Run(() => ApplyAsync(retry: false));
         }
 
         /// <summary>Brings the meter in line with its setting and with the old plugin. Returns at once.</summary>
-        public void Apply() => Task.Run(ApplyAsync);
+        public void Apply() => Task.Run(() => ApplyAsync(retry: true));
 
         /// <summary>Stops the meter and waits until nothing of it is left on screen. Never blocks a thread.</summary>
         public async ValueTask DisposeAsync()
         {
             disposed = true;
             pluginInterface.ActivePluginsChanged -= OnPluginsChanged;
+            framework.Update -= SayWhenLoggedIn;
             oldPluginLeaving?.TrySetResult();
-            await Task.Run(ApplyAsync);
+            await Task.Run(() => ApplyAsync(retry: true));
         }
 
         /// <summary>
@@ -98,20 +104,32 @@ namespace PfPresets
         {
             // Unloaded arrives once the old plugin has cleared away everything it drew. Its IsLoaded goes false when it
             // has only started to.
-            if (args.Kind == PluginListInvalidationKind.Unloaded && args.AffectedInternalNames.Contains(OldPlugin))
+            bool oldPluginLeft = args.Kind == PluginListInvalidationKind.Unloaded
+                && args.AffectedInternalNames.Contains(OldPlugin);
+
+            // Only a start that failed before this gets another try. One that is waiting for the old plugin to go has not
+            // failed yet, so this is read before that one goes on.
+            bool retry = oldPluginLeft && failed;
+            if (oldPluginLeft)
             {
                 oldPluginLeaving?.TrySetResult();
                 oldPluginLeaving = null;
             }
 
-            Apply();
+            Task.Run(() => ApplyAsync(retry));
         }
 
-        private async Task ApplyAsync()
+        /// <param name="retry">Try again after a start that failed. Only for the switch, and for the old plugin leaving:
+        /// after a game patch that breaks the meter, every other plugin that loads would be one more failed start.</param>
+        private async Task ApplyAsync(bool retry)
         {
             await gate.WaitAsync();
             try
             {
+                if (failed && !retry)
+                    return;
+
+                failed = false;
                 bool first = !config.MeterImported;
                 bool hadOldPlugin = first && (File.Exists(OldConfigFile) || Directory.Exists(OldFolder));
                 bool wanted = config.MeterEnabled || hadOldPlugin;
@@ -137,6 +155,7 @@ namespace PfPresets
             }
             catch (Exception ex)
             {
+                failed = true;
                 Problem = "The meter could not start. The rest of PF Analysis is not affected; /xllog says why.";
                 log.Error(ex, "[Meter] Could not start or stop the meter");
             }
@@ -168,6 +187,9 @@ namespace PfPresets
             }
 
             meter.AddCommands();
+            if (!meter.ReadsDamage)
+                Problem = "The meter can't read any damage since the last game update, so it stays empty. It needs an "
+                    + "update of PF Analysis.";
         }
 
         private async Task StopMeterAsync()
@@ -217,7 +239,8 @@ namespace PfPresets
 
         private string? CopyOldData()
         {
-            OldPluginData.Copy(OldFolder, pluginInterface.GetPluginConfigDirectory(), MeterModule.WindowName);
+            OldPluginData.Copy(OldFolder, pluginInterface.GetPluginConfigDirectory(), MeterModule.WindowName,
+                (file, ex) => log.Warning(ex, $"[Meter] Left out {file}"));
             log.Information("[Meter] Brought over the settings and history of the separate NativeMeter plugin.");
             return OldPluginData.Hotkey(OldConfigFile);
         }
@@ -239,14 +262,26 @@ namespace PfPresets
                 var leaving = oldPluginLeaving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 await framework.RunOnFrameworkThread(() =>
                 {
-                    chatGui.Print("[PF Analysis] The meter is part of PF Analysis now, so the separate NativeMeter "
-                        + "plugin is being turned off.");
+                    framework.Update -= SayWhenLoggedIn;
+                    framework.Update += SayWhenLoggedIn;
                     commandManager.ProcessCommand($"/xldisableplugin {OldPlugin}");
                 });
                 await Task.WhenAny(leaving.Task, Task.Delay(OldPluginPatience));
             }
 
             return !OldPluginLoaded();
+        }
+
+        /// <summary>Held until the player is logged in, as Extreme Clipping holds its own line: one printed at the title
+        /// screen is gone before anybody can read it.</summary>
+        private void SayWhenLoggedIn(IFramework _)
+        {
+            if (!loggedIn())
+                return;
+
+            framework.Update -= SayWhenLoggedIn;
+            chatGui.Print("[PF Analysis] The meter is part of PF Analysis now, so the separate NativeMeter plugin gets "
+                + "turned off.");
         }
 
         private void SaveHotkey(string hotkey)

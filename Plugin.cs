@@ -229,7 +229,8 @@ namespace PfPresets
             // other business with the game's condition flags.
             this.ratingService.InCombat = () => this.pfAutomation.IsInCombat();
 
-            this.meter = new MeterHost(pluginInterface, this.config, framework, commandManager, chatGui, pluginLog);
+            this.meter = new MeterHost(pluginInterface, this.config, framework, commandManager, chatGui, pluginLog,
+                () => this.objectTable.LocalPlayer != null);
             this.ui.Meter = this.meter;
 
             // Constructed always, and in the game only while it is switched on - see Tick.
@@ -661,14 +662,28 @@ namespace PfPresets
         /// THE METER IS WHY THIS IS ASYNC. Its window is the game's, and the game takes a few frames to close it. Its
         /// code must still be there for those frames, and a Dispose on the game's thread can neither wait for them nor
         /// return before them safely. Here nobody blocks: Dalamud awaits this, and frees the code only afterwards.
+        ///
+        /// Whatever goes wrong in one step, the next ones still run: the last one saves the players met.
         /// </summary>
         public async ValueTask DisposeAsync()
         {
-            await this.pfAutomation.StopReadingListingsAsync();
+            try
+            {
+                await this.pfAutomation.StopReadingListingsAsync();
+            }
+            finally
+            {
+                try
+                {
 #if PFP_RATINGS
-            await this.meter.DisposeAsync();
+                    await this.meter.DisposeAsync();
 #endif
-            await this.framework.RunOnFrameworkThread(this.Dispose);
+                }
+                finally
+                {
+                    await this.framework.RunOnFrameworkThread(this.Dispose);
+                }
+            }
         }
 
         /// <summary>One step of the unload. A step that fails must not take the ones after it along:

@@ -41,6 +41,7 @@ namespace NativeMeter.Combat;
 public sealed unsafe class CombatTracker : IDisposable {
     private const uint ActorControlDeath = 6;
     private const uint ActorControlDotHot = 23;
+    private const uint LimitBreakCategory = 9; // ActionCategory of every PvE limit break; PvP's, which are the player's own, are 15
     private const int MaxTargets = 32;
     private const int MaxQueued = 250_000;
 
@@ -61,7 +62,7 @@ public sealed unsafe class CombatTracker : IDisposable {
     private readonly ConcurrentQueue<CombatEvent> queue = new();
     private readonly ActorRegistry actors;
     private readonly StatusWatcher statuses;
-    private readonly ConcurrentDictionary<uint, bool> weaponskillCache = new();
+    private readonly ConcurrentDictionary<uint, uint> categoryCache = new();
     private readonly Dictionary<string, DateTime> lastErrorLog = [];
     private readonly List<CombatEvent> managerOutput = [];
 
@@ -255,7 +256,8 @@ public sealed unsafe class CombatTracker : IDisposable {
 
         Enqueue(new ActionResolved(NextSequence(), now, casterId, ownerId, actionId, kind, globalSeq, targets.MoveToImmutable(), sourceStatuses));
 
-        var isWeaponskill = kind == ActionKind.Action && IsWeaponskill(actionId);
+        var category = kind == ActionKind.Action ? CategoryOf(actionId) : 0;
+        var isWeaponskill = category == AutoHitTable.WeaponskillCategory;
 
         for (var t = 0; t < count; t++) {
             var targetId = targetIds[t].ObjectId;
@@ -281,6 +283,7 @@ public sealed unsafe class CombatTracker : IDisposable {
                         var flags = EffectDecoding.DamageFlags(e);
                         if (e.Type == (byte)EffectType.InstantDeath) flags |= HitFlags.InstantDeath;
                         if (reflectNext) flags |= HitFlags.Reflected;
+                        if (category == LimitBreakCategory) flags |= HitFlags.LimitBreak;
                         reflectNext = false;
                         if (kind == ActionKind.Action) flags |= AutoHitTable.Resolve(actionId, isWeaponskill, flags, sourceStatuses);
 
@@ -350,17 +353,17 @@ public sealed unsafe class CombatTracker : IDisposable {
         return kind is CsObjectKind.Pc or CsObjectKind.BattleNpc ? &((BattleChara*)chara)->StatusManager : null;
     }
 
-    private bool IsWeaponskill(uint actionId) {
-        if (weaponskillCache.TryGetValue(actionId, out var cached)) return cached;
-        var ws = false;
+    private uint CategoryOf(uint actionId) {
+        if (categoryCache.TryGetValue(actionId, out var cached)) return cached;
+        var category = 0u;
         try {
             var sheet = data.GetExcelSheet<LuminaAction>();
-            if (sheet.TryGetRow(actionId, out var row)) ws = row.ActionCategory.RowId == AutoHitTable.WeaponskillCategory;
+            if (sheet.TryGetRow(actionId, out var row)) category = row.ActionCategory.RowId;
         } catch (Exception ex) {
             LogThrottled("ActionSheet", ex);
         }
-        weaponskillCache[actionId] = ws;
-        return ws;
+        categoryCache[actionId] = category;
+        return category;
     }
 
     // ---------------------------------------------------------------- framework thread

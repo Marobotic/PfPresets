@@ -110,6 +110,8 @@ public enum HitFlags : ushort {
     Periodic = 1 << 8,
     /// <summary>Damage/heal that is an instant-death effect (type 0x33).</summary>
     InstantDeath = 1 << 9,
+    /// <summary>A PvE limit break. The whole party fills the gauge, so its damage is not credited to whoever pressed it.</summary>
+    LimitBreak = 1 << 10,
 }
 
 /// <summary>Damage from an action to one target.</summary>

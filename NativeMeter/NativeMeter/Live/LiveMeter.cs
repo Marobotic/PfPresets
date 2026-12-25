@@ -41,6 +41,7 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
     // Session encounter -> its history record (saved when it ends, replaced when its rDPS lands).
     private readonly ConcurrentDictionary<int, string> recordIdByEncounter = new();
     private readonly object saveGate = new();
+    private Task lastSave = Task.CompletedTask;
     private DateTime nextRecompute, nextModel;
     private long version;
     private bool showLatest; // an encounter started since the last zone change
@@ -106,6 +107,12 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
 
     /// <summary>Last live-run timings, for diagnostics.</summary>
     public (TimeSpan Adapter, TimeSpan Engine, int Hits, int Buffs)? LastTimings { get; private set; }
+
+    /// <summary>Waits until the last fight is worked out and on disk. For stopping in the middle of one, before <see cref="Dispose"/>.</summary>
+    public async Task FinishAsync() {
+        await lastSave;
+        await Task.WhenAll(pendingFinal.Values);
+    }
 
     public void Dispose() {
         if (disposed) return;
@@ -212,7 +219,7 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
         // Saved right away (DPS), and saved again with rDPS when the final run lands (PvP has none).
         if (store is not null) {
             recordIdByEncounter[summary.Id] = HistoryStore.NewId(summary.StartUtc);
-            SaveRecord(summary, run: null, CopyCombatants(), characterName());
+            lastSave = SaveRecord(summary, run: null, CopyCombatants(), characterName());
         }
 
         StartFinalRun(summary, stats);
@@ -222,11 +229,11 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
     private readonly ConcurrentDictionary<int, string> characterByEncounter = new();
 
     /// <summary>Builds the finished model for <paramref name="summary"/> and writes it to the history (thread pool).</summary>
-    private void SaveRecord(EncounterSummary summary, RdpsRun? run, Dictionary<uint, CombatantSeen> who, string? character = null) {
-        if (store is null || !recordIdByEncounter.TryGetValue(summary.Id, out var id)) return;
+    private Task SaveRecord(EncounterSummary summary, RdpsRun? run, Dictionary<uint, CombatantSeen> who, string? character = null) {
+        if (store is null || !recordIdByEncounter.TryGetValue(summary.Id, out var id)) return Task.CompletedTask;
         if (character is not null) characterByEncounter[summary.Id] = character;
         var who2 = who;
-        Task.Run(() => {
+        return Task.Run(() => {
             try {
                 var model = MeterModelBuilder.Build(summary, run, who2, text, string.Empty, false, false, 0);
                 if (model.Players.Count == 0) return; // nothing a player did: not a battle worth keeping
@@ -248,13 +255,13 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
         if (summary.IsPvP) return;
         if (finalRuns.ContainsKey(summary.Id) || pendingFinal.ContainsKey(summary.Id)) return;
         var who = CopyCombatants();
-        pendingFinal[summary.Id] = Task.Run(() => {
+        pendingFinal[summary.Id] = Task.Run(async () => {
             try {
                 var run = RdpsAdapter.Run(engine, summary, who, stats, text.IsMeleeOrTank);
                 if (disposed) return;
                 finalRuns[summary.Id] = run;
                 TrimFinalRuns();
-                SaveRecord(summary, run, who);
+                await SaveRecord(summary, run, who);
                 log.Debug($"[NativeMeter] rDPS for encounter {summary.Id}: {run.Input.Hits.Count} hits, {run.Input.Buffs.Count} buff windows, "
                     + $"adapter {run.AdapterTime.TotalMilliseconds:0.0} ms, engine {run.EngineTime.TotalMilliseconds:0.0} ms, "
                     + $"unattributed DoT {run.Input.UnattributedDotDamage:N0} in {run.Input.UnattributedDotTicks} ticks");
@@ -346,7 +353,10 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
         EncounterSummary? summary = null;
 
         var picked = selectedRecordId is { } rid ? recordIdByEncounter.FirstOrDefault(kv => kv.Value == rid).Key : 0;
-        if (selectedRecordId is not null && IndexOf(encounters.History, picked) is var i and >= 0) summary = encounters.History[i];
+        if (selectedRecordId is not null && IndexOf(encounters.History, picked) is var i and >= 0) {
+            if (!encounters.KeepsRawEvents(i)) return Task.FromException<string>(new InvalidOperationException($"Only the last {EncounterManager.RawEventsKept} fights keep their raw events; of an older one only the results are left."));
+            summary = encounters.History[i];
+        }
         else if (selectedRecordId is not null) return Task.FromException<string>(new InvalidOperationException("That battle is from an earlier session; only its results were kept, not the raw events."));
         else if (encounters.IsActive) summary = encounters.SnapshotCurrent(now, includeEvents: true);
         else if (encounters.History.Count > 0) summary = encounters.History[^1];

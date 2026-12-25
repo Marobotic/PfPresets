@@ -225,7 +225,8 @@ internal sealed unsafe class ActorRegistry {
         bool isParty;
         int group, ownerGroup;
         lock (gate) {
-            isParty = party.Contains(entityId);
+            // Trust and Duty Support members are a party the game's party list doesn't have.
+            isParty = party.Contains(entityId) || (kind == CombatantKind.FriendlyNpc && (CsSubKind)subKind == CsSubKind.NpcPartyMember);
             group = groupOf.GetValueOrDefault(entityId);
             ownerGroup = groupOf.GetValueOrDefault(owner);
         }

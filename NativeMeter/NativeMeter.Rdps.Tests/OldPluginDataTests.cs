@@ -19,6 +19,11 @@ public sealed class OldPluginDataTests : IDisposable {
         return path;
     }
 
+    private void Copy(List<string>? leftOut = null) => OldPluginData.Copy(Old, Mine, "NewName", (file, _) => {
+        Assert.NotNull(leftOut);
+        leftOut.Add(Path.GetFileName(file));
+    });
+
     private static string[] Files(string folder) =>
         [.. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/')).Order()];
 
@@ -30,7 +35,7 @@ public sealed class OldPluginDataTests : IDisposable {
         Write(Path.Combine(Old, "addonconfig.json"), """{"AddonConfigs":{"NativeMeterBattleRecord":{"Position":{"X":10,"Y":20},"Scale":1}}}""");
         var before = Files(Old).ToDictionary(f => f, f => File.ReadAllText(Path.Combine(Old, f)));
 
-        OldPluginData.Copy(Old, Mine, "NewName");
+        Copy();
 
         Assert.Equal(Files(Old), Files(Mine)); // no leftovers either
         Assert.Equal("Raid", new HistoryStore(Path.Combine(Mine, "history")).Load("a")!.Title);
@@ -45,8 +50,8 @@ public sealed class OldPluginDataTests : IDisposable {
         Write(Path.Combine(Mine, "callouts.json"), "newer");
         Write(Path.Combine(Mine, "players.json"), "PF Analysis' own");
 
-        OldPluginData.Copy(Old, Mine, "NewName");
-        OldPluginData.Copy(Old, Mine, "NewName");
+        Copy();
+        Copy();
 
         Assert.Equal("newer", File.ReadAllText(Path.Combine(Mine, "callouts.json")));
         Assert.Equal("old", File.ReadAllText(Path.Combine(Mine, "history", "records", "a.json")));
@@ -54,8 +59,24 @@ public sealed class OldPluginDataTests : IDisposable {
     }
 
     [Fact]
+    public void AFileAnotherProgramHoldsIsLeftOutAndTheRestArrives() {
+        var saved = new HistoryStore(Path.Combine(Old, "history"));
+        foreach (var id in new[] { "a", "b", "c" }) saved.Save(id, MeterSnapshot.Empty with { Title = id }, DateTime.UnixEpoch, "Cleared", "Me");
+        Write(Path.Combine(Old, "history", "records", "broken.json"), "{ not json");
+        var leftOut = new List<string>();
+        using (File.Open(Path.Combine(Old, "history", "records", "b.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        using (File.Open(Path.Combine(Old, "history", "index.json"), FileMode.Open, FileAccess.Read, FileShare.None)) {
+            Copy(leftOut);
+        }
+
+        Assert.Equal(["b.json", "index.json"], leftOut.Order());
+        Assert.Equal(["a", "c"], new HistoryStore(Path.Combine(Mine, "history")).Entries.Select(e => e.Id).Order());
+        Assert.Equal(["history/index.json", "history/records/a.json", "history/records/broken.json", "history/records/c.json"], Files(Mine)); // no half copies
+    }
+
+    [Fact]
     public void NothingToBringOver() {
-        OldPluginData.Copy(Old, Mine, "NewName");
+        Copy();
         Assert.False(Directory.Exists(root)); // looking must not create the folder that says somebody had the old plugin
     }
 

@@ -93,6 +93,7 @@ public sealed record HistoryRecord(HistoryEntry Entry, MeterSnapshot Snapshot);
 /// Every finished battle, kept on disk for good: <c>index.json</c> lists them (oldest first) and
 /// <c>records/&lt;id&gt;.json</c> holds each one's final view model. Saving the same id again replaces it
 /// (the rDPS result lands a moment after the fight ends). Thread-safe; file writes are atomic (temp + move).
+/// Two game clients may share the folder: neither drops the other's battles.
 /// </summary>
 public sealed class HistoryStore {
     private static readonly JsonSerializerOptions Json = new() {
@@ -109,6 +110,9 @@ public sealed class HistoryStore {
     private readonly Dictionary<string, MeterSnapshot> cache = [];
     private readonly Queue<string> cacheOrder = new();
     private const int CacheSize = 16;
+    private readonly string tempSuffix = $".{Guid.NewGuid().ToString("N")[..8]}.tmp"; // our own: another client may be writing too
+    private readonly HashSet<string> savedHere = []; // ids
+    private DateTime indexTime; // of the index.json we last read or wrote; a different one is another client's
 
     public HistoryStore(string directory) {
         this.directory = directory;
@@ -158,8 +162,9 @@ public sealed class HistoryStore {
             var at = entries.FindIndex(e => e.Id == id);
             if (at >= 0) entries[at] = entry;
             else entries.Add(entry);
+            savedHere.Add(id);
             entries.Sort((a, b) => a.StartUtc.CompareTo(b.StartUtc));
-            WriteAtomic(indexPath, JsonSerializer.Serialize(entries, Json));
+            WriteIndex();
             Remember(id, stored);
             Version++;
         }
@@ -205,44 +210,66 @@ public sealed class HistoryStore {
 
     private void LoadIndex() {
         try {
-            if (File.Exists(indexPath)) {
-                var loaded = JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(indexPath), Json);
-                if (loaded is not null) {
-                    entries.AddRange(loaded.OrderBy(e => e.StartUtc));
-                    Version++;
-                    return;
-                }
-            }
+            if (File.Exists(indexPath)) ReadIndex();
         } catch (Exception) {
-            // Damaged index: rebuilt from the record files below.
+            // Damaged or locked: everything is added from the record files below.
         }
-        Rebuild();
+        AddUnlisted();
+        if (entries.Count > 0) Version++;
     }
 
-    /// <summary>Rebuilds the list from the record files (index missing or damaged). Unreadable records are skipped, not deleted.</summary>
-    private void Rebuild() {
+    /// <summary>Takes over what index.json lists. Of a battle saved here ours is the newer entry, of any other that one.</summary>
+    private void ReadIndex() {
+        var time = File.GetLastWriteTimeUtc(indexPath);
+        var text = File.ReadAllText(indexPath);
+        indexTime = time; // seen, even if it turns out damaged: then ours replaces it
+        var listed = JsonSerializer.Deserialize<List<HistoryEntry>>(text, Json) ?? [];
+        List<HistoryEntry> merged = [.. entries.Where(e => savedHere.Contains(e.Id)).UnionBy(listed, e => e.Id).UnionBy(entries, e => e.Id)];
+        entries.Clear();
+        entries.AddRange(merged.OrderBy(e => e.StartUtc));
+    }
+
+    /// <summary>
+    /// Adds the battles that have a record but are not in the list: it was damaged, or a crash or another client came
+    /// between writing the two. Unreadable records are skipped, not deleted.
+    /// </summary>
+    private void AddUnlisted() {
         if (!Directory.Exists(recordsDirectory)) return;
+        var known = entries.Select(e => e.Id).ToHashSet();
+        var listed = entries.Count;
         foreach (var path in Directory.EnumerateFiles(recordsDirectory, "*.json")) {
+            if (known.Contains(Path.GetFileNameWithoutExtension(path))) continue;
             try {
                 var record = JsonSerializer.Deserialize<HistoryRecord>(File.ReadAllText(path), Json);
-                if (record?.Entry is { } e) entries.Add(e);
+                if (record?.Entry is { } e && known.Add(e.Id)) entries.Add(e);
             } catch (Exception) {
                 // skip
             }
         }
-        if (entries.Count == 0) return;
+        if (entries.Count == listed) return;
         entries.Sort((a, b) => a.StartUtc.CompareTo(b.StartUtc));
-        try {
-            WriteAtomic(indexPath, JsonSerializer.Serialize(entries, Json));
-        } catch (Exception) {
-            // read-only for now; the next save writes it
-        }
-        Version++;
+        WriteIndex();
     }
 
-    private static void WriteAtomic(string path, string content) {
-        var temp = path + ".tmp";
+    /// <summary>
+    /// Writes the list, with what another client added to it since we last looked. If that one has the file open this
+    /// very moment ours has to wait for the next battle, or for the next opening: the battle's own record is saved.
+    /// </summary>
+    private void WriteIndex() {
+        try {
+            if (File.Exists(indexPath) && File.GetLastWriteTimeUtc(indexPath) != indexTime) ReadIndex();
+            indexTime = WriteAtomic(indexPath, JsonSerializer.Serialize(entries, Json));
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
+            // next time
+        }
+    }
+
+    /// <returns>The time the new file carries.</returns>
+    private DateTime WriteAtomic(string path, string content) {
+        var temp = path + tempSuffix;
         File.WriteAllText(temp, content);
+        var time = File.GetLastWriteTimeUtc(temp);
         File.Move(temp, path, overwrite: true);
+        return time;
     }
 }

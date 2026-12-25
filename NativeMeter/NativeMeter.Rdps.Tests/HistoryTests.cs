@@ -96,6 +96,63 @@ public sealed class HistoryTests : IDisposable {
         Assert.Equal(2, new HistoryStore(dir).Entries.Count);
     }
 
+    private string[] ListOnDisk() =>
+        [.. System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "index.json"))).RootElement.EnumerateArray().Select(e => e.GetProperty("Id").GetString()!).Order()];
+
+    [Fact]
+    public void ARecordTheListDoesNotHaveIsAddedWhenItOpens() {
+        var store = new HistoryStore(dir);
+        store.Save("a", S("One", players: [P("x")]), T0, "Cleared", "Me");
+        var listWithA = File.ReadAllText(Path.Combine(dir, "index.json"));
+        store.Save("b", S("Two", players: [P("x")]), T0.AddMinutes(-5), "Wiped", "Me");
+        File.WriteAllText(Path.Combine(dir, "index.json"), listWithA); // as if the game had died before b was listed
+        File.WriteAllText(Path.Combine(dir, "records", "broken.json"), "{ not json");
+
+        var reopened = new HistoryStore(dir);
+        Assert.Equal(["b", "a"], reopened.Entries.Select(e => e.Id)); // in their order
+        Assert.Equal("Two", reopened.Load("b")!.Title);
+        Assert.Equal(["a", "b"], ListOnDisk());
+        Assert.True(File.Exists(Path.Combine(dir, "records", "broken.json")));
+    }
+
+    [Fact]
+    public void TwoClientsKeepEachOthersBattles() {
+        new HistoryStore(dir).Save("old", S("Before", players: [P("x")]), T0, "Cleared", "Me");
+        var a = new HistoryStore(dir);
+        var b = new HistoryStore(dir);
+        for (var i = 1; i <= 3; i++) {
+            a.Save($"a{i}", S("A", players: [P("x")]), T0.AddMinutes(i * 10), "Cleared", "A");
+            b.Save($"b{i}", S("B", players: [P("x")]), T0.AddMinutes(i * 10 + 1), "Cleared", "B");
+            // The second save of a fight. Two clients in one party come to it at the same time.
+            a.Save($"a{i}", S("A (rDPS)", players: [P("x")]), T0.AddMinutes(i * 10), "Cleared", "A");
+            b.Save($"b{i}", S("B (rDPS)", players: [P("x")]), T0.AddMinutes(i * 10 + 1), "Cleared", "B");
+        }
+
+        Assert.Equal(["a1", "a2", "a3", "b1", "b2", "b3", "old"], ListOnDisk()); // in the list itself, not only found again later
+        Assert.Equal(["old", "a1", "b1", "a2", "b2", "a3", "b3"], a.Entries.Select(e => e.Id));
+        Assert.All(new HistoryStore(dir).Entries.Skip(1), e => Assert.EndsWith("(rDPS)", e.Title));
+    }
+
+    [Fact]
+    public void SavingAtTheSameMomentLosesNothing() {
+        var clients = new[] { new HistoryStore(dir), new HistoryStore(dir) };
+        Parallel.For(0, 2, c => {
+            for (var i = 0; i < 40; i++) clients[c].Save($"{c}-{i}", S("x", players: [P("x")]), T0.AddMinutes(i), "Cleared", "Me");
+        });
+        Assert.Equal(80, new HistoryStore(dir).Entries.Count);
+    }
+
+    [Fact]
+    public void AListAnotherProgramHasOpenDoesNotStopTheSave() {
+        var store = new HistoryStore(dir);
+        store.Save("a", S("One", players: [P("x")]), T0, "Cleared", "Me");
+        using (File.Open(Path.Combine(dir, "index.json"), FileMode.Open, FileAccess.Read, FileShare.None)) {
+            store.Save("b", S("Two", players: [P("x")]), T0.AddMinutes(1), "Cleared", "Me");
+        }
+        Assert.Equal(2, store.Entries.Count);
+        Assert.Equal(2, new HistoryStore(dir).Entries.Count);
+    }
+
     [Fact]
     public void MissingRecordLoadsAsNull() {
         var store = new HistoryStore(dir);

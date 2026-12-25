@@ -26,8 +26,11 @@ internal sealed class Feed {
 
     public void Combat(bool on) => Send(new CombatStateChanged(++seq, now, on));
 
-    public void Hit(uint source, uint target, long amount, HitFlags flags = HitFlags.None, uint action = 1) =>
-        Send(new DamageDone(++seq, now, source, source, target, action, ActionKind.Action, (uint)seq, amount, flags, 0, []));
+    public void Hit(uint source, uint target, long amount, HitFlags flags = HitFlags.None, uint action = 1, uint owner = 0) =>
+        Send(new DamageDone(++seq, now, source, owner == 0 ? source : owner, target, action, ActionKind.Action, (uint)seq, amount, flags, 0, []));
+
+    public void Dot(uint owner, uint target, long amount) =>
+        Send(new PeriodicTick(++seq, now, target, owner, owner, 0, PeriodicKind.Dot, amount, 0, 0, 0, 0, []));
 
     public void Heal(uint source, uint target, long amount) =>
         Send(new HealDone(++seq, now, source, source, target, 2, ActionKind.Action, (uint)seq, amount, false, 0, 0));
@@ -120,6 +123,75 @@ public class EncounterPveTests {
         f.Zone(2);
         Assert.Equal(EncounterEndReason.ZoneChange, f.Manager.History.Last().EndReason);
         Assert.Equal(2, f.Manager.History.Count);
+    }
+}
+
+/// <summary>DoTs outlive the fight they were put on in.</summary>
+public class LeftoverTickTests {
+    private static Feed Pull() {
+        var f = new Feed();
+        f.Zone(1, "Raid");
+        f.Seen(1, "Me", CombatantKind.Player, party: true);
+        f.Seen(100, "Boss", CombatantKind.Enemy);
+        f.Combat(true);
+        f.Hit(1, 100, 500);
+        f.Dot(1, 100, 50);
+        f.Advance(30);
+        return f;
+    }
+
+    [Fact]
+    public void AfterAWipeTheyStartNothingAndTheNextPullDoes() {
+        var f = Pull();
+        f.Die(1);
+        f.Duty(DutySignal.Wiped);
+        for (var i = 0; i < 4; i++) { f.Dot(1, 100, 50); f.Advance(3); f.Tick(); }
+        f.Combat(false);
+        f.Dot(1, 100, 50);
+        Assert.False(f.Manager.IsActive);
+        var wipe = f.Manager.History.Single(); // what the window, the info bar and the party list go on showing
+        Assert.Equal((EncounterEndReason.Wipe, 550L), (wipe.EndReason, wipe.Combatants.Single().Damage));
+
+        f.Duty(DutySignal.Recommenced);
+        f.Combat(true);
+        f.Hit(1, 100, 7);
+        Assert.Equal(7, f.Current.Combatants.Single().Damage);
+    }
+
+    [Fact]
+    public void OnAMobWeLeftTheyStartNothingEither() {
+        var f = Pull();
+        f.Combat(false);
+        for (var i = 0; i < 10; i++) { f.Advance(3); f.Tick(); f.Dot(1, 100, 50); }
+        Assert.False(f.Manager.IsActive);
+        Assert.Single(f.Manager.History);
+    }
+
+    [Fact]
+    public void DuringAFightTheyCount() {
+        var f = Pull();
+        f.Dot(1, 100, 50);
+        Assert.Equal(600, f.Current.Combatants.Single().Damage);
+    }
+}
+
+/// <summary>What stays in memory of the fights of an evening.</summary>
+public class EncounterMemoryTests {
+    [Fact]
+    public void OnlyTheLastFiveFightsKeepTheirRawEvents() {
+        var f = new Feed();
+        f.Zone(1);
+        f.Seen(1, "Me", CombatantKind.Player, party: true);
+        f.Seen(100, "Boss", CombatantKind.Enemy);
+        for (var i = 1; i <= 8; i++) {
+            f.Hit(1, 100, i);
+            f.Zone(1);
+        }
+
+        var past = f.Manager.History;
+        Assert.Equal([false, false, false, true, true, true, true, true], past.Select(p => !p.Events.IsEmpty));
+        Assert.Equal(past.Select(p => !p.Events.IsEmpty), past.Select((_, i) => f.Manager.KeepsRawEvents(i)));
+        Assert.Equal([1L, 2, 3, 4, 5, 6, 7, 8], past.Select(p => p.Combatants.Single().Damage)); // the results stay
     }
 }
 

@@ -137,7 +137,7 @@ public static class RdpsAdapter {
                     Close((l.TargetId, l.StatusId, l.SourceId), T(l.TimeUtc));
                     break;
 
-                case DamageDone d when d.Amount > 0 && IsPlayer(d.OwnerId) && !IsFriendly(d.TargetId):
+                case DamageDone d when d.Amount > 0 && (d.Flags & HitFlags.LimitBreak) == 0 && IsPlayer(d.OwnerId) && !IsFriendly(d.TargetId):
                     hits.Add(new HitEvent(
                         T(d.TimeUtc), d.OwnerId, d.TargetId, d.ActionId, d.Amount,
                         IsCrit: d.IsCritical,
