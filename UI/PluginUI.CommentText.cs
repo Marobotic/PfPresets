@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.GameFonts;
 using Dalamud.Interface.ManagedFontAtlas;
 
 namespace PfPresets
@@ -32,18 +33,15 @@ namespace PfPresets
         private static readonly Vector4 AutoTranslateCloseTint = ColorFromHex("#c1584f");
 
         /// <summary>
-        /// THE ONE FACE A LISTING COMMENT IS EVER SET IN, and it is not the plugin's.
+        /// The face for whatever a player can type: comments, and every input, button and menu that
+        /// pushes no face of its own.
         ///
         /// A Party Finder comment is not our text. People write them with Greek letters standing in
         /// for Latin ones, fullwidth capitals, daggers, CJK brackets, the game's own auto-translate
-        /// glyphs - anything the game's keyboard will accept. Inter is a Latin typeface, and
-        /// chasing that with a fallback range is a guess about what someone might type next; the
-        /// range added for the last report covered most of it and still missed characters.
-        ///
-        /// Dalamud's default face already carries the whole of it, which is why the same comment
-        /// that came out as boxes on a preset card read perfectly in the editor two clicks away -
-        /// the editor draws in the default font. So every comment is set in it, everywhere, and the
-        /// two can no longer disagree.
+        /// glyphs - anything the game's keyboard will accept, and chasing that with a fallback range
+        /// is a guess about what someone might type next. So behind Inter stands ALL of the game's
+        /// own face, rather than a range of it: what the game can show, this can. Inter still draws
+        /// every letter it has, which is what makes a comment read like the rest of the plugin.
         ///
         /// Pushed inside the drawing helpers rather than left to call sites: the wrap is measured
         /// in the current face, so a caller that pushed for the draw and not the measure would wrap
@@ -51,14 +49,20 @@ namespace PfPresets
         /// </summary>
         private IFontHandle CommentFont
             => commentFont ??= pluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(tk =>
-                tk.OnPreBuild(pre => pre.AddDalamudDefaultFont(
-                    MathF.Max(pluginInterface.UiBuilder.DefaultFontSpec.SizePx, CommentLinePx))));
+                tk.OnPreBuild(pre =>
+                {
+                    // Somebody who has set Dalamud's own font larger keeps that size here.
+                    float px = MathF.Max(pluginInterface.UiBuilder.DefaultFontSpec.SizePx,
+                        MathF.Round(MinTextPx * LineOfSize));
+                    var face = pre.AddFontFromMemory(Typeface(FontWeight.Regular), new SafeFontConfig { SizePx = px }, "Inter");
+                    pre.AddGameGlyphs(new GameFontStyle(GameFontFamily.Axis, MathF.Min(px, MaxGameGlyphPx)), BeyondLatin, face);
+                }));
 
         private IFontHandle? commentFont;
 
-        /// <summary>The default face at its default size has letters of about 13. This is the line
-        /// height that makes them 14; somebody who has set Dalamud's font larger keeps theirs.</summary>
-        private const float CommentLinePx = 18f;
+        /// <summary>Everything after the Latin letters, which are Inter's: glyphs merged in later
+        /// replace the ones already there.</summary>
+        private static readonly ushort[] BeyondLatin = { 0x0250, 0xFFFD, 0 };
 
         /// <summary>The height of one line of comment, in the face comments are set in.</summary>
         private float CommentLineHeight()
