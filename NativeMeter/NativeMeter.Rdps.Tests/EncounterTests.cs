@@ -66,6 +66,24 @@ public class EncounterPveTests {
     }
 
     [Fact]
+    public void TheFirstHitAfterAWipeBelongsToItsPull() {
+        var f = Party();
+        f.Combat(true);
+        f.Hit(1, 100, 500);
+        f.Duty(DutySignal.Wiped);
+        f.Combat(false);
+        f.Advance(30);
+
+        f.Hit(1, 100, 700); // the game says "in combat" a moment later
+        f.Tick();
+        f.Advance(1);
+        f.Combat(true);
+        f.Hit(1, 100, 300);
+        Assert.Equal(1000, f.Current.Combatants.Single(c => c.EntityId == 1).Damage);
+        Assert.Single(f.Manager.History);
+    }
+
+    [Fact]
     public void DamageHealingTakenAndDeathsAreCounted() {
         var f = Party();
         f.Hit(1, 100, 500, HitFlags.Critical);

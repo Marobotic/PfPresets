@@ -198,6 +198,8 @@ public sealed class EncounterManager {
     private void Start(DateTime timeUtc) {
         var initial = activeStatuses.Values.OrderBy(s => s.Sequence).ToImmutableArray();
         current = new LiveEncounter(nextId++, zone, timeUtc, initial);
+        // Since the last fight, that is. The game says "in combat" up to a second after the first hit, and this one would be over by then.
+        outOfCombatSince = null;
         Emitted?.Invoke(new EncounterStarted(nextSequence(), timeUtc, current.Id, zone.DutyName));
     }
 
