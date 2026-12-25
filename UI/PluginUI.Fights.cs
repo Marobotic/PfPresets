@@ -222,7 +222,7 @@ namespace PfPresets
         {
             UploadStep.Failed => ColorFromHex("#ff6961"),
             UploadStep.Done => Positive,
-            UploadStep.SignIn => AccentYellow,
+            UploadStep.SignIn or UploadStep.Pick => AccentYellow,
             _ => OnPicture,
         };
 
@@ -427,8 +427,7 @@ namespace PfPresets
                 int n = fightPicked!.Count;
                 if (BigButton("##fightmain", n == 0 ? "Pick your pulls" : n == 1 ? "Upload 1 pull" : $"Upload {n} pulls", FontAwesomeIcon.ArrowUp, new Vector2(main, height), true, n > 0))
                 {
-                    if (fflogs.Upload(run.StartUtc, run.EndUtc, onlySome: n < run.Pulls.Count) is { } path)
-                        ImGui.SetClipboardText(path);
+                    fflogs.Upload(run.StartUtc, run.EndUtc, onlySome: n < run.Pulls.Count);
                     fightPicked = null;
                 }
             }

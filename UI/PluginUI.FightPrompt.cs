@@ -26,6 +26,12 @@ namespace PfPresets
         {
             if (Fights is not { } fights)
                 return;
+
+            // When the player is asked to paste it, and not before: something else may have been copied while they signed in.
+            UploadStep? step = fights.FfLogs.Job?.Step;
+            if (step == UploadStep.Pick && pathCopiedFor != step)
+                ImGui.SetClipboardText(fights.FfLogs.Job!.Path);
+            pathCopiedFor = step;
             if (fights.FfLogs.Job is { Step: UploadStep.NeedsApp or UploadStep.Installing } || (setupOpen && fights.FfLogs.Job is { Step: UploadStep.Failed }))
                 DrawFfLogsSetup(fights.FfLogs);
             else
@@ -276,11 +282,12 @@ namespace PfPresets
         {
             UploadStep.Failed => Negative,
             UploadStep.Done => Positive,
-            UploadStep.SignIn => AccentYellow,
+            UploadStep.SignIn or UploadStep.Pick => AccentYellow,
             UploadStep.Uploading when job.Live => Negative,
             _ => Dim,
         };
 
+        private UploadStep? pathCopiedFor;
         private string promptId = string.Empty;
         private int promptFrame;
         private float promptIn;

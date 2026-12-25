@@ -176,7 +176,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
 
     /// <summary>Opens the app, for the sign-in.</summary>
     public void OpenApp() => Do(Blank, _ => {
-        if (!app.IsOurs && !app.IsSomebodyElses) app.Start([]);
+        if (!app.IsOurs && !app.IsSomebodyElses) app.Start();
         job = null;
         return Task.CompletedTask;
     });
@@ -200,11 +200,10 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
 
     /// <summary>Uploads one run. Every other duty of that log stays here. <see cref="Job"/> says how it goes.</summary>
     /// <param name="onlySome">Not all of its pulls: then the player ticks them in the app, because a log can't be cut that finely.</param>
-    /// <returns>For <paramref name="onlySome"/>, what to paste there. Null otherwise, and when this can't be done now.</returns>
-    public string? Upload(DateTime from, DateTime to, bool onlySome = false) {
+    public void Upload(DateTime from, DateTime to, bool onlySome = false) {
         var file = LogOf(from, to);
         var path = Path.Combine(ownFolder, $"{Path.GetFileNameWithoutExtension(file?.Path)}_{from.ToLocalTime():HHmmss}.log");
-        return Do(new UploadJob(from, to, false, onlySome, UploadStep.Preparing), async ending => {
+        Do(new UploadJob(from, to, false, onlySome, UploadStep.Preparing, Path: ForApp(path)), async ending => {
             if (file is null) throw new ArchonException("There is no log of this run.");
             if (NeedsApp(e => Send(e))) return;
             await Send(ending);
@@ -218,7 +217,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 if (duties.Count == 0) throw new ArchonException("There is no log of this run.");
                 if (!LogCut.Write(file.Path, duties, path, stopping)) throw new ArchonException("This log is damaged.");
                 try {
-                    Open(onlySome ? [] : Archon.Options(ForApp(path), live: false), quiet: !onlySome);
+                    Open();
                     await Follow(stopping);
                     // Done with it, and it is not a small program. After a failure it stays, because it may show why.
                     await app.Close();
@@ -226,7 +225,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                     LogList.TryDelete(new FileInfo(path)); // the app sends its own, much smaller version of it
                 }
             }
-        }) && onlySome ? ForApp(path) : null;
+        });
     }
 
     /// <summary>Sends the run that is going on up as it happens. It ends with the run, see <see cref="LogRelay"/>.</summary>
@@ -234,7 +233,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     /// <param name="since">When the player went in.</param>
     public void GoLive(uint territory, DateTime since) {
         if (Files.FirstOrDefault(f => f.Growing) is not { } file) return;
-        Do(new UploadJob(since, DateTime.UtcNow, true, false, UploadStep.Preparing), async ending => {
+        Do(new UploadJob(since, DateTime.UtcNow, true, false, UploadStep.Preparing, Path: ForApp(LiveFolder)), async ending => {
             if (NeedsApp(e => Send(e))) return;
             await Send(ending);
 
@@ -248,12 +247,12 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 LiveSince = since;
                 try {
                     relay.Pump();
-                    Open(Archon.Options(ForApp(LiveFolder), live: true), quiet: true);
+                    Open();
                     var nextStep = DateTime.UtcNow;
                     while (!relay.IsOver && !end.IsCancellationRequested) {
                         relay.Pump();
                         if (DateTime.UtcNow >= nextStep) {
-                            await Advance();
+                            Advance();
                             nextStep = DateTime.UtcNow + StepEvery;
                         }
                         await Wait(PumpEvery, end.Token);
@@ -279,45 +278,35 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         return true;
     }
 
-    /// <summary>What the app is told only counts when it starts.</summary>
+    /// <summary>It does one thing at a time.</summary>
     private async Task MakeRoom() {
         if (app.IsOurs) await app.Close();
         else if (app.IsSomebodyElses) throw new ArchonException("Close the Archon App, then try again.");
     }
 
-    private string[] told = []; // the app, when it was started
     private DateTime openedUtc;
-    private bool outOfSight;
 
-    /// <param name="quiet">Without its window, if somebody has signed in there before.</param>
-    private void Open(string[] options, bool quiet) {
+    private void Open() {
         Step(UploadStep.Opening);
-        (told, openedUtc, outOfSight) = (options, DateTime.UtcNow.AddSeconds(-1), quiet && Sent.Any(s => s.Report.Length > 0));
-        app.Start(options, outOfSight);
+        openedUtc = DateTime.UtcNow.AddSeconds(-1);
+        app.Start();
     }
 
     /// <summary>Until it is up or has failed.</summary>
     private async Task Follow(CancellationToken stopping) {
         while (job is { Busy: true }) {
             await Task.Delay(StepEvery, stopping);
-            await Advance();
+            Advance();
             if (DateTime.UtcNow - openedUtc > GiveUp) throw new ArchonException("FFLogs took too long.");
         }
     }
 
-    private async Task Advance() {
+    private void Advance() {
         var news = ReadArchon();
         var next = job!.Next(news, openedUtc, app.IsOurs, DateTime.UtcNow);
-        switch (next.Step) {
-            case UploadStep.Failed: throw new ArchonException(next.Error);
-            case UploadStep.Done: Finish(news); return;
-            case UploadStep.SignIn when outOfSight: // not any more: then somebody has to see it
-                await app.Close();
-                Open(told, quiet: false);
-                return;
-            case UploadStep.Uploading when !next.ByHand: app.Hide(); break;
-        }
-        job = next;
+        if (next.Step == UploadStep.Failed) throw new ArchonException(next.Error);
+        if (next.Step == UploadStep.Done) Finish(news);
+        else job = next;
     }
 
     /// <summary>It is up: from now on its card opens the report.</summary>

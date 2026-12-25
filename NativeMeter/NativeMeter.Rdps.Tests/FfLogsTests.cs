@@ -254,14 +254,17 @@ public sealed class FfLogsTests : IDisposable {
         const string begun = "[2026-12-25T09:00:20.000Z] [info] [Uploader] Starting upload-a-log operation {", done = "[2026-12-25T09:01:00.000Z] [info] Report code: aBc123XY";
         const string before = "[2026-12-25T08:00:00.000Z] [info] Report code: old", failedBefore = "[2026-12-25T08:00:00.000Z] [error] Operation failed: old";
 
+        // From the app itself, 9.7.55. With somebody it says "nobody" first, and signs them in a second later.
+        const string starts = """[2026-12-25T09:00:02.000Z] [info]  [UserEventStream] connect() called {"tokenMatchesSiteAndUser":false,"userId":null,"baseUrl":"https://www.fflogs.com"}""";
+        const string nobody = """[2026-12-25T09:00:02.100Z] [info]  [DesktopClientUser] autologin {"source":"attempt-autologin","autoLogInEnabled":false,"hasSavedEmail":false,"hasSavedPassword":false}""";
+        string saved = nobody.Replace("false", "true"), somebody = starts.Replace("null", "123").Replace("00:02", "00:03"), elsewhere = somebody.Replace("fflogs", "warcraftlogs");
         Assert.Equal(UploadStep.Opening, After(5, true, before, failedBefore).Step);
-        // From the app itself, 9.7.55.
-        const string nobody = """[2026-12-25T09:00:10.584Z] [info]  [UserEventStream] connect() called {"isCloudVideoEnabled":false,"tokenMatchesSiteAndUser":false,"userId":null,"baseUrl":"https://www.warcraftlogs.com"}""";
-        Assert.Equal(UploadStep.SignIn, After(15, true, before, nobody).Step);
-        Assert.Equal(UploadStep.Opening, After(15, true, before, nobody, nobody.Replace("null", "123")).Step);
-        Assert.Equal(UploadStep.Uploading, After(25, true, nobody, begun).Step); // has signed in
-        Assert.Equal(UploadStep.SignIn, After(61, true, before).Step);
-        Assert.Equal("Pick Final Fantasy XIV in Archon, then try again.", After(25, true, begun + "baseUrl: 'https://www.warcraftlogs.com'").Says);
+        Assert.Equal(UploadStep.SignIn, After(5, true, before, starts, nobody).Step);
+        Assert.Equal(UploadStep.Opening, After(3, true, before, starts, saved).Step);
+        Assert.Equal(UploadStep.Pick, After(5, true, before, starts, saved, somebody).Step);
+        Assert.Equal(UploadStep.Pick, After(60, true, before, starts, nobody, somebody).Step); // has signed in
+        Assert.NotEqual(UploadStep.Pick, After(60, true, before, starts, nobody, elsewhere).Step); // for another game
+        Assert.Equal(UploadStep.Uploading, After(60, true, starts, saved, somebody, begun).Step);
         Assert.Equal(UploadStep.Uploading, After(25, true, before, begun).Step);
         Assert.Equal(UploadStep.Done, After(61, true, begun, done).Step);
         Assert.Equal(UploadStep.Done, After(61, false, begun, done).Step);

@@ -12,7 +12,7 @@ namespace NativeMeter.Logs;
 
 /// <summary>
 /// FFLogs' own uploader, Archon App Lite, looked after so that the player only ever sees its sign-in: gets it from RPGLogs'
-/// releases and checks it, starts it on one thing at a time, and closes it again. It is only closed if it was started here.
+/// releases and checks it, opens it, and closes it again. It is only closed if it was started here.
 /// </summary>
 /// <remarks>
 /// On Linux the game runs in Wine and Archon doesn't. Wine starts programs of the system around it but knows nothing of
@@ -97,12 +97,8 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     /// <summary>Whether the player has it open themselves. On Linux that can't be seen from inside Wine.</summary>
     public bool IsSomebodyElses => !IsOurs && Archon.IsRunning(system);
 
-    /// <summary>Starts it. What it is told only counts when it starts, so it must not be running.</summary>
-    /// <param name="quiet">
-    /// Out of sight, for somebody who has signed in before: the card in the game says all there is to say. Linux needs Xvfb
-    /// for that, a screen nobody sees; without it the window shows.
-    /// </param>
-    public void Start(string[] options, bool quiet = false) {
+    /// <summary>Opens it. The Lite version takes no instructions when it starts (tried with 9.7.55), so the player tells it what to do.</summary>
+    public void Start() {
         var program = Find() ?? throw new ArchonException("The Archon App is not installed.");
         ProcessStartInfo start;
         if (Linux) {
@@ -110,14 +106,10 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
             // Wine takes away from the programs it starts what an AppImage needs to mount itself. So systemd starts it, outside
             // of all that. Without systemd it unpacks itself instead, which takes longer.
             const string run = """
-                pid=$1; app=$2; quiet=$3; shift 3
+                pid=$1; app=$2
                 chmod +x "$app"; echo on >"$pid"
                 if systemctl --user show-environment >/dev/null 2>&1; then
-                  if [ "$quiet" = 1 ] && command -v xvfb-run >/dev/null; then
-                    set -- xvfb-run -a env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 "$app" --ozone-platform=x11 "$@"
-                  else
-                    set -- "$app" "$@"
-                  fi
+                  set -- "$app"
                   for name in HOME XDG_CONFIG_HOME DISPLAY WAYLAND_DISPLAY; do
                     eval "value=\$$name"
                     [ -z "$value" ] || set -- -E "$name=$value" "$@"
@@ -126,53 +118,23 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
                   systemd-run --user --wait --collect --quiet -p TimeoutStopSec=3 --unit=pf-analysis-archon "$@" >/dev/null 2>&1
                 else
                   unset LD_PRELOAD LD_LIBRARY_PATH
-                  APPIMAGE_EXTRACT_AND_RUN=1 "$app" "$@" >/dev/null 2>&1 &
+                  APPIMAGE_EXTRACT_AND_RUN=1 "$app" >/dev/null 2>&1 &
                   echo $! >"$pid"; wait $!
                 fi
                 rm -f "$pid"
                 """;
-            start = Shell(run, [Archon.OutsideWine(PidFile), Archon.OutsideWine(program), quiet ? "1" : "0", .. options]);
+            start = Shell(run, [Archon.OutsideWine(PidFile), Archon.OutsideWine(program)]);
         } else {
             start = new ProcessStartInfo(program) { WorkingDirectory = Path.GetDirectoryName(program) };
-            foreach (var option in options) start.ArgumentList.Add(option);
         }
         ours?.Dispose();
         startedUtc = DateTime.UtcNow;
         try {
             ours = Process.Start(start); // null for a program outside Wine
-            (window, hide) = (0, quiet);
-            if (!Linux && ours is not null) _ = KeepOutOfSight(ours);
         } catch (System.ComponentModel.Win32Exception) {
             throw new ArchonException("The Archon App didn't start.");
         }
     }
-
-    private nint window; // on Windows, once it is out of sight: then the process has no main window any more
-    private volatile bool hide;
-
-    /// <summary>Its work has begun, and it has nothing more to ask. Only on Windows.</summary>
-    public void Hide() => hide = true;
-
-    private async Task KeepOutOfSight(Process process) {
-        try {
-            while (process == ours && !process.HasExited) {
-                if (hide) {
-                    process.Refresh();
-                    if (process.MainWindowHandle is not 0 and var shown) {
-                        window = shown;
-                        ShowWindow(shown, 0);
-                    }
-                }
-                await Task.Delay(hide && DateTime.UtcNow - startedUtc < TimeSpan.FromSeconds(40) ? 30 : 500);
-            }
-        } catch (InvalidOperationException) {
-            // it has been closed, and another one started
-        }
-    }
-
-    [DllImport("user32")] private static extern bool ShowWindow(nint window, int how);
-    [DllImport("user32")] private static extern bool PostMessageW(nint window, uint message, nint w, nint l);
-    private const uint WmClose = 0x10;
 
     /// <summary>Closes the one started here.</summary>
     public async Task Close() {
@@ -183,8 +145,7 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
                 case "$(cat "$1")" in on) systemctl --user stop pf-analysis-archon ;; *) kill "$(cat "$1")" ;; esac
                 """, [Archon.OutsideWine(PidFile)]))?.Dispose();
         } else {
-            if (window != 0) PostMessageW(window, WmClose, 0, 0);
-            else ours!.CloseMainWindow();
+            ours!.CloseMainWindow();
         }
         for (var since = DateTime.UtcNow; IsOurs && DateTime.UtcNow - since < CloseTime;) await Task.Delay(200);
         if (!Linux && ours is { HasExited: false }) ours.Kill(entireProcessTree: true); // it only went to the tray

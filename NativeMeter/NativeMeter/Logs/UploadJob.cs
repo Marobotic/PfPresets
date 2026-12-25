@@ -8,8 +8,10 @@ public enum UploadStep {
     /// <summary>The Archon App is not there. It goes on when it has been installed.</summary>
     NeedsApp,
     Installing, Preparing, Opening,
-    /// <summary>The app is open and has not begun: it waits for the player to sign in, and goes on by itself then.</summary>
+    /// <summary>The app is open and nobody is signed in there.</summary>
     SignIn,
+    /// <summary>Somebody is. Now the player gives it the file, because it can't be told: its path is in the clipboard.</summary>
+    Pick,
     Uploading, Done, Failed,
 }
 
@@ -17,9 +19,10 @@ public enum UploadStep {
 /// <param name="Progress">Of the download, 0 to 1. 1 while it is being installed.</param>
 /// <param name="Error">What went wrong, for the player.</param>
 /// <param name="Bytes">What is downloaded so far, of <paramref name="Total"/>, at <paramref name="Speed"/> a second.</param>
-/// <param name="ByHand">Only some pulls are to go up, which the player ticks in the app.</param>
-public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool ByHand, UploadStep Step, double Progress = 0, string Error = "",
-    long Bytes = 0, long Total = 0, double Speed = 0) {
+/// <param name="OnlySome">Not every pull is to go up. The player ticks them in the app.</param>
+/// <param name="Path">What the app is to be given: the run's file, or the folder of the one that is live.</param>
+public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool OnlySome, UploadStep Step, double Progress = 0, string Error = "",
+    long Bytes = 0, long Total = 0, double Speed = 0, string Path = "") {
     public bool Busy => Step is not (UploadStep.NeedsApp or UploadStep.Done or UploadStep.Failed);
 
     /// <summary>Its one line on a card.</summary>
@@ -28,7 +31,8 @@ public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool
         UploadStep.Installing => Progress < 1 ? $"Downloading {(int)(Progress * 100)}%" : "Installing",
         UploadStep.Preparing => "Getting it ready",
         UploadStep.Opening => "Opening FFLogs",
-        UploadStep.SignIn => ByHand ? "Pick your pulls in Archon" : "Pick Final Fantasy XIV and sign in",
+        UploadStep.SignIn => "Pick FFXIV and sign in",
+        UploadStep.Pick => Live ? "Live Log: Choose, paste, Go" : OnlySome ? "Choose, paste, pick fights, Go" : "Choose, paste, Go",
         UploadStep.Uploading => Live ? "Live" : "Uploading",
         UploadStep.Done => "On FFLogs",
         _ => Error,
@@ -46,11 +50,12 @@ public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool
         if (news.Report.Length > 0 && news.ReportUtc >= since && !Live) return this with { Step = UploadStep.Done };
         if (!running) return this with { Step = UploadStep.Failed, Error = "Archon was closed before it finished." };
         if (news.BeganUtc >= since) return news.IsAnotherGame ? this with { Step = UploadStep.Failed, Error = WrongGame } : this with { Step = UploadStep.Uploading };
-        return ByHand || news.SignedOutUtc >= since || now - since > OpensIn ? this with { Step = UploadStep.SignIn } : this;
+        if (news.SignedOutUtc >= since) return this with { Step = UploadStep.SignIn };
+        return news.SignedInUtc is not null && now - since > OpensIn ? this with { Step = UploadStep.Pick } : this;
     }
 
-    /// <summary>It says so when nobody is signed in. Should it have stopped saying that, it is taken for granted after this.</summary>
-    private static readonly TimeSpan OpensIn = TimeSpan.FromSeconds(60);
+    /// <summary>Until its window is there.</summary>
+    private static readonly TimeSpan OpensIn = TimeSpan.FromSeconds(4);
 
     private const string WrongGame = "Pick Final Fantasy XIV in Archon, then try again.";
 

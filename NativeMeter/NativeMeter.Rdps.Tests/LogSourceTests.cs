@@ -239,9 +239,4 @@ public sealed class LogSourceTests : IDisposable {
         Assert.Equal(newest, Archon.FindOnLinux(dir));
     }
 
-    [Fact]
-    public void ArchonIsToldTheLogOrTheFolder() {
-        Assert.Equal(["--operation-name", "uploadALog", "--file-path", "/home/me/a log.log"], Archon.Options("/home/me/a log.log", live: false));
-        Assert.Equal(["--operation-name", "liveLog", "--directory-path", "/home/me", "--include-entire-file-in-report", "true", "--enable-real-time-uploading", "true"], Archon.Options("/home/me", live: true));
-    }
 }

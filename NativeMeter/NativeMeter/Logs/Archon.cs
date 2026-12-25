@@ -10,13 +10,13 @@ using Microsoft.Win32;
 namespace NativeMeter.Logs;
 
 /// <summary>
-/// FFLogs' own uploader, the Archon App or Archon App Lite: where it is, and what it understands when it starts. The player
-/// signs in there, and it does the uploading. Nothing goes to FFLogs from here. See <see cref="ArchonHelper"/>.
+/// FFLogs' own uploader, the Archon App or Archon App Lite: where it is. The player signs in there, and it does the
+/// uploading. Nothing goes to FFLogs from here. See <see cref="ArchonHelper"/>.
 /// </summary>
 /// <remarks>
-/// RPGLogs doesn't document the launch options; other tools use them (github.com/Danpiel/cr-sidekick). They count when
-/// Archon starts and are ignored while it is open. It has one more operation, splitALog, but nobody has written down what
-/// that takes, so it is not used.
+/// ONLY THE LITE ONE IS INSTALLED FROM HERE. The full one can be told what to upload when it starts, and Lite can't. But the
+/// full one has Overwolf in it, which was found to write the game's command line, and the player's login with it, into a
+/// plain file (hkalice.github.io, April 2026).
 /// </remarks>
 public static class Archon {
     /// <summary>The path as the system outside Wine has it, for the clipboard and for programs there.</summary>
@@ -31,11 +31,6 @@ public static class Archon {
             return path; // no Wine, or one that hides what it is
         }
     }
-
-    internal static string[] Options(string path, bool live) => live
-        // The run may have begun before the app did: without the second one it would only send what comes after that.
-        ? ["--operation-name", "liveLog", "--directory-path", path, "--include-entire-file-in-report", "true", "--enable-real-time-uploading", "true"]
-        : ["--operation-name", "uploadALog", "--file-path", path];
 
     // ------------------------------------------------------------- where it is
 
