@@ -1000,13 +1000,14 @@ namespace PfPresets
             dl.AddLine(new Vector2(cx, row.CentreY + 5f), new Vector2(cx + 3.5f, row.CentreY + 1.5f), ink, 1.4f);
 
             bool changed = false;
-            ImGui.SetNextWindowPos(bMin + new Vector2(boxW, bSize.Y + 4f), ImGuiCond.Always, new Vector2(1f, 0f));
 
-            // A long list scrolls. A menu placed by hand is not kept on the screen by ImGui, and the
-            // end of one that runs off the bottom cannot be reached.
+            // A long list scrolls, and a menu that does not fit under its row opens above it. ImGui does
+            // not keep one placed by hand on the screen, and what runs off it cannot be reached.
+            const float maxH = 330f;
             var viewport = ImGui.GetMainViewport();
-            float room = viewport.Pos.Y + viewport.Size.Y - (bMin.Y + bSize.Y + 12f);
-            ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, Math.Clamp(room, 150f, 330f)));
+            bool up = bMin.Y + bSize.Y + 4f + MathF.Min(options.Length * 30f + 16f, maxH) > viewport.Pos.Y + viewport.Size.Y;
+            ImGui.SetNextWindowPos(bMin + new Vector2(boxW, up ? -4f : bSize.Y + 4f), ImGuiCond.Always, new Vector2(1f, up ? 1f : 0f));
+            ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, maxH));
             PushIosMenuStyle();
             if (ImGui.BeginPopup(popup))
             {
