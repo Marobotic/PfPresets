@@ -835,6 +835,7 @@ namespace PfPresets
                     {
                         var addon = (AtkUnitBase*)(nint)gameGui.GetAddonByName(addonName);
                         if (addon == null || !addon->IsVisible) return false;
+                        if (addonName == "LookingForGroupDetail" && !OwnListingInDetail()) return false;
                         var btn = addon->GetComponentButtonById(buttonId);
                         if (btn == null || !btn->IsEnabled) return false;
                         return AtkHelpers.ClickAddonButton(addon, btn);

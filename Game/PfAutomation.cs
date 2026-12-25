@@ -200,7 +200,8 @@ namespace PfPresets
             IObjectTable objectTable,
             ITargetManager targets,
             ICondition condition,
-            ISigScanner sigScanner)
+            ISigScanner sigScanner,
+            IGameInteropProvider interop)
         {
             this.gameGui = gameGui;
             this.pluginLog = pluginLog;
@@ -215,13 +216,14 @@ namespace PfPresets
             this.condition = condition;
 
             openPartyFinder = ResolveOpenPartyFinder(sigScanner);
-            ResolveListingRequests(sigScanner);
+            ResolveListingRequests(sigScanner, interop);
         }
 
         public void Dispose()
         {
             disposed = true;
             framework.Update -= OnFrameworkUpdate;
+            receiveListingsHook?.Dispose();
         }
 
         // ══════════════════════════════════════════════════════════

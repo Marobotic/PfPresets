@@ -1,91 +1,236 @@
 using System;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Hooking;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Network;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Client.UI.Info;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace PfPresets
 {
     /// <summary>
     /// Reading every Party Finder listing without opening the Party Finder.
     ///
-    /// The game asks for its "All" category and then for one page of fifty after another, and both
-    /// requests work with no window up. The listings themselves arrive through Dalamud's
+    /// The game is asked for its "All" category and then for one page of fifty after another, and
+    /// both work with no window up. The listings themselves arrive through Dalamud's
     /// ReceiveListing - see <see cref="PfBoard"/>, which is the only caller.
     ///
-    /// THE NEXT-PAGE REQUEST HAS NO NAME IN CLIENTSTRUCTS, so it and the "still waiting for a page"
-    /// flag are found by signature. If a patch moves either, a read is the first page and says so,
-    /// rather than a call into something else.
+    /// PAGES ARE TURNED BY SENDING THE GAME ITS OWN "NEXT PAGE" BUTTON PRESS, never by calling the
+    /// request underneath it. The press also empties the agent's list and starts the timeout that
+    /// recovers from a page that never comes.
+    ///
+    /// AND THE AGENT IS NEVER LEFT HOLDING A COUNT WITHOUT A LIST. With its window closed the game
+    /// frees its own list when a page ends, or when a listing opened by itself is closed, and keeps
+    /// the count. It gets away with that because it never asks for a page with the window closed.
+    /// We do, and the next few listings to arrive - or a listing being opened - then wrote through a
+    /// null pointer and took the game down. See <see cref="ReceiveListingsDetour"/>.
+    ///
+    /// Three things the game knows and ClientStructs does not name - whether a page is still on its
+    /// way, whether there is another, and how many have been asked for - are read at offsets taken
+    /// out of the game's own instructions. If a patch moves any of them, a read is the first page
+    /// and says so.
     /// </summary>
     public partial class PfAutomation
     {
-        /// <summary>InfoProxyCrossRealm's "request the next page": reads the page cursor the last
-        /// page came with, and does nothing when that says there is no more.</summary>
-        private const string NextListingPageSignature = "0F B7 51 32 66 85 D2 78 0B FE 81 84 04 00 00 E9";
+        /// <summary>"Request the next page": its first instruction loads the cursor the last page
+        /// came with, which is negative when there is no more.</summary>
+        private const string ListingCursorSignature = "0F B7 51 32 66 85 D2 78 0B FE 81 84 04 00 00 E9";
 
-        /// <summary>The request function's own "is one already in flight" check; the flag's offset
-        /// is read out of the instruction.</summary>
-        private const string ListingRequestPendingSignature = "80 BB ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 0F B7 43 34";
+        /// <summary>The request function's "is one already in flight" check.</summary>
+        private const string ListingPendingSignature = "80 BB ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 0F B7 43 34";
+
+        /// <summary>Where the same function numbers its requests.</summary>
+        private const string ListingRequestNumberSignature = "0F B7 8B ?? ?? ?? ?? 66 89 8B ?? ?? ?? ?? 89 4D 80 0F 11 4D A0 8D 41 01";
+
+        /// <summary>The Party Finder window's event for its next-page arrow.</summary>
+        private const int NextPageEvent = 22;
+        private const ulong PartyFinderEventKind = 1;
 
         /// <summary>More pages than a region has. Only so a misread cursor can never go on for ever.</summary>
         private const int MaxListingPages = 40;
 
-        /// <summary>How long one page may take. The game answers in well under a second.</summary>
+        /// <summary>How long one page may take. The game answers in well under a second, and gives up
+        /// on one by itself after three.</summary>
         private static readonly TimeSpan ListingPageTimeout = TimeSpan.FromSeconds(8);
 
-        private nint nextListingPage;
-        private int listingRequestPendingOffset = -1;
+        private int listingCursorOffset = -1;
+        private int listingPendingOffset;
+        private int listingRequestNumberOffset;
 
-        private void ResolveListingRequests(ISigScanner sigScanner)
+        /// <summary>The number of the last request this read sent. Any other number since then means
+        /// the game's own window has asked for something.</summary>
+        private ushort listingRequestNumber;
+
+        /// <summary>On only while a read is running.</summary>
+        private Hook<InfoProxyCrossRealm.Delegates.ReceiveListing>? receiveListingsHook;
+
+        /// <summary>
+        /// After every few listings the game takes in, with its window closed: the count goes back to
+        /// none. That is the state the game itself starts a page from, list or no list, and here it
+        /// is restored before anything else can run. The window's own list is left alone.
+        /// </summary>
+        private unsafe void ReceiveListingsDetour(InfoProxyCrossRealm* proxy,
+            ServerIpcSegment<CrossRealmListingSegmentPacket>* packet)
         {
-            if (sigScanner.TryScanText(NextListingPageSignature, out nint next)
-                && sigScanner.TryScanText(ListingRequestPendingSignature, out nint check))
+            receiveListingsHook!.OriginalDisposeSafe(proxy, packet);
+
+            var agent = AgentLookingForGroup.Instance();
+            if (agent != null && !agent->IsAgentActive())
+                agent->NumberOfListingsDisplayed = 0;
+        }
+
+        private unsafe void ResolveListingRequests(ISigScanner sigScanner, IGameInteropProvider interop)
+        {
+            receiveListingsHook = interop.HookFromAddress<InfoProxyCrossRealm.Delegates.ReceiveListing>(
+                (nint)InfoProxyCrossRealm.MemberFunctionPointers.ReceiveListing, ReceiveListingsDetour);
+
+            if (sigScanner.TryScanText(ListingCursorSignature, out nint cursor)
+                && sigScanner.TryScanText(ListingPendingSignature, out nint pending)
+                && sigScanner.TryScanText(ListingRequestNumberSignature, out nint number))
             {
-                nextListingPage = next;
-                unsafe { listingRequestPendingOffset = *(int*)(check + 2); }
+                listingCursorOffset = *(byte*)(cursor + 3);
+                listingPendingOffset = *(int*)(pending + 2);
+                listingRequestNumberOffset = *(int*)(number + 3);
             }
             else
             {
-                pluginLog.Warning("[PF Board] The game's next-page request was not found; only the first page of listings can be read.");
+                pluginLog.Warning("[PF Board] The game's page requests were not found; only the first page of listings can be read.");
             }
         }
 
+        private bool CanTurnListingPages => listingCursorOffset >= 0;
+
         /// <summary>Whether the Party Finder can be read right now, and if not, why - in words for
         /// the refresh button. Framework thread.</summary>
-        public bool CanReadListings(out string why)
+        public unsafe bool CanReadListings(out string why)
         {
             why = !clientState.IsLoggedIn ? "Log in to read the Party Finder."
                 : IsInDuty() ? "Not while you are in a duty."
                 : condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51] ? "Not while you are changing zone."
-                : RecruitmentWindowOnScreen() ? "Not while the recruitment window is open."
-                : isRefreshExecuting || isEndingRecruitment || isCapturingListing
-                    || currentStep is not (AutomationStep.Idle or AutomationStep.Done)
-                    ? "Your own listing is being updated. Try again in a moment."
+                : GetVisibleAddon("LookingForGroupCondition") != null ? "Not while the recruitment window is open."
+                : IsDrivingPartyFinder ? "Your own listing is being updated. Try again in a moment."
                 : string.Empty;
             return why.Length == 0;
         }
 
-        private unsafe bool RecruitmentWindowOnScreen() => GetVisibleAddon("LookingForGroupCondition") != null;
+        /// <summary>One of the plugin's own sequences is working the Party Finder's windows.</summary>
+        private bool IsDrivingPartyFinder
+            => isRefreshExecuting || isEndingRecruitment || isCapturingListing
+                || currentStep is not (AutomationStep.Idle or AutomationStep.Done);
 
-        /// <summary>The tab and category the game's window was on when the read began.</summary>
-        private (byte Area, byte Category) listingReadFrom;
+        private unsafe bool PartyFinderListOnScreen() => GetVisibleAddon("LookingForGroup") != null;
+
+        /// <summary>How a read ended.</summary>
+        public enum ListingRead
+        {
+            /// <summary>Every page arrived.</summary>
+            Complete,
+
+            /// <summary>What arrived is worth showing, but it is not all of it.</summary>
+            Partial,
+
+            /// <summary>The moment was wrong, and will pass.</summary>
+            NotNow,
+
+            Failed,
+        }
 
         /// <summary>
-        /// Asks for every page of every category. Null when it got to the end; otherwise what stopped
-        /// it, and whether what arrived is still worth showing.
+        /// Asks for every page of every category, and says how that ended and why.
+        /// <paramref name="received"/> counts listings as they are handed over, which is what tells a
+        /// page that arrived from one the game gave up on.
         ///
         /// The game's own window may be open, and turns its pages along with the read. It is told to
         /// list again afterwards, so it ends on the tab the player had chosen.
         /// </summary>
-        public async Task<(bool Usable, string? Problem)> ReadAllListingsAsync()
+        public Task<(ListingRead Result, string? Why)> ReadAllListingsAsync(Func<int> received)
         {
+            var read = ReadListingPagesAsync(received);
+            listingRead = read;
+            return read;
+        }
+
+        private Task listingRead = Task.CompletedTask;
+        private volatile bool stopReadingListings;
+
+        /// <summary>For the unload: ends a read after the page that is on its way, which must not land
+        /// once <see cref="ReceiveListingsDetour"/> is gone.</summary>
+        public async Task StopReadingListingsAsync()
+        {
+            stopReadingListings = true;
             try
             {
-                return await ReadListingPagesAsync();
+                await listingRead.WaitAsync(ListingPageTimeout * 2);
+            }
+            catch (Exception ex)
+            {
+                pluginLog.Warning(ex, "[PF Board] A read did not end in time for the unload.");
+            }
+        }
+
+        private async Task<(ListingRead Result, string? Why)> ReadListingPagesAsync(Func<int> received)
+        {
+            bool sent = false;
+            try
+            {
+                receiveListingsHook!.Enable();
+                int restarts = 0;
+                for (int page = 0; page < MaxListingPages; page++)
+                {
+                    int before = received();
+                    var deadline = DateTime.UtcNow + ListingPageTimeout;
+                    var (state, why) = await framework.RunOnFrameworkThread(() => RequestListingPage(page));
+                    while (state == ListingRequest.NotYet && DateTime.UtcNow < deadline)
+                    {
+                        // One is already on its way, or the game dropped ours for coming too soon.
+                        await Task.Delay(250);
+                        (state, why) = await framework.RunOnFrameworkThread(() => RequestListingPage(page));
+                    }
+
+                    switch (state)
+                    {
+                        case ListingRequest.Refused:
+                            return (ListingRead.NotNow, why);
+                        case ListingRequest.NoMore:
+                            return (ListingRead.Complete, null);
+                        case ListingRequest.NotYet:
+                            return (ListingRead.Failed, "The game did not answer. Try again in a moment.");
+                        case ListingRequest.Interrupted:
+                            // The window asked for something else, and the pages that follow would be
+                            // that. From the top, but not for ever against somebody using it.
+                            if (++restarts > 2)
+                                return (ListingRead.Failed, "The Party Finder is being used. Refresh again when you are done.");
+                            page = -1;
+                            continue;
+                    }
+                    sent = true;
+
+                    if (!CanTurnListingPages)
+                    {
+                        await Task.Delay(2000);
+                        return (ListingRead.Partial, "Only the first 50 listings: this game version needs a plugin update.");
+                    }
+
+                    while (DateTime.UtcNow < deadline && await framework.RunOnFrameworkThread(ListingRequestPending))
+                        await Task.Delay(50);
+
+                    if (received() == before)
+                        return (ListingRead.Failed, "The game did not answer. Try again in a moment.");
+                }
+
+                return (ListingRead.Partial, "Not all of them: there were more pages than expected.");
             }
             finally
             {
-                if (await framework.RunOnFrameworkThread(PartyFinderListOnScreen))
+                // A page still on its way after a read that gave up is as dangerous as any other.
+                var until = DateTime.UtcNow + ListingPageTimeout;
+                while (DateTime.UtcNow < until && await framework.RunOnFrameworkThread(ListingRequestPending))
+                    await Task.Delay(100);
+                receiveListingsHook!.Disable();
+
+                if (sent && await framework.RunOnFrameworkThread(PartyFinderListOnScreen))
                 {
                     // Not on the heels of the last page: the game drops a request that is.
                     await Task.Delay(500);
@@ -94,8 +239,6 @@ namespace PfPresets
             }
         }
 
-        private unsafe bool PartyFinderListOnScreen() => GetVisibleAddon("LookingForGroup") != null;
-
         private unsafe void RelistPartyFinder()
         {
             var agent = AgentLookingForGroup.Instance();
@@ -103,56 +246,19 @@ namespace PfPresets
                 agent->RequestListingsUpdate();
         }
 
-        private async Task<(bool Usable, string? Problem)> ReadListingPagesAsync()
-        {
-            for (int page = 0; page < MaxListingPages; page++)
-            {
-                var deadline = DateTime.UtcNow + ListingPageTimeout;
-                while (true)
-                {
-                    var (state, why) = await framework.RunOnFrameworkThread(() => RequestListingPage(page));
-                    if (state == ListingRequest.Refused)
-                        return (false, why);
-                    if (state == ListingRequest.NoMore)
-                        return (true, null);
-                    if (state == ListingRequest.Sent)
-                        break;
-
-                    // The game drops a request that follows its last one too closely.
-                    if (DateTime.UtcNow >= deadline)
-                        return (false, "The game did not answer. Try again in a moment.");
-                    await Task.Delay(250);
-                }
-
-                if (listingRequestPendingOffset < 0)
-                {
-                    await Task.Delay(2000);
-                    return (true, "Only the first 50 listings: this game version needs a plugin update.");
-                }
-
-                while (await framework.RunOnFrameworkThread(ListingRequestPending))
-                {
-                    if (DateTime.UtcNow >= deadline)
-                        return (false, "The game did not answer. Try again in a moment.");
-                    await Task.Delay(50);
-                }
-            }
-
-            return (true, null);
-        }
-
         private enum ListingRequest
         {
             Sent,
             NotYet,
             NoMore,
+            Interrupted,
             Refused,
         }
 
         private unsafe (ListingRequest State, string Why) RequestListingPage(int page)
         {
             // Asked before every page, so a zone change or a listing being posted ends it.
-            if (disposed)
+            if (stopReadingListings)
                 return (ListingRequest.Refused, string.Empty);
             if (!CanReadListings(out string why))
                 return (ListingRequest.Refused, why);
@@ -161,47 +267,69 @@ namespace PfPresets
             if (agent == null || agent->InfoProxyCrossRealm == null)
                 return (ListingRequest.Refused, "The Party Finder is not available right now.");
 
+            if (ListingRequestPending())
+                return (ListingRequest.NotYet, string.Empty);
+
+            var proxy = (byte*)agent->InfoProxyCrossRealm;
             if (page > 0)
             {
-                // The player picked another tab in the game's window, and the pages that follow would
-                // be that tab's. shortcut: a page turned by hand in these two seconds is not noticed
-                // and can leave fifty listings out; the next refresh has them.
-                if (listingReadFrom != (agent->SearchAreaTab, agent->CategoryTab))
-                    return (ListingRequest.Refused, "The Party Finder was changed while it was being read. Refresh again.");
+                if (*(ushort*)(proxy + listingRequestNumberOffset) != listingRequestNumber)
+                    return (ListingRequest.Interrupted, string.Empty);
+                if (*(short*)(proxy + listingCursorOffset) < 0)
+                    return (ListingRequest.NoMore, string.Empty);
 
-                // Zero means the page before this one was the last: the caller waited for it to land.
-                return (((delegate* unmanaged<void*, byte>)nextListingPage)(agent->InfoProxyCrossRealm) != 0
-                    ? ListingRequest.Sent : ListingRequest.NoMore, string.Empty);
+                var press = new AtkValue { Type = AtkValueType.Int, Int = NextPageEvent };
+                var result = new AtkValue();
+                agent->ReceiveEvent(&result, &press, 1, PartyFinderEventKind);
+            }
+            else
+            {
+                // The request takes the window's Data Centre / World / Private tab with it. Put back
+                // at once: the window opens where the player left it, and the pages after this one
+                // reuse the filter the game has already copied.
+                byte tab = agent->SearchAreaTab;
+                agent->SearchAreaTab = SearchAreaTabDataCentre;
+                agent->RequestCategoryListings(0);
+                agent->SearchAreaTab = tab;
+
+                if (!CanTurnListingPages)
+                    return (ListingRequest.Sent, string.Empty);
             }
 
-            // The request takes the window's Data Centre / World / Private tab with it. Put back at
-            // once: the window opens where the player left it, and the pages after this one reuse
-            // the filter the game has already copied.
-            byte tab = agent->SearchAreaTab;
-            listingReadFrom = (tab, agent->CategoryTab);
-            agent->SearchAreaTab = SearchAreaTabDataCentre;
-            bool accepted = agent->RequestCategoryListings(0);
-            agent->SearchAreaTab = tab;
-
-            return (accepted && (listingRequestPendingOffset < 0 || ListingRequestPending())
-                ? ListingRequest.Sent : ListingRequest.NotYet, string.Empty);
+            if (!ListingRequestPending())
+                return (ListingRequest.NotYet, string.Empty);
+            listingRequestNumber = *(ushort*)(proxy + listingRequestNumberOffset);
+            return (ListingRequest.Sent, string.Empty);
         }
 
         private unsafe bool ListingRequestPending()
         {
             var agent = AgentLookingForGroup.Instance();
-            return agent != null && agent->InfoProxyCrossRealm != null
-                && ((byte*)agent->InfoProxyCrossRealm)[listingRequestPendingOffset] != 0;
+            return CanTurnListingPages && agent != null && agent->InfoProxyCrossRealm != null
+                && ((byte*)agent->InfoProxyCrossRealm)[listingPendingOffset] != 0;
         }
 
-        /// <summary>Opens one listing in the game's own window, where it can be joined.</summary>
+        /// <summary>
+        /// Whether the listing in the game's detail window is this character's own.
+        ///
+        /// Asked before anything is pressed there. The same three buttons are Edit and End on your own
+        /// listing and Join Party and Send Tell on somebody else's.
+        /// </summary>
+        private unsafe bool OwnListingInDetail()
+        {
+            var agent = AgentLookingForGroup.Instance();
+            return agent != null && agent->LastViewedListing.LeaderContentId == playerState.ContentId;
+        }
+
+        /// <summary>Opens one listing in the game's own window, where it can be joined. Not while the
+        /// plugin is working that window for the player's own listing.</summary>
         public void OpenListing(ulong listingId)
             => framework.RunOnFrameworkThread(() =>
             {
                 unsafe
                 {
                     var agent = AgentLookingForGroup.Instance();
-                    if (agent != null && clientState.IsLoggedIn)
+                    if (agent != null && clientState.IsLoggedIn && !IsDrivingPartyFinder)
                         agent->OpenListing(listingId);
                 }
             });

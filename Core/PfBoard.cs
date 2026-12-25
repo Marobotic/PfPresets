@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.Gui.PartyFinder.Types;
 using Dalamud.Plugin.Services;
@@ -78,29 +79,46 @@ namespace PfPresets
         /// while it is being read arrives twice.</summary>
         private volatile Dictionary<ulong, PfBoardUpload>? incoming;
 
+        /// <summary>Listings handed over so far, counted however they turn out: how a read knows a
+        /// page arrived.</summary>
+        private int received;
+
+        /// <summary>Bumped when the list stops being this character's, so a read that is still
+        /// running does not bring it back.</summary>
+        private int generation;
+
         /// <summary>Reads every listing from the game. The old list stays up until the new one is
         /// complete, and after a read that failed.</summary>
         public void Refresh()
         {
+            int mine;
             lock (gate)
             {
                 if (incoming != null)
                     return;
                 incoming = new Dictionary<ulong, PfBoardUpload>();
+                mine = generation;
             }
 
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    var (usable, problem) = await automation.ReadAllListingsAsync().ConfigureAwait(false);
-                    if (usable)
+                    var (result, why) = await automation.ReadAllListingsAsync(() => Volatile.Read(ref received)).ConfigureAwait(false);
+                    lock (gate)
                     {
-                        lock (gate)
+                        if (mine != generation)
+                            return;
+                        if (result is PfAutomation.ListingRead.Complete or PfAutomation.ListingRead.Partial)
+                        {
                             Listings = incoming!.Values.ToList();
-                        ReadAt = DateTime.UtcNow;
+                            ReadAt = DateTime.UtcNow;
+                        }
+
+                        // With nothing read yet, a wrong moment is not worth saying: the tab reads by
+                        // itself as soon as it has passed.
+                        Problem = result == PfAutomation.ListingRead.NotNow && ReadAt == null ? null : why;
                     }
-                    Problem = problem;
                 }
                 catch (Exception ex)
                 {
@@ -118,13 +136,18 @@ namespace PfPresets
         /// with other duties unlocked.</summary>
         public void Clear()
         {
-            Listings = Array.Empty<PfBoardUpload>();
-            ReadAt = null;
-            Problem = null;
+            lock (gate)
+            {
+                generation++;
+                Listings = Array.Empty<PfBoardUpload>();
+                ReadAt = null;
+                Problem = null;
+            }
         }
 
         private void OnReceiveListing(IPartyFinderListing listing, IPartyFinderListingEventArgs args)
         {
+            Interlocked.Increment(ref received);
             try
             {
                 var upload = ToUpload(listing);

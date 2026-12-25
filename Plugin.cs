@@ -114,7 +114,8 @@ namespace PfPresets
                 this.objectTable,
                 targetManager,
                 condition,
-                sigScanner);
+                sigScanner,
+                interop);
 
             this.worldHelper = new WorldHelper(dataManager, pluginLog);
 
@@ -654,6 +655,7 @@ namespace PfPresets
         /// </summary>
         public async ValueTask DisposeAsync()
         {
+            await this.pfAutomation.StopReadingListingsAsync();
 #if PFP_RATINGS
             await this.meter.DisposeAsync();
 #endif

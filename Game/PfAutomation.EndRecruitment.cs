@@ -115,7 +115,7 @@ namespace PfPresets
                     unsafe
                     {
                         var addon = (AtkUnitBase*)(nint)gameGui.GetAddonByName("LookingForGroupDetail");
-                        if (addon == null || !addon->IsVisible)
+                        if (addon == null || !addon->IsVisible || !OwnListingInDetail())
                             return false;
 
                         var button = addon->GetComponentButtonById(EndRecruitmentButtonId);

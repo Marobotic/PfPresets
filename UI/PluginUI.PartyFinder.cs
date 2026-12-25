@@ -3,9 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Text.RegularExpressions;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Game.Gui.PartyFinder.Types;
 using Dalamud.Interface;
 
 namespace PfPresets
@@ -65,11 +63,10 @@ namespace PfPresets
             ImGui.Dummy(new Vector2(0, Space.Tight));
 
             var now = DateTime.UtcNow;
-            var up = board.Listings.Where(l => l.EndsAt > now).ToList();
-            var shown = FilterPfBoard(up);
+            var (up, shown) = ShownPfListings(board, now);
 
             if (board.ReadAt != null)
-                DrawPfBoardStatusLine(board, shown.Count, up.Count, width);
+                DrawPfBoardStatusLine(board, shown.Count, up, width);
 
             if (shown.Count == 0)
             {
@@ -79,8 +76,8 @@ namespace PfPresets
                     DrawPfBoardNotice(width, "Couldn't read the Party Finder", board.Problem, FontAwesomeIcon.ExclamationTriangle);
                 else if (board.ReadAt == null)
                     DrawPfBoardNotice(width, "Nothing read yet", why, FontAwesomeIcon.Binoculars);
-                else if (up.Count > 0)
-                    DrawPfBoardNotice(width, "No listings found", "Try another search.", FontAwesomeIcon.SearchMinus);
+                else if (up > 0)
+                    DrawPfBoardNotice(width, "No listings found", "Try another search. Private parties are not listed here.", FontAwesomeIcon.SearchMinus);
                 else
                     DrawPfBoardNotice(width, "No listings", "Nobody is recruiting right now.", FontAwesomeIcon.SearchMinus);
                 ImGui.Unindent(inset);
@@ -191,6 +188,25 @@ namespace PfPresets
             });
         }
 
+        /// <summary>What was last drawn, and what it was worked out from. Filtering and sorting a
+        /// few hundred listings every frame is most of what the tab would cost.</summary>
+        private (IReadOnlyList<PfBoardUpload>? From, string Search, DateTime At, int Up, List<PfBoardUpload> Shown) pfShown
+            = (null, string.Empty, default, 0, new());
+
+        /// <summary>How many listings are still up, and the ones to draw. Looked at again when the
+        /// list or the search changes, and every second for the ones that have run out.</summary>
+        private (int Up, List<PfBoardUpload> Shown) ShownPfListings(PfBoard board, DateTime now)
+        {
+            if (!ReferenceEquals(pfShown.From, board.Listings) || pfShown.Search != pfBoardSearch
+                || now - pfShown.At > TimeSpan.FromSeconds(1))
+            {
+                var from = board.Listings;
+                var up = from.Where(l => l.EndsAt > now).ToList();
+                pfShown = (from, pfBoardSearch, now, up.Count, FilterPfBoard(up));
+            }
+            return (pfShown.Up, pfShown.Shown);
+        }
+
         /// <summary>The listings the search leaves, freshest first as the game orders them, with the
         /// ones this character has not unlocked at the end. Every word typed has to match
         /// somewhere, in any order: "m4s prog" finds the comment and the duty together.</summary>
@@ -235,7 +251,10 @@ namespace PfPresets
             Vector2 after = ImGui.GetCursorScreenPos();
             ImGui.SetCursorScreenPos(after + new Vector2(0, MathF.Max(0f, PfRowGap - ImGui.GetStyle().ItemSpacing.Y)));
 
-            if (clicked)
+            // Not during a read, which goes through the same list a listing is opened from.
+            bool opens = !Board!.Reading;
+            hot &= opens;
+            if (clicked && opens)
                 pfAutomation.OpenListing(listing.Id);
             if (!ImGui.IsRectVisible(min, max))
                 return;
@@ -502,10 +521,13 @@ namespace PfPresets
 
         private readonly Dictionary<(int, int, int), (bool Locked, DateTime At)> pfUnlockCache = new();
 
-        /// <summary>The category's name out of Dalamud's own enum, spaced into words.</summary>
+        /// <summary>The category's name as the game's own dropdown has it. The listing carries it as a
+        /// flag, in the dropdown's order.</summary>
         private static string PfCategoryName(int category)
-            => category == 0 ? string.Empty
-                : Regex.Replace(((DutyCategory)category).ToString(), "(?<=[a-z])(?=[A-Z])", " ");
+        {
+            int index = category <= 0 ? 0 : BitOperations.TrailingZeroCount((uint)category);
+            return index < DutyCategories.Names.Length ? DutyCategories.Names[index] : string.Empty;
+        }
     }
 }
 #endif
