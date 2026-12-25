@@ -339,6 +339,8 @@ public sealed class EncounterManager {
                 if (IsPerson(who, owner)) lastHitBy[victim] = (owner, timeUtc);
             }
             if (dealt) {
+                if (ownerSide == Side.Ally && !zone.IsPvP) AddEnemyTaken(target, amount); // boss name; PvP has none
+                if ((flags & HitFlags.LimitBreak) != 0) return;
                 var t = Get(who, owner);
                 t.Damage += amount;
                 if (countsAsHit) {
@@ -350,7 +352,6 @@ public sealed class EncounterManager {
                     if (crit && dh) t.CritDirectHits++;
                 }
                 t.DamageActions.Add(key, amount, flags);
-                if (ownerSide == Side.Ally && !zone.IsPvP) AddEnemyTaken(target, amount); // boss name; PvP has none
             }
         }
 
