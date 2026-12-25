@@ -210,7 +210,7 @@ namespace PfPresets
 
             string title = isNewPreset ? "New preset" : "Edit preset";
 
-            if (!BeginSheet("Editor", title, 700f))
+            if (!BeginSheet("Editor", title, 780f, 880f))
                 return;
 
             try
@@ -410,7 +410,7 @@ namespace PfPresets
             {
                 ImGui.Indent(20);
                 PushFramedInput();
-                ImGui.SetNextItemWidth(100);
+                ImGui.SetNextItemWidth(160);
                 ImGui.InputInt("##AvgIL", ref editorAvgItemLv, 1, 10);
                 editorAvgItemLv = Math.Clamp(editorAvgItemLv, 1, 9999);
                 PopFramedInput();
