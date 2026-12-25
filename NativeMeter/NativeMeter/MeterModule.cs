@@ -295,6 +295,9 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
 
     public bool IsWindowOpen => battleRecord?.IsOpen == true;
 
+    /// <summary>False when a game update has moved the function every hit goes through: the meter runs, and stays empty.</summary>
+    public bool ReadsDamage => tracker?.ActionEffectHooked == true;
+
     /// <summary>
     /// For the settings page, each frame while it waits for a new hotkey: takes the keys being pressed. Escape keeps
     /// the current hotkey, Delete turns it off. True once that has happened.

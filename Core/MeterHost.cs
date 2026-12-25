@@ -61,7 +61,7 @@ namespace PfPresets
         /// <summary>Whether the meter is up. Not the same as switched on: starting takes a moment, and can fail.</summary>
         public bool Running { get; private set; }
 
-        /// <summary>Why the meter is not up although it is switched on, for the settings page. Empty when all is well.</summary>
+        /// <summary>What is wrong with a meter that is switched on, for the settings page. Empty when all is well.</summary>
         public string Problem { get; private set; } = string.Empty;
 
         public bool IsWindowOpen => meter?.IsWindowOpen == true;
@@ -168,6 +168,9 @@ namespace PfPresets
             }
 
             meter.AddCommands();
+            if (!meter.ReadsDamage)
+                Problem = "The meter can't read any damage since the last game update, so it stays empty. It needs an "
+                    + "update of PF Analysis.";
         }
 
         private async Task StopMeterAsync()
