@@ -1550,7 +1550,7 @@ namespace PfPresets
 
             float lineHeight = ImGui.GetTextLineHeight();
             Vector2 origin = ImGui.GetCursorScreenPos();
-            float height = MathF.Max(trackH, lineHeight);
+            float height = MathF.Max(trackH + 4f, lineHeight); // so switches under each other do not touch
 
             ImGui.InvisibleButton($"##toggle{id}", new Vector2(trackW, height));
             bool clicked = ImGui.IsItemClicked();

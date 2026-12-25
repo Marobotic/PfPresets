@@ -981,7 +981,6 @@ namespace PfPresets
             }
 
             float nameRoom = textWidth - (nameX - textX) - (under ? 0f : worldW + 8f);
-            Vector2 worldAt;
 
             // Cut to fit and measured BEFORE the hot spot is placed, because the hot spot has to
             // be the width of the text actually drawn - a target sized to the untruncated name
@@ -992,7 +991,7 @@ namespace PfPresets
                 name = Truncate(shown, nameRoom);
                 nameW = ImGui.CalcTextSize(name).X;
             }
-            worldAt = under
+            Vector2 worldAt = under
                 ? new Vector2(nameX, topY + nameH + 1f)
                 : new Vector2(nameX + nameW + 8f, topY + (nameH - smallH) * 0.5f);
 
