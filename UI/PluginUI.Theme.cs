@@ -480,6 +480,8 @@ namespace PfPresets
 
         private void DisposeScaleFonts()
         {
+            commentFont?.Dispose();
+            commentFont = null;
             iconSmallFont?.Dispose();
             iconRowFont?.Dispose();
             iconSmallFont = iconRowFont = null;

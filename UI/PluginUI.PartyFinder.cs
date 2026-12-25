@@ -23,10 +23,13 @@ namespace PfPresets
         private const float PfRowPad = 10f;
         private const float PfRowGap = 6f;
         private const float PfRowIcon = 34f;
-        private const float PfSeat = 18f;
+        private const float PfSeat = 20f;
         private const float PfSeatGap = 1f;
-        private const float AllianceBadge = 16f, AllianceBadgeGap = 3f;
+        private const float AllianceBadge = 20f, AllianceBadgeGap = 3f;
         private const int PfCommentLines = 2;
+
+        /// <summary>From this row width on, the seats fit beside the recruiter's name.</summary>
+        private const float PfSeatsBesideFrom = 560f;
 
         /// <summary>How opaque a seat nobody is in is drawn: dimmer than a filled one, so what is
         /// taken and what is open read apart at a glance.</summary>
@@ -37,7 +40,7 @@ namespace PfPresets
         /// <summary>Each listing's comment, wrapped to the width it was last drawn at. Wrapping
         /// measures text over and over, and there are a couple of hundred of these.</summary>
         private readonly Dictionary<ulong, List<string>> pfWrapped = new();
-        private (DateTime? ReadAt, float Width) pfWrappedFor;
+        private (DateTime? ReadAt, float Width, bool FontReady) pfWrappedFor;
 
         private void DrawPartyFinderTab()
         {
@@ -66,6 +69,12 @@ namespace PfPresets
             var (up, shown) = ShownPfListings(board, now);
 
             if (board.ReadAt != null)
+            {
+                DrawPfCategoryBar(width);
+                ImGui.Dummy(new Vector2(0, Space.Tight));
+            }
+
+            if (board.ReadAt != null)
                 DrawPfBoardStatusLine(board, shown.Count, up, width);
 
             if (shown.Count == 0)
@@ -77,7 +86,7 @@ namespace PfPresets
                 else if (board.ReadAt == null)
                     DrawPfBoardNotice(width, "Nothing read yet", why, FontAwesomeIcon.Binoculars);
                 else if (up > 0)
-                    DrawPfBoardNotice(width, "No listings found", "Try another search. Private parties are not listed here.", FontAwesomeIcon.SearchMinus);
+                    DrawPfBoardNotice(width, "No listings found", "Try another search or category. Private parties are not listed here.", FontAwesomeIcon.SearchMinus);
                 else
                     DrawPfBoardNotice(width, "No listings", "Nobody is recruiting right now.", FontAwesomeIcon.SearchMinus);
                 ImGui.Unindent(inset);
@@ -88,9 +97,11 @@ namespace PfPresets
             try
             {
                 float rowW = ImGui.GetContentRegionAvail().X;
-                if (pfWrappedFor != (board.ReadAt, rowW))
+                // A face still being built measures as another one, so what was wrapped then goes too.
+                var wrapFor = (board.ReadAt, rowW, CommentFont.Available);
+                if (pfWrappedFor != wrapFor)
                 {
-                    pfWrappedFor = (board.ReadAt, rowW);
+                    pfWrappedFor = wrapFor;
                     pfWrapped.Clear();
                 }
                 foreach (var listing in shown)
@@ -139,7 +150,7 @@ namespace PfPresets
         /// got; after one that went wrong, why.</summary>
         private void DrawPfBoardStatusLine(PfBoard board, int shown, int total, float width)
         {
-            string count = pfBoardSearch.Trim().Length > 0 ? $"{shown} of {total} listings" : $"{total} listings";
+            string count = shown != total ? $"{shown} of {total} listings" : $"{total} listings";
             string when = board.Reading ? $"reading, {board.ReadingCount} so far"
                 : $"updated {PfAgo(DateTime.UtcNow - board.ReadAt!.Value)}";
 
@@ -188,23 +199,145 @@ namespace PfPresets
             });
         }
 
+        /// <summary>The category being shown, by its place in the game's own list; -1 for all.</summary>
+        private int pfCategory = -1;
+
+        /// <summary>How many of the listings the search leaves are in each category.</summary>
+        private readonly int[] pfCategoryCounts = new int[DutyCategories.Names.Length];
+
         /// <summary>What was last drawn, and what it was worked out from. Filtering and sorting a
         /// few hundred listings every frame is most of what the tab would cost.</summary>
-        private (IReadOnlyList<PfBoardUpload>? From, string Search, DateTime At, int Up, List<PfBoardUpload> Shown) pfShown
-            = (null, string.Empty, default, 0, new());
+        private (IReadOnlyList<PfBoardUpload>? From, string Search, int Category, DateTime At, int Up, int Found, List<PfBoardUpload> Shown) pfShown
+            = (null, string.Empty, -1, default, 0, 0, new());
 
         /// <summary>How many listings are still up, and the ones to draw. Looked at again when the
-        /// list or the search changes, and every second for the ones that have run out.</summary>
+        /// list, the search or the category changes, and every second for the ones that have run
+        /// out.</summary>
         private (int Up, List<PfBoardUpload> Shown) ShownPfListings(PfBoard board, DateTime now)
         {
             if (!ReferenceEquals(pfShown.From, board.Listings) || pfShown.Search != pfBoardSearch
-                || now - pfShown.At > TimeSpan.FromSeconds(1))
+                || pfShown.Category != pfCategory || now - pfShown.At > TimeSpan.FromSeconds(1))
             {
                 var from = board.Listings;
                 var up = from.Where(l => l.EndsAt > now).ToList();
-                pfShown = (from, pfBoardSearch, now, up.Count, FilterPfBoard(up));
+                var found = FilterPfBoard(up);
+
+                Array.Clear(pfCategoryCounts);
+                foreach (var l in found)
+                    pfCategoryCounts[PfCategoryOf(l)]++;
+
+                pfShown = (from, pfBoardSearch, pfCategory, now, up.Count, found.Count,
+                    pfCategory < 0 ? found : found.Where(l => PfCategoryOf(l) == pfCategory).ToList());
             }
             return (pfShown.Up, pfShown.Shown);
+        }
+
+        /// <summary>
+        /// The game's own category images with how many listings each has, wrapping onto as many
+        /// lines as they need. The one being shown says its name as well.
+        ///
+        /// Only categories somebody is recruiting for: sixteen images, most of them over a zero, is
+        /// a wall to look through for the four that matter.
+        /// </summary>
+        private void DrawPfCategoryBar(float width)
+        {
+            const float gap = 6f;
+            Vector2 start = ImGui.GetCursorScreenPos();
+            Vector2 at = start;
+
+            void Chip(int category, int count)
+            {
+                float w = PfCategoryChipWidth(category, count);
+                if (at.X > start.X && at.X + w > start.X + width)
+                    at = new Vector2(start.X, at.Y + PfChipH + gap);
+                if (DrawPfCategoryChip(category, count, at, w))
+                    pfCategory = category;
+                at.X += w + gap;
+            }
+
+            Chip(-1, pfShown.Found);
+            for (int i = 1; i < pfCategoryCounts.Length; i++)
+            {
+                if (pfCategoryCounts[i] > 0 || pfCategory == i)
+                    Chip(i, pfCategoryCounts[i]);
+            }
+
+            // Listings for no duty at all - house parties, sales, chat - last, as in the game.
+            if (pfCategoryCounts[0] > 0 || pfCategory == 0)
+                Chip(0, pfCategoryCounts[0]);
+
+            ImGui.SetCursorScreenPos(start);
+            ImGui.Dummy(new Vector2(width, at.Y + PfChipH - start.Y));
+        }
+
+        private const float PfChipH = 34f;
+        private const float PfChipIcon = 24f;
+        private const float PfChipPad = 8f;
+
+        private static string PfChipName(int category) => category < 0 ? "All" : DutyCategories.Names[category];
+
+        /// <summary>The name is written on All, and on whichever is chosen.</summary>
+        private bool PfChipNamed(int category) => category < 0 || category == pfCategory;
+
+        private float PfCategoryChipWidth(int category, int count)
+        {
+            float w = PfChipPad * 2f + (category >= 0 ? PfChipIcon + 6f : 0f);
+            using (UiSegmentFont.Push())
+                w += ImGui.CalcTextSize(PfChipNamed(category) ? $"{PfChipName(category)}  {count}" : count.ToString()).X;
+            return w;
+        }
+
+        private bool DrawPfCategoryChip(int category, int count, Vector2 min, float width)
+        {
+            var size = new Vector2(width, PfChipH);
+            ImGui.SetCursorScreenPos(min);
+            bool clicked = ImGui.InvisibleButton($"##pfcat{category}", size);
+            bool hot = ImGui.IsItemHovered();
+            bool chosen = pfCategory == category;
+            if (hot && !chosen)
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                PaddedTooltip(PfChipName(category));
+            }
+
+            var dl = ImGui.GetWindowDrawList();
+            dl.AddRectFilled(min, min + size, ImGui.ColorConvertFloat4ToU32(
+                chosen ? Accent : hot ? FbNeutral800 : FbCard), Radius.Control);
+            if (!chosen)
+                dl.AddRect(min, min + size, ImGui.ColorConvertFloat4ToU32(FbBorder), Radius.Control, ImDrawFlags.None, 1f);
+
+            float x = min.X + PfChipPad;
+            if (category >= 0)
+            {
+                var iMin = new Vector2(x, min.Y + (PfChipH - PfChipIcon) * 0.5f);
+                if (GetCategoryIcon(category) is not 0 and var icon && TryGetIconHandle(icon, out var image))
+                    dl.AddImage(image, iMin, iMin + new Vector2(PfChipIcon));
+                else
+                    DrawGlyphAtOn(dl, FontAwesomeIcon.Users, iMin, PfChipIcon, chosen ? FbWhite : FbSlate400, UiIconRow);
+                x += PfChipIcon + 6f;
+            }
+
+            using (UiSegmentFont.Push())
+            {
+                float y = min.Y + (PfChipH - ImGui.GetTextLineHeight()) * 0.5f;
+                if (PfChipNamed(category))
+                {
+                    string name = $"{PfChipName(category)}  ";
+                    dl.AddText(new Vector2(x, y), ImGui.ColorConvertFloat4ToU32(FbWhite), name);
+                    x += ImGui.CalcTextSize(name).X;
+                }
+                dl.AddText(new Vector2(x, y), ImGui.ColorConvertFloat4ToU32(
+                    chosen ? FbWhite with { W = 0.8f } : FbSlate400), count.ToString());
+            }
+
+            return clicked;
+        }
+
+        /// <summary>A listing's category as its place in the game's own list, 0 for none.</summary>
+        private static int PfCategoryOf(PfBoardUpload listing)
+        {
+            int index = listing.Category <= 0 ? 0 : BitOperations.TrailingZeroCount((uint)listing.Category);
+            return index < DutyCategories.Names.Length ? index : 0;
         }
 
         /// <summary>The listings the search leaves, freshest first as the game orders them, with the
@@ -225,8 +358,10 @@ namespace PfPresets
             => $"{PfDutyName(l)}\n{l.Description}\n{l.LeaderName}\n{l.LeaderWorld}\n{l.CreatedWorld}\n{l.DataCentre}";
 
         /// <summary>
-        /// One listing: the category's image, the duty and its tag with the time left, the recruiter
-        /// with the seats, and the comment under them. Click opens it in the game's own window.
+        /// One listing: the category's image, the duty and its tag with the time left, the recruiter,
+        /// the seats and the comment. The seats share the recruiter's line where there is room for
+        /// both, and get one of their own on the phone layout rather than cut a name short. Click
+        /// opens it in the game's own window.
         /// </summary>
         private void DrawPfRow(PfBoardUpload listing, float width, DateTime now)
         {
@@ -236,13 +371,15 @@ namespace PfPresets
             if (!pfWrapped.TryGetValue(listing.Id, out var comment))
                 pfWrapped[listing.Id] = comment = WrapCommentInFace(listing.Description.Replace('\n', ' '), textW, PfCommentLines);
 
+            bool seatsBeside = width >= PfSeatsBesideFrom;
             float titleH, helpH;
-            using (UiBodyFont.Push())
+            using (UiSegmentFont.Push())
                 titleH = ImGui.GetTextLineHeight();
             using (UiHelpFont.Push())
                 helpH = MathF.Max(ImGui.GetTextLineHeight(), PfSeat);
+            float seatsH = seatsBeside ? 0f : PfSeat + 6f;
             float commentH = comment.Count > 0 ? 4f + comment.Count * CommentLineHeight() : 0f;
-            float rowH = PfRowPad * 2f + MathF.Max(PfRowIcon, titleH + 3f + helpH + commentH);
+            float rowH = PfRowPad * 2f + MathF.Max(PfRowIcon, titleH + 3f + helpH + seatsH + commentH);
 
             Vector2 min = ImGui.GetCursorScreenPos();
             Vector2 max = min + new Vector2(width, rowH);
@@ -293,8 +430,10 @@ namespace PfPresets
             }
 
             var tag = PfListingTag(listing);
-            float tagW = tag is { } t ? PfTagSize(t.Text).X + 8f : 0f;
-            using (UiBodyFont.Push())
+            // Beside the duty where the row is wide; on the phone layout it goes with the seats, and the
+            // duty has the line to itself.
+            float tagW = seatsBeside && tag is { } t ? PfTagSize(t.Text).X + 8f : 0f;
+            using (UiSegmentFont.Push())
             {
                 float tx = x;
                 if (listing.Beginners)
@@ -302,7 +441,7 @@ namespace PfPresets
                 string name = Fit(duty, right - tx - tagW);
                 dl.AddText(new Vector2(tx, y), ImGui.ColorConvertFloat4ToU32(hot ? Accent : FbWhite), name);
                 tx += ImGui.CalcTextSize(name).X;
-                if (tag is { } shown)
+                if (seatsBeside && tag is { } shown)
                     DrawPfTag(dl, new Vector2(tx + 8f, y + (titleH - PfTagSize(shown.Text).Y) * 0.5f), shown.Text, shown.Colour);
             }
             y += titleH + 3f;
@@ -312,15 +451,35 @@ namespace PfPresets
             float seatsW = listing.Parties > 1
                 ? Math.Min(listing.Parties, AllianceLetters.Length) * (AllianceBadge + AllianceBadgeGap) - AllianceBadgeGap
                 : PfSeatCount(listing) * (PfSeat + PfSeatGap) - PfSeatGap;
-            DrawPfSeats(dl, listing, new Vector2(right - seatsW, y));
+            if (seatsBeside)
+                DrawPfSeats(dl, listing, new Vector2(right - seatsW, y));
             using (UiHelpFont.Push())
             {
-                string who = $"{DisplayName(listing.LeaderName)} @ {listing.LeaderWorld}"
-                    + (listing.MinIlvl > 0 ? $"  i{listing.MinIlvl}" : string.Empty);
-                dl.AddText(new Vector2(x, y + (helpH - ImGui.GetTextLineHeight()) * 0.5f),
-                    ImGui.ColorConvertFloat4ToU32(FbSlate400), Fit(who, right - seatsW - 10f - x));
+                string who = $"{DisplayName(listing.LeaderName)} @ {listing.LeaderWorld}";
+                string ilvl = listing.MinIlvl > 0 ? $"i{listing.MinIlvl}" : string.Empty;
+                float ty = y + (helpH - ImGui.GetTextLineHeight()) * 0.5f;
+                uint ink = ImGui.ColorConvertFloat4ToU32(FbSlate400);
+                float ilvlW = ilvl.Length > 0 ? ImGui.CalcTextSize(ilvl).X + 12f : 0f;
+                float whoRight = seatsBeside ? right - seatsW - 12f : right;
+                string shown = Fit(who, whoRight - x - ilvlW);
+                dl.AddText(new Vector2(x, ty), ink, shown);
+                if (ilvl.Length > 0)
+                    dl.AddText(new Vector2(seatsBeside ? x + ImGui.CalcTextSize(shown).X + 12f : right - ilvlW + 12f, ty), ink, ilvl);
             }
-            y += helpH + 4f;
+            y += helpH;
+
+            if (!seatsBeside)
+            {
+                y += 4f;
+                DrawPfSeats(dl, listing, new Vector2(x, y));
+                if (tag is { } below)
+                {
+                    Vector2 size = PfTagSize(below.Text);
+                    DrawPfTag(dl, new Vector2(right - size.X, y + (PfSeat - size.Y) * 0.5f), below.Text, below.Colour);
+                }
+                y += PfSeat + 2f;
+            }
+            y += 4f;
 
             // ── The comment, in the face that has the game's own symbols - see CommentFont ──
             if (comment.Count > 0)
@@ -458,7 +617,7 @@ namespace PfPresets
         private Vector2 PfTagSize(string text)
         {
             using (UiHelpFont.Push())
-                return ImGui.CalcTextSize(text.ToUpperInvariant()) + new Vector2(12f, 3f);
+                return ImGui.CalcTextSize(text) + new Vector2(12f, 3f);
         }
 
         private void DrawPfTag(ImDrawListPtr dl, Vector2 min, string text, Vector4 tint)
@@ -467,7 +626,7 @@ namespace PfPresets
             dl.AddRectFilled(min, min + size, ImGui.ColorConvertFloat4ToU32(tint with { W = 0.15f }), Radius.Chip);
             dl.AddRect(min, min + size, ImGui.ColorConvertFloat4ToU32(tint with { W = 0.3f }), Radius.Chip, ImDrawFlags.None, 1f);
             using (UiHelpFont.Push())
-                dl.AddText(min + new Vector2(6f, 1.5f), ImGui.ColorConvertFloat4ToU32(tint), text.ToUpperInvariant());
+                dl.AddText(min + new Vector2(6f, 1.5f), ImGui.ColorConvertFloat4ToU32(tint), text);
         }
 
         /// <summary>The game's New Adventurer sprout before a listing that welcomes beginners, as
@@ -497,8 +656,7 @@ namespace PfPresets
                 return !ListingLockedHere(listing) ? specific
                     : config.ShowLockedDutyNames ? $"{specific} (Locked Duty)" : "Locked Duty";
 
-            string category = PfCategoryName(listing.Category);
-            return category.Length > 0 ? category : "None";
+            return DutyCategories.Names[PfCategoryOf(listing)];
         }
 
         /// <summary>
@@ -521,13 +679,6 @@ namespace PfPresets
 
         private readonly Dictionary<(int, int, int), (bool Locked, DateTime At)> pfUnlockCache = new();
 
-        /// <summary>The category's name as the game's own dropdown has it. The listing carries it as a
-        /// flag, in the dropdown's order.</summary>
-        private static string PfCategoryName(int category)
-        {
-            int index = category <= 0 ? 0 : BitOperations.TrailingZeroCount((uint)category);
-            return index < DutyCategories.Names.Length ? DutyCategories.Names[index] : string.Empty;
-        }
     }
 }
 #endif

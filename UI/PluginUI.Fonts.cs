@@ -226,10 +226,7 @@ namespace PfPresets
         /// A face added anywhere in the plugin belongs on this list. One that is left off still
         /// works; it just brings its flash back with it.
         ///
-        /// THE LIST IS EVERY HANDLE THIS PLUGIN OWNS. CommentFont is the one accessor deliberately
-        /// absent, and it is not an omission: it is Dalamud's own DefaultFontHandle, which we
-        /// borrow rather than build, so there is nothing here to warm. Anything else that turns up
-        /// missing from this list is a bug.
+        /// THE LIST IS EVERY HANDLE THIS PLUGIN OWNS. Anything that turns up missing from it is a bug.
         /// </summary>
         internal void PreloadFonts()
         {
@@ -239,7 +236,7 @@ namespace PfPresets
                 _ = UiPersonFont; _ = UiCaptionFont; _ = UiTitleFont; _ = UiHeadingFont;
                 _ = UiNameFont; _ = UiRowNameFont; _ = UiPillFont; _ = UiSegmentFont;
                 _ = UiBodyFont; _ = UiLabelFont; _ = UiHelpFont;
-                _ = UiIconSmall; _ = UiIconRow;
+                _ = UiIconSmall; _ = UiIconRow; _ = CommentFont;
 
                 // The onboarding's own faces. It is the first thing a new install sees, and the
                 // one surface with nothing before it to have warmed the atlas.

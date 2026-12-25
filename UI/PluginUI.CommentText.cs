@@ -49,7 +49,16 @@ namespace PfPresets
         /// in the current face, so a caller that pushed for the draw and not the measure would wrap
         /// to one width and paint at another.
         /// </summary>
-        private IFontHandle CommentFont => pluginInterface.UiBuilder.DefaultFontHandle;
+        private IFontHandle CommentFont
+            => commentFont ??= pluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(tk =>
+                tk.OnPreBuild(pre => pre.AddDalamudDefaultFont(
+                    MathF.Max(pluginInterface.UiBuilder.DefaultFontSpec.SizePx, CommentLinePx))));
+
+        private IFontHandle? commentFont;
+
+        /// <summary>The default face at its default size has letters of about 13. This is the line
+        /// height that makes them 14; somebody who has set Dalamud's font larger keeps theirs.</summary>
+        private const float CommentLinePx = 18f;
 
         /// <summary>The height of one line of comment, in the face comments are set in.</summary>
         private float CommentLineHeight()
