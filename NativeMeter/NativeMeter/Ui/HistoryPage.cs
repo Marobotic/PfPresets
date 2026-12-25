@@ -19,7 +19,7 @@ namespace NativeMeter.Ui;
 /// </summary>
 public sealed class HistoryPage : ResNode {
     /// <summary>The window while this page is open: wider than the player list, for the duty names.</summary>
-    public static readonly Vector2 WindowSize = new(560.0f, 668.0f);
+    public static readonly Vector2 WindowSize = new(560.0f, 676.0f);
 
     private const float TabsTop = 38.0f;
     private const float StepperTop = 74.0f;
@@ -449,7 +449,7 @@ public sealed class EraseQuestion : ResNode {
         asked.String = question;
         what.SetFitted(subject, Width);
         details.SetFitted(more, Width);
-        note.String = "Erased battles are deleted from this computer. There is no way to get them back.";
+        note.String = $"This deletes {(battles.Count == 1 ? "it" : "them")} from this computer. There is no undo.";
         yes.String = battles.Count == 1 ? "Erase it" : $"Erase {battles.Count:N0}";
         no.String = battles.Count == 1 ? "Keep it" : "Keep them";
         yes.IsEnabled = no.IsEnabled = true;
