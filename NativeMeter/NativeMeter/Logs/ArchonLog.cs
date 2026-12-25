@@ -24,9 +24,10 @@ public sealed record ArchonNews(DateTime? BeganUtc, string Site, DateTime? Repor
 /// <summary>
 /// Reads Archon's log file, which nobody has promised to keep as it is. The lines are the ones two other tools go by
 /// (github.com/Danpiel/cr-sidekick and github.com/tyujrtuy/archon-batch-upload, for Archon 9.7.90). When they are not
-/// there, nothing is said.
+/// there, nothing is said. One thread at a time.
 /// </summary>
-public static partial class ArchonLog {
+/// <param name="settings">Where programs keep their settings: AppData on Windows, .config on Linux.</param>
+public sealed partial class ArchonLog(string settings) {
     private const int Newest = 3; // a day's file, or the next part of it
 
     [GeneratedRegex(@"^archon[\w-]*-\d{4}-\d\d-\d\d\.\d+\.log$", RegexOptions.IgnoreCase)]
@@ -41,15 +42,23 @@ public static partial class ArchonLog {
     [GeneratedRegex(@"Report code: ([A-Za-z0-9]+)")]
     private static partial Regex Report { get; }
 
-    /// <param name="settings">Where programs keep their settings: AppData on Windows, .config on Linux.</param>
-    public static ArchonNews Read(string settings) {
+    private ArchonNews news = ArchonNews.None;
+    private string seen = string.Empty;
+
+    /// <summary>What it says now. Only read again when there is more in it.</summary>
+    public ArchonNews Read() {
         if (!Directory.Exists(settings)) return ArchonNews.None;
         var files = Directory.EnumerateDirectories(settings, "Archon*")
             .Select(app => Path.Combine(app, "logs")).Where(Directory.Exists)
             .SelectMany(logs => new DirectoryInfo(logs).EnumerateFiles("archon*.log"))
             .Where(file => Name.IsMatch(file.Name))
-            .OrderByDescending(file => file.LastWriteTimeUtc).Take(Newest).Reverse();
-        return Read(files.SelectMany(LinesOf));
+            .OrderByDescending(file => file.LastWriteTimeUtc).Take(Newest).Reverse().ToList();
+        // Its folder can be behind about a file that is open, see WatchedLog.
+        var now = string.Join('|', files.Select(file => $"{file.FullName} {new FileInfo(file.FullName).Length}"));
+        if (now == seen) return news;
+        news = Read(files.SelectMany(LinesOf));
+        seen = now;
+        return news;
     }
 
     internal static ArchonNews Read(IEnumerable<string> lines) {

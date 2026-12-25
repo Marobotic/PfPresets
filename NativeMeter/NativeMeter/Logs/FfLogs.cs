@@ -28,6 +28,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     private readonly OSPlatform system = Util.GetHostPlatform();
     private readonly CancellationTokenSource stop = new();
     private readonly LogList list = new();
+    private readonly ArchonLog archon = new(Archon.SettingsFolder(Util.GetHostPlatform()));
     private readonly object gate = new();
     private Task look = Task.CompletedTask, work = Task.CompletedTask, reading = Task.CompletedTask;
     private DateTime nextLook, readAt;
@@ -58,7 +59,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
             try {
                 Files = list.Look(DateTime.UtcNow, logFolder(), pluginConfigs);
                 if (system != OSPlatform.OSX) Installed = Archon.Find(system) is not null;
-                News = ArchonLog.Read(Archon.SettingsFolder(system));
+                News = archon.Read();
             } catch (Exception ex) {
                 if (!complained) log.Warning(ex, "[FFLogs] Could not look for logs or for Archon");
                 complained = true;
@@ -70,7 +71,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     public IReadOnlyList<LogDuty>? FightsOf(LogFile file) {
         var another = file.Path != read?.Path;
         if (another || (file.Length != read!.Length && reading.IsCompleted && DateTime.UtcNow - readAt > ReadEvery)) {
-            var mine = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            var mine = new CancellationTokenSource();
             lock (gate) {
                 stopReading?.Cancel();
                 stopReading = mine;
@@ -105,11 +106,13 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     public void SignIn() => Do(() => Archon.SignIn(system, Util.OpenLink));
 
     /// <summary>Has Archon upload a whole log, or go on <paramref name="live"/> with the one being written.</summary>
-    /// <returns>What the player has to choose there should it not do so by itself. For the clipboard, and the same goes for the other one.</returns>
-    public string Upload(LogFile file, bool live) {
+    /// <returns>
+    /// What the player has to choose there should it not do so by itself. For the clipboard. Null when the last button is
+    /// still at work. The same goes for the other one.
+    /// </returns>
+    public string? Upload(LogFile file, bool live) {
         var path = live ? Path.GetDirectoryName(file.Path)! : file.Path;
-        Do(() => Archon.Upload(path, live, system, Util.OpenLink));
-        return Outside(path);
+        return Do(() => Archon.Upload(path, live, system, Util.OpenLink)) ? Outside(path) : null;
     }
 
     /// <summary>
@@ -117,7 +120,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     /// If a duty has other fights as well, the player has to leave those out over there.
     /// </summary>
     /// <param name="chosen">When the fights started.</param>
-    public string Upload(LogFile file, IReadOnlySet<DateTime> chosen) {
+    public string? Upload(LogFile file, IReadOnlySet<DateTime> chosen) {
         var all = duties ?? [];
         var picked = all.Where(d => d.Fights.Any(f => chosen.Contains(f.StartUtc))).ToList();
         var whole = picked.All(d => d.Fights.All(f => chosen.Contains(f.StartUtc)));
@@ -125,7 +128,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
 
         var name = $"{Path.GetFileNameWithoutExtension(file.Path)} {(picked.Count == 1 ? picked[0].Name : $"{picked.Count} duties")} {DateTime.Now:HHmmss}.log";
         var path = Path.Combine(ownFolder, string.Join('-', name.Split(Path.GetInvalidFileNameChars())));
-        Do(() => {
+        return Do(() => {
             Directory.CreateDirectory(ownFolder);
             foreach (var old in new DirectoryInfo(ownFolder).EnumerateFiles().Where(f => DateTime.UtcNow - f.LastWriteTimeUtc > KeepFiles)) {
                 try {
@@ -136,16 +139,15 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
             }
             if (!LogCut.Write(file.Path, picked, path, stop.Token)) return "The checksums in this log don't add up, so no part of it can go up on its own. Choose A log file to upload all of it.";
             return whole ? Archon.Upload(path, live: false, system, Util.OpenLink) : Archon.UploadSome(system, Util.OpenLink);
-        });
-        return Outside(path);
+        }, "Putting the fights into a file of their own.") ? Outside(path) : null;
     }
 
     private static string Outside(string path) => Util.IsWine() ? Archon.OutsideWine(path) : path;
 
-    /// <summary>One thing at a time, and what came of it for the page.</summary>
-    private void Do(Func<string> button) {
-        if (!work.IsCompleted || stop.IsCancellationRequested) return;
-        Result = string.Empty;
+    /// <summary>One thing at a time, and what came of it for the page. False when another is still at it.</summary>
+    private bool Do(Func<string> button, string meanwhile = "") {
+        if (!work.IsCompleted || stop.IsCancellationRequested) return false;
+        Result = meanwhile;
         work = Task.Run(() => {
             try {
                 Result = button();
@@ -156,10 +158,12 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 log.Error(ex, "[FFLogs] A button failed");
             }
         });
+        return true;
     }
 
     public async ValueTask DisposeAsync() {
         stop.Cancel();
+        stopReading?.Cancel();
         await Task.WhenAll(look, work, reading);
         list.Dispose();
     }

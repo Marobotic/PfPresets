@@ -213,7 +213,7 @@ namespace PfPresets
             DrawStatusRow($"Your fights go up while you play. The log being written now is {Path.GetFileName(growing.Path)}.");
             if (DrawButtonRow("Live log to FFLogs", "Opens the Archon App on the folder of that log. Leave it open while you play.",
                     "Start", FontAwesomeIcon.Play, last))
-                ImGui.SetClipboardText(fflogs.Upload(growing, live: true));
+                CopyPath(fflogs.Upload(growing, live: true));
         }
 
         private const string UploadMenuHelp = "The newest logs of ACT and IINACT.";
@@ -224,7 +224,7 @@ namespace PfPresets
                 DrawLogFolderRow();
             if (DrawLogMenu("Log file", UploadMenuHelp) is { } chosen
                 && DrawButtonRow("Upload the whole log", "Opens it in the Archon App, with every fight in it.", "Upload", FontAwesomeIcon.Upload, last))
-                ImGui.SetClipboardText(fflogs.Upload(chosen, live: false));
+                CopyPath(fflogs.Upload(chosen, live: false));
         }
 
         private void DrawFightsUpload(FfLogs fflogs, bool last)
@@ -265,7 +265,13 @@ namespace PfPresets
                 DrawStatusRow("Tick the fights that are to go up.", last: last);
             else if (DrawButtonRow(fightsTicked.Count == 1 ? "1 fight" : $"{fightsTicked.Count} fights",
                          "Opens them in the Archon App.", "Upload", FontAwesomeIcon.Upload, last))
-                ImGui.SetClipboardText(fflogs.Upload(chosen, fightsTicked));
+                CopyPath(fflogs.Upload(chosen, fightsTicked));
+        }
+
+        private static void CopyPath(string? path)
+        {
+            if (path != null)
+                ImGui.SetClipboardText(path);
         }
 
         /// <summary>The duties of a log with their fights under them, the newest first. A duty's box is for all of its fights.</summary>

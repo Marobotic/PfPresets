@@ -173,8 +173,9 @@ public sealed class FfLogsTests : IDisposable {
 
     [Fact]
     public void ItIsTheNewestOfArchonsMainLogsThatCounts() {
-        Assert.Same(ArchonNews.None, ArchonLog.Read(Path.Combine(dir, "nowhere")));
-        Assert.Equal(ArchonNews.None, ArchonLog.Read(dir));
+        Assert.Same(ArchonNews.None, new ArchonLog(Path.Combine(dir, "nowhere")).Read());
+        var log = new ArchonLog(dir);
+        Assert.Equal(ArchonNews.None, log.Read());
         void Put(string app, string name, string code, int hour) {
             var path = Path.Combine(Directory.CreateDirectory(Path.Combine(dir, app, "logs")).FullName, name);
             File.WriteAllText(path, $"[2026-12-24T{hour}:00:00.000Z] [info] Report code: {code}\n");
@@ -184,8 +185,10 @@ public sealed class FfLogsTests : IDisposable {
         Put("Archon App", "archon-app-2026-12-24.001.log", "second", 12);
         Put("Archon App", "archon-app-2026-12-24.secondary-190000-12.log", "helper", 14);
         Put("Something", "archon-app-2026-12-24.000.log", "stranger", 15);
-        Assert.Equal("second", ArchonLog.Read(dir).Report);
+        var news = log.Read();
+        Assert.Equal("second", news.Report);
+        Assert.Same(news, log.Read()); // nothing new, so it isn't read again
         Put("Archon App Lite", "archon-app-lite-2026-12-24.000.log", "lite", 13);
-        Assert.Equal("lite", ArchonLog.Read(dir).Report);
+        Assert.Equal("lite", log.Read().Report);
     }
 }
