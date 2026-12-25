@@ -405,9 +405,11 @@ public sealed class HistoryRow : ResNode {
 
         AddEvent(AtkEventType.MouseOver, () => hoverNode.IsVisible = hovered = Entry is not null);
         AddEvent(AtkEventType.MouseOut, () => hoverNode.IsVisible = hovered = false);
-        AddEvent(AtkEventType.MouseDown, () => {
-            if (Entry is not null) OnSelected?.Invoke(Entry);
-        });
+        unsafe {
+            AddEvent(AtkEventType.MouseDown, (_, _, _, _, data) => {
+                if (Entry is not null && !eraseButton!.CheckCollision(data)) OnSelected?.Invoke(Entry); // a press on that button is not one on the row
+            });
+        }
         this.AddWheel(direction => OnWheel?.Invoke(direction));
         AddDrawFlags(DrawFlags.ClickableCursor);
 
