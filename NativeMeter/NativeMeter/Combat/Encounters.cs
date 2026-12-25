@@ -229,7 +229,8 @@ public sealed class EncounterManager {
     private bool StartsEncounter(CombatEvent e) => e switch {
         DamageDone d => d.Amount > 0 && IsHostilePair(d.OwnerId, d.TargetId),
         DamageAvoided a => IsHostilePair(a.OwnerId, a.TargetId),
-        PeriodicTick { Kind: PeriodicKind.Dot } t => t.Amount > 0 && IsHostilePair(t.OwnerId, t.TargetId),
+        // Not in PvE: a DoT goes on ticking after a wipe, or on a mob we walked away from, and that is no new fight.
+        PeriodicTick { Kind: PeriodicKind.Dot } t => zone.IsPvP && t.Amount > 0 && IsHostilePair(t.OwnerId, t.TargetId),
         _ => false,
     };
 
