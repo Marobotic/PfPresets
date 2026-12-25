@@ -37,7 +37,10 @@ public sealed class WatchedLog(string path, bool keptOpen) : IDisposable {
     public void Look(DateTime now) {
         // The file itself is asked: what its folder says is as old as the last time somebody closed it.
         var length = lines?.Length ?? LengthOf(path);
-        if (length > Length && Length >= 0) (Grew, held) = (now, null);
+        if (length > Length && Length >= 0) {
+            Grew = now;
+            if (held == false) held = null; // somebody has opened it again
+        }
         Length = length;
 
         if (!keptOpen || held == false || now - Grew < TimeSpan.FromSeconds(2)) return;

@@ -1,0 +1,161 @@
+using System.Text;
+using NativeMeter.Combat;
+using NativeMeter.Logs;
+using Xunit;
+
+namespace NativeMeter.Rdps.Tests;
+
+/// <summary>Which log is being written, and when the numbers come from it instead of from the game.</summary>
+public sealed class LogSourceTests : IDisposable {
+    private readonly string dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nm-logs-" + Guid.NewGuid().ToString("N"))).FullName;
+
+    public void Dispose() => Directory.Delete(dir, recursive: true);
+
+    private static readonly DateTime T0 = new(2026, 12, 15, 20, 0, 0, DateTimeKind.Utc);
+    private readonly LogOrGame source = new();
+    private DateTime now = T0;
+    private DateTime grew, acted;
+
+    /// <summary>Lets time pass, a frame every tenth of a second, and gives what it was at the end.</summary>
+    private bool For(double seconds, bool fighting = false, bool wanted = true, bool log = true, bool grows = true, bool acts = true) {
+        for (var i = 0; i < seconds * 10; i++) {
+            now = now.AddSeconds(0.1);
+            if (log && grows) grew = now;
+            if (log && grows && acts && fighting) acted = now;
+            source.Decide(now, wanted, fighting, log ? (grew, acted) : null);
+        }
+        return source.UsesLog;
+    }
+
+    [Fact]
+    public void TheLogIsUsedWhileItIsWrittenAndWanted() {
+        Assert.False(For(60, wanted: false));
+        Assert.False(For(60, log: false));
+        Assert.True(For(1));
+        Assert.True(For(300, fighting: true));
+        Assert.True(For(60, grows: false)); // a quiet place: its writer still has it open
+        Assert.True(For(4, fighting: true, grows: false)); // the pull reaches the log a moment later
+        Assert.True(For(60, fighting: true));
+        Assert.False(For(1, log: false));
+    }
+
+    [Fact]
+    public void AFightStaysWithWhateverSawItBegin() {
+        Assert.False(For(30, fighting: true, wanted: false));
+        Assert.False(For(30, fighting: true)); // switched on, or ACT started, in the middle of one
+        Assert.False(For(4)); // its last lines may still be on their way
+        Assert.True(For(2));
+        Assert.True(For(30, fighting: true));
+        Assert.True(For(30, fighting: true, wanted: false)); // switched off in the middle of one
+        Assert.False(For(1, wanted: false));
+    }
+
+    [Fact]
+    public void ALogThatStopsInTheMiddleOfAFightIsLeftAtOnce() {
+        For(10);
+        Assert.True(For(30, fighting: true));
+        Assert.False(For(6, fighting: true, grows: false)); // still open, but nothing comes
+        Assert.False(For(30, fighting: true)); // it goes on, and so does the meter with this fight
+        Assert.True(For(6));
+        Assert.True(For(30, fighting: true));
+        Assert.False(For(0.1, fighting: true, log: false)); // closed
+    }
+
+    [Fact]
+    public void ALogWithoutAnyActionsIsNoUse() {
+        For(10);
+        Assert.False(For(16, fighting: true, acts: false)); // ACT after a patch
+        Assert.False(For(60, acts: false));
+        Assert.False(For(60, fighting: true, acts: false)); // no second fight has to pay for it
+        Assert.False(For(5, fighting: true)); // updated
+        Assert.True(For(6));
+    }
+
+    // ------------------------------------------------------------- files
+
+    private WatchedLog Watch(bool keptOpen, out string path) {
+        path = Path.Combine(dir, $"Network_30307_{(keptOpen ? "iinact" : "act")}.log");
+        File.WriteAllText(path, new FakeLog().Start().ToString());
+        return new WatchedLog(path, keptOpen);
+    }
+
+    private static ActLogReader NewReader() => new(id => new ZoneInfo(id, 0, ""), _ => 0, () => 0);
+
+    [Fact]
+    public void ALogThatGrowsIsBeingWritten() {
+        using var log = Watch(keptOpen: false, out var path);
+        log.Look(T0);
+        Assert.False(log.IsGrowing(T0));
+        File.AppendAllText(path, new FakeLog().Combat(true).ToString());
+        log.Look(T0.AddSeconds(2));
+        Assert.True(log.IsGrowing(T0.AddSeconds(2)));
+        log.Look(T0.AddSeconds(9));
+        Assert.True(log.IsGrowing(T0.AddSeconds(9)));
+        log.Look(T0.AddSeconds(13));
+        Assert.False(log.IsGrowing(T0.AddSeconds(13)));
+    }
+
+    [Fact]
+    public void ALogThatIinactHoldsIsBeingWrittenHoweverQuietItIs() {
+        using var log = Watch(keptOpen: true, out var path);
+        log.Look(T0);
+        Assert.False(log.IsGrowing(T0));
+
+        using (var iinact = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) {
+            iinact.Write("253|"u8);
+            iinact.Flush();
+            for (var s = 2; s < 600; s += 2) log.Look(T0.AddSeconds(s));
+            Assert.True(log.IsGrowing(T0.AddSeconds(600)));
+            Assert.True(log.Follow(NewReader)); // reading it doesn't get in its way
+            iinact.Write("more"u8);
+        }
+        log.Look(T0.AddSeconds(602));
+        log.Look(T0.AddSeconds(604));
+        log.Look(T0.AddSeconds(605)); // closed, and seen without waiting for a pause that long
+        Assert.False(log.IsGrowing(T0.AddSeconds(605)));
+    }
+
+    [Fact]
+    public void AFollowedLogSaysHowFarItIs() {
+        using var log = Watch(keptOpen: false, out var path);
+        while (log.Follow(NewReader)) { }
+        Assert.True(log.CaughtUp);
+        Assert.Equal(default, log.Behind);
+        Assert.Equal(0x10FF0001u, log.Reader!.PlayerId);
+
+        var line = new FakeLog { Now = DateTimeOffset.Now.AddSeconds(-90) }.Hit(FakeLog.Me, FakeLog.Boss, "3", "3E80000"); // this clock is a minute and a half ahead
+        File.AppendAllText(path, line.ToString());
+        while (log.Follow(NewReader)) { }
+        Assert.InRange(log.Behind.TotalSeconds, 90, 100);
+        Assert.InRange((DateTime.UtcNow - log.Acted).TotalSeconds, 0, 10);
+    }
+
+    // ------------------------------------------------------------- folders
+
+    [Fact]
+    public void TheFoldersAreActsIinactsAndTheChosenOne() {
+        string Make(params string[] path) => Directory.CreateDirectory(Path.Combine([dir, .. path])).FullName;
+        IReadOnlyList<(string, bool)> All(string chosen) => LogFolders.All(chosen, Path.Combine(dir, "configs"), Path.Combine(dir, "roaming"), Path.Combine(dir, "documents"));
+
+        Assert.Empty(All(""));
+        var act = Make("roaming", "Advanced Combat Tracker", "FFXIVLogs");
+        var iinact = Make("documents", "IINACT");
+        Assert.Equal([(iinact, true), (act, false)], All(""));
+
+        // IINACT keeps to its own setting only while that folder is there.
+        Make("configs");
+        var setting = Path.Combine(dir, "configs", "IINACT.json");
+        File.WriteAllText(setting, """{"$type":"IINACT.Configuration, IINACT","LogFilePath":"C:\\gone\\logs"}""");
+        Assert.Equal([(iinact, true), (act, false)], All(""));
+        var set = Make("elsewhere");
+        File.WriteAllText(setting, $$"""{"LogFilePath":{{System.Text.Json.JsonSerializer.Serialize(set)}},"Version":1}""");
+        Assert.Equal([(set, true), (act, false)], All(""));
+        File.WriteAllText(setting, "{ damaged");
+        Assert.Equal([(iinact, true), (act, false)], All(""));
+
+        var chosen = Make("chosen");
+        Assert.Equal([(iinact, true), (act, false), (chosen, false)], All(chosen));
+        Assert.Equal([(iinact, true), (act, false)], All(act + Path.DirectorySeparatorChar)); // the same folder twice
+        Assert.Equal([(iinact, true), (act, false)], All(Path.Combine(dir, "gone")));
+    }
+}

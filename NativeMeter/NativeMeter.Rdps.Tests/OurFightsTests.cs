@@ -171,7 +171,7 @@ public class OurFightsTests {
         Assert.Equal(["Me"], Rows(f.Current, f));
     }
 
-    private sealed class NoText : IGameText {
+    internal sealed class NoText : IGameText {
         public string ActionName(uint actionId) => "";
         public uint ActionIcon(uint actionId) => 0;
         public string StatusName(uint statusId) => "";
