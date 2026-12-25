@@ -79,30 +79,21 @@ namespace PfPresets.Clipping
             return SendPacketHook.Original(zoneClient, packet, a3, a4, a5);
         }
 
-        /// <summary>Puts the hooks in. Creating one already patches the function, so there is none to
-        /// create until something needs them - see AnimationLock.Enable.</summary>
+        /// <summary>Puts the hooks in. Creating one already patches the function, so none is created until
+        /// AnimationLock.Enable asks for them.</summary>
         public static void Initialize()
         {
-            try
-            {
-                UseActionLocationHook = DalamudApi.GameInteropProvider.HookFromAddress<ActionManager.Delegates.UseActionLocation>((nint)ActionManager.MemberFunctionPointers.UseActionLocation, UseActionLocationDetour);
-                CastBeginHook = DalamudApi.GameInteropProvider.HookFromAddress<PacketDispatcher.Delegates.HandleActorCastPacket>((nint)PacketDispatcher.MemberFunctionPointers.HandleActorCastPacket, CastBeginDetour);
-                CastInterruptHook = DalamudApi.GameInteropProvider.HookFromAddress<ActionManager.Delegates.OnCastCancelled>((nint)ActionManager.MemberFunctionPointers.OnCastCancelled, CastInterruptDetour);
-                ReceiveActionEffectHook = DalamudApi.GameInteropProvider.HookFromAddress<ActionEffectHandler.Delegates.Receive>((nint)ActionEffectHandler.MemberFunctionPointers.Receive, ReceiveActionEffectDetour);
-                SendPacketHook = DalamudApi.GameInteropProvider.HookFromAddress<ZoneClient.Delegates.SendPacket>((nint)ZoneClient.MemberFunctionPointers.SendPacket, SendPacketDetour);
+            UseActionLocationHook = DalamudApi.GameInteropProvider.HookFromAddress<ActionManager.Delegates.UseActionLocation>((nint)ActionManager.MemberFunctionPointers.UseActionLocation, UseActionLocationDetour);
+            CastBeginHook = DalamudApi.GameInteropProvider.HookFromAddress<PacketDispatcher.Delegates.HandleActorCastPacket>((nint)PacketDispatcher.MemberFunctionPointers.HandleActorCastPacket, CastBeginDetour);
+            CastInterruptHook = DalamudApi.GameInteropProvider.HookFromAddress<ActionManager.Delegates.OnCastCancelled>((nint)ActionManager.MemberFunctionPointers.OnCastCancelled, CastInterruptDetour);
+            ReceiveActionEffectHook = DalamudApi.GameInteropProvider.HookFromAddress<ActionEffectHandler.Delegates.Receive>((nint)ActionEffectHandler.MemberFunctionPointers.Receive, ReceiveActionEffectDetour);
+            SendPacketHook = DalamudApi.GameInteropProvider.HookFromAddress<ZoneClient.Delegates.SendPacket>((nint)ZoneClient.MemberFunctionPointers.SendPacket, SendPacketDetour);
 
-                UseActionLocationHook.Enable();
-                CastBeginHook.Enable();
-                CastInterruptHook.Enable();
-                ReceiveActionEffectHook.Enable();
-                SendPacketHook.Enable();
-            }
-            catch
-            {
-                // All or none: with only some of them in, the lock would be set and never corrected.
-                Dispose();
-                throw;
-            }
+            UseActionLocationHook.Enable();
+            CastBeginHook.Enable();
+            CastInterruptHook.Enable();
+            ReceiveActionEffectHook.Enable();
+            SendPacketHook.Enable();
         }
 
         public static event Action OnUpdate;

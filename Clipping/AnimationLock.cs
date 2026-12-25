@@ -39,8 +39,8 @@ namespace PfPresets.Clipping
 
         // This module simulates around 10 ms ping inside instances
 
-        // On and nobody else in the way - see ExtremeClipping.Settle.
-        public override bool IsEnabled => Config.EnableAnimLockComp && WaitingFor == null;
+        // Switched on, and nobody else is changing the lock - see LockPriority.
+        public override bool IsEnabled => InCharge;
 
         public const int MinSimulatedPingMs = 0;
         public const int MaxSimulatedPingMs = 100;

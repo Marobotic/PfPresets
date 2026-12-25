@@ -1,5 +1,3 @@
-using System;
-
 namespace PfPresets.Clipping
 {
     internal static class Modules
@@ -26,27 +24,17 @@ namespace PfPresets.Clipping
         {
             foreach (var info in modules)
             {
-                var module = info.module;
-                if (module.IsEnabled == info.isEnabled) continue;
+                if (info.module.IsEnabled == info.isEnabled) continue;
 
-                // Before the call, so one that throws is not tried again on every frame - only when
-                // it is next switched, or on the next load.
-                info.isEnabled = module.IsEnabled;
+                // Before the call: one that fails halfway through still has something to take back.
+                info.isEnabled = info.module.IsEnabled;
 
-                try
-                {
-                    if (info.isEnabled)
-                        module.Enable();
-                    else
-                        module.Disable();
+                if (info.isEnabled)
+                    info.module.Enable();
+                else
+                    info.module.Disable();
 
-                    DalamudApi.LogInfo($"{(info.isEnabled ? "Enabled" : "Disabled")} module: {module.GetType().Name}");
-                }
-                catch (Exception e)
-                {
-                    DalamudApi.LogError($"Failed switching module: {module.GetType().Name}\n{e}");
-                    ExtremeClipping.Notify("Extreme Clipping could not start. The reason is in /xllog.");
-                }
+                DalamudApi.LogInfo($"{(info.isEnabled ? "Enabled" : "Disabled")} module: {info.module.GetType().Name}");
             }
         }
 
@@ -54,8 +42,10 @@ namespace PfPresets.Clipping
         {
             foreach (var info in modules)
             {
-                if (info.isEnabled)
-                    info.module.Disable();
+                if (!info.isEnabled) continue;
+
+                info.isEnabled = false;
+                info.module.Disable();
             }
         }
     }

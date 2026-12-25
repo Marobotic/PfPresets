@@ -5,6 +5,8 @@ namespace PfPresets.PartyCompositionTests;
 
 public sealed class LockRulesTests
 {
+    // ── The lock ──────────────────────────────────────────────
+
     /// <summary>How long the player is locked in all, from using an action: the wait for the answer,
     /// then the lock left in place once it is in. Seconds, like the game's own.</summary>
     private static float LockedFor(float real, float recorded, float rtt, float average, float simulated)
@@ -36,18 +38,85 @@ public sealed class LockRulesTests
     public void TheLockIsNeverNegative()
         => Assert.Equal(0f, LockRules.Adjust(0f, -0.1f, 0.608f, 0.608f, 0.008f).Lock);
 
-    private static readonly LockRival[] Others =
-    [
-        new("loaded and on", Loaded: true, On: true),
-        new("loaded and off", Loaded: true, On: false),
-        new("not loaded", Loaded: false, On: true),
-    ];
+    // ── Who is in charge of it ────────────────────────────────
+
+    private const long Later = LockPriority.PatienceMs;
+
+    private readonly LockPriority priority = new();
 
     [Fact]
-    public void WhileOnOnlyALoadedPluginThatIsOnIsInTheWay()
-        => Assert.Equal("loaded and on", Assert.Single(LockRules.InTheWay(true, Others)).Name);
+    public void AloneAndOnItIsInChargeAtOnce()
+    {
+        Assert.Empty(priority.Settle(true, ["SomethingElse"], 0));
+        Assert.True(priority.InCharge);
+    }
 
     [Fact]
     public void WhileOffTheOthersAreLeftAlone()
-        => Assert.Empty(LockRules.InTheWay(false, Others));
+    {
+        Assert.Empty(priority.Settle(false, LockPriority.Others, 0));
+        Assert.False(priority.InCharge);
+    }
+
+    [Fact]
+    public void TheOthersAreToldOnceAndItWaitsUntilTheyHaveLeft()
+    {
+        Assert.Equal(LockPriority.Others, priority.Settle(true, LockPriority.Others, 0));
+        Assert.Empty(priority.Settle(true, LockPriority.Others, 1));
+
+        // Unloading: gone from the list, its hooks still in the game.
+        Assert.Empty(priority.Settle(true, [], 2));
+        Assert.False(priority.InCharge);
+
+        priority.Left("NoClippy");
+        priority.Settle(true, [], 3);
+        Assert.False(priority.InCharge);
+
+        priority.Left("ExtremeClipping");
+        priority.Settle(true, [], 4);
+        Assert.True(priority.InCharge);
+        Assert.Null(priority.StillHere);
+    }
+
+    [Fact]
+    public void OneThatStaysIsNamedAndNeverSharesTheLock()
+    {
+        priority.Settle(true, ["NoClippy"], 0);
+        Assert.Null(priority.StillHere);
+
+        Assert.Empty(priority.Settle(true, ["NoClippy"], Later));
+        Assert.Equal("NoClippy", priority.StillHere);
+        Assert.False(priority.InCharge);
+
+        priority.Left("NoClippy");
+        priority.Settle(true, [], Later + 1);
+        Assert.True(priority.InCharge);
+    }
+
+    [Fact]
+    public void OneThatGoesWithoutAWordIsNotWaitedForForever()
+    {
+        priority.Settle(true, ["NoClippy"], 0);
+        priority.Settle(true, [], Later);
+        Assert.True(priority.InCharge);
+    }
+
+    [Fact]
+    public void OneThatComesBackIsTurnedOffAgain()
+    {
+        priority.Settle(true, ["NoClippy"], 0);
+        priority.Left("NoClippy");
+        priority.Settle(true, [], 1);
+
+        Assert.Equal(["NoClippy"], priority.Settle(true, ["NoClippy"], 2));
+        Assert.False(priority.InCharge);
+    }
+
+    [Fact]
+    public void SwitchingOffForgetsWhoWasTold()
+    {
+        priority.Settle(true, ["NoClippy"], 0);
+        priority.Settle(false, ["NoClippy"], 1);
+        Assert.Equal(["NoClippy"], priority.Settle(true, ["NoClippy"], 2));
+    }
 }

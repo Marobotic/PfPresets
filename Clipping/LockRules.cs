@@ -4,20 +4,54 @@ using System.Linq;
 
 namespace PfPresets.Clipping
 {
-    /// <summary>Another plugin that changes the animation lock, as it is right now.</summary>
-    public readonly record struct LockRival(string Name, bool Loaded, bool On);
-
     /// <summary>
-    /// The two decisions with no game in them: who may change the animation lock, and what to change
-    /// it to. On their own so the test project can run them.
+    /// Who changes the animation lock: this plugin, while it is switched on and the others are gone.
+    /// Never two at once - each would correct the other's corrections.
+    ///
+    /// Like <see cref="LockRules"/>, it has no game and no Dalamud in it, so the test project can run it.
     /// </summary>
+    public sealed class LockPriority
+    {
+        /// <summary>The other plugins that change it, by InternalName.</summary>
+        public static readonly string[] Others = { "NoClippy", "ExtremeClipping" };
+
+        /// <summary>How long one of them gets to go away. It takes about a second; Dalamud may first have
+        /// to finish loading everything else.</summary>
+        public const long PatienceMs = 15000;
+
+        /// <summary>Who was told to go and has not been heard to leave, and when they were told.</summary>
+        private readonly Dictionary<string, long> leaving = new();
+
+        /// <summary>Whether the lock is this plugin's to change.</summary>
+        public bool InCharge { get; private set; }
+
+        /// <summary>The one that was told to go and stayed, or null.</summary>
+        public string? StillHere { get; private set; }
+
+        /// <summary>One of them has finished unloading.</summary>
+        public void Left(string plugin) => leaving.Remove(plugin);
+
+        /// <summary>Takes stock, and returns who has to be turned off now. Each is told once.</summary>
+        public List<string> Settle(bool on, ICollection<string> loaded, long now)
+        {
+            if (!on)
+                leaving.Clear();
+
+            var here = Others.Where(name => on && loaded.Contains(name)).ToList();
+            var tell = here.Where(name => leaving.TryAdd(name, now)).ToList();
+
+            // One that is unloading no longer counts as loaded, and its hooks are in the game until it
+            // is done. So the wait is for word that it has left - within reason, in case none comes.
+            var expected = leaving.Where(l => now - l.Value < PatienceMs).Select(l => l.Key).ToHashSet();
+            StillHere = here.Find(name => !expected.Contains(name));
+            InCharge = on && here.Count == 0 && expected.Count == 0;
+            return tell;
+        }
+    }
+
+    /// <summary>What to change the animation lock to.</summary>
     public static class LockRules
     {
-        /// <summary>The plugins that have to stop before this one may change the lock. None while
-        /// this one is off: they are left alone then.</summary>
-        public static List<LockRival> InTheWay(bool on, IEnumerable<LockRival> others)
-            => on ? others.Where(o => o.Loaded && o.On).ToList() : new();
-
         /// <summary>
         /// The lock to leave in place once the server has answered: what was left of ours, plus
         /// however far off our guess at its length was, plus a little more when this answer took

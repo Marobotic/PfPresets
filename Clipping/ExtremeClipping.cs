@@ -1,23 +1,19 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.Loader;
 using Dalamud.Game.Command;
 using Dalamud.Game.Text;
 using Dalamud.Plugin;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace PfPresets.Clipping
 {
     /// <summary>
-    /// What Extreme Clipping saves, kept inside PF Analysis' own configuration. The names are the
-    /// standalone plugin's, which is what lets its file be read straight into this.
-    ///
-    /// IT MUST NEVER IMPLEMENT IPluginConfiguration. Dalamud loads a plugin's settings into the first
-    /// type in the assembly that does. With two of them it can pick this one, PF Analysis starts on an
-    /// empty configuration, and the next save writes that over every preset the player has.
+    /// What Extreme Clipping saves, kept inside PF Analysis' own configuration - as a plain class,
+    /// because Dalamud loads a plugin's settings into the first IPluginConfiguration it finds. The
+    /// names are the standalone plugin's, which is what lets its file be read straight into this.
     /// </summary>
     public partial class ClippingSettings
     {
@@ -29,47 +25,50 @@ namespace PfPresets.Clipping
     /// Extreme Clipping, inside PF Analysis: Maro's fork of NoClippy by UnknownX
     /// (https://github.com/UnknownX7/NoClippy), which is where the modules in this folder come from.
     ///
-    /// ONLY ONE PLUGIN MAY CHANGE THE ANIMATION LOCK. Two of them each correct the other's
-    /// corrections. So while this is on, NoClippy and the standalone Extreme Clipping get theirs
-    /// turned off, and until that has worked this one waits. While it is off it has no hooks in the
-    /// game and leaves the other two alone.
+    /// While it is on, NoClippy and the standalone Extreme Clipping are turned off, and it waits until
+    /// they are gone - see <see cref="LockPriority"/>. While it is off it has no hooks in the game and
+    /// leaves the other two alone.
     /// </summary>
     internal sealed class ExtremeClipping : IDisposable
     {
-        private readonly record struct Other(string InternalName, string Command, string Name);
+        /// <summary>The standalone plugin's InternalName, which is also the name of its config file.</summary>
+        private const string Standalone = "ExtremeClipping";
 
-        /// <summary>The plugins that change the lock the same way this does, and the command whose
-        /// "off" stops them.</summary>
-        private static readonly Other[] Others =
-        {
-            new("NoClippy", "/noclippy", "NoClippy"),
-            new("ExtremeClipping", "/extremeclipping", "the separate Extreme Clipping plugin"),
-        };
+        private static readonly string[] CommandNames = { "/xclip", "/extremeclipping" };
 
-        private static readonly string[] CommandNames = { "/extremeclipping", "/xclip" };
+        /// <summary>Whether something in here failed, and it is out of the game until the next load.</summary>
+        private static bool broken;
 
-        /// <summary>How often to look whether one of them was turned back on by hand.</summary>
-        private const long RecheckMs = 5000;
+        private static readonly LockPriority priority = new();
+        private static Action save = null!;
 
         public static ClippingSettings Config { get; private set; } = null!;
 
-        /// <summary>The ones that were asked to stop and did not.</summary>
-        private static readonly HashSet<string> stillOn = new();
+        public static bool InCharge => priority.InCharge;
 
-        /// <summary>The plugin this one is waiting for, or null when the lock is ours to change.</summary>
-        public static string? WaitingFor => stillOn.FirstOrDefault();
-
-        private static readonly Queue<string> notices = new();
-        private static Action save = null!;
+        /// <summary>Why it is not running although it is switched on, for the settings page. Empty when
+        /// all is well.</summary>
+        public static string Problem =>
+            broken ? "Extreme Clipping ran into an error and stopped. The rest of PF Analysis is not affected; /xllog says why."
+            : priority.StillHere is { } plugin ? $"Waiting for {NameOf(plugin)}, which is still running. Turn it off in the plugin installer and this one takes over."
+            : string.Empty;
 
         private readonly IDalamudPluginInterface pluginInterface;
         private readonly Action openSettings;
         private readonly CommandInfo command;
 
-        /// <summary>Raised on whichever thread loaded the plugin, so it only leaves word for the next
-        /// frame. Starts true: the first frame has everything to look at.</summary>
+        /// <summary>Lines for the player. Held until they are logged in: one printed at the title screen
+        /// is gone before anybody can read it.</summary>
+        private readonly Queue<string> notices = new();
+
+        // Written on whichever thread Dalamud loads plugins on, and read by the next frame. The first
+        // frame has everything to look at.
+        private readonly ConcurrentQueue<string> left = new();
         private volatile bool pluginsChanged = true;
-        private long nextCheck;
+
+        private bool imported;
+        private bool wasOn;
+        private long nextLook;
 
         public ExtremeClipping(IDalamudPluginInterface pluginInterface, Configuration config, Action openSettings)
         {
@@ -83,11 +82,13 @@ namespace PfPresets.Clipping
             pluginInterface.Create<DalamudApi>();
             save = config.Save;
 
-            // Saved before the first frame asks the standalone plugin to turn itself off: it writes that
-            // into the very file this was read from.
+            // On for somebody whose standalone plugin was on. Off for everybody else: nearly all of them
+            // never asked for a lag compensator.
             if (config.ExtremeClipping == null)
             {
-                config.ExtremeClipping = Import();
+                var standalone = ReadStandalone();
+                imported = standalone != null;
+                config.ExtremeClipping = standalone ?? new ClippingSettings { EnableAnimLockComp = false };
                 config.Save();
             }
 
@@ -98,159 +99,119 @@ namespace PfPresets.Clipping
         }
 
         /// <summary>
-        /// The standalone plugin's settings, learned locks and totals. Read once, and the file is left
-        /// as it is.
+        /// The standalone plugin's settings, learned locks and totals, or null when there are none to
+        /// read. Its file is left as it is.
         ///
         /// The type name inside the file is ignored, which is what reads the ones 1.0.0 saved as
-        /// NoClippy.Configuration. With no file it starts off: nearly everybody who has PF Analysis
-        /// never asked for a lag compensator.
+        /// NoClippy.Configuration.
         /// </summary>
-        private ClippingSettings Import()
+        private ClippingSettings? ReadStandalone()
         {
-            var file = SettingsFile("ExtremeClipping");
+            var file = Path.Combine(pluginInterface.ConfigFile.DirectoryName!, Standalone + ".json");
             try
             {
-                if (File.Exists(file) && JsonConvert.DeserializeObject<ClippingSettings>(File.ReadAllText(file)) is { } imported)
-                {
-                    DalamudApi.LogInfo($"Imported the standalone plugin's settings ({(imported.EnableAnimLockComp ? "on" : "off")}).");
-                    return imported;
-                }
+                return File.Exists(file) ? JsonConvert.DeserializeObject<ClippingSettings>(File.ReadAllText(file)) : null;
             }
             catch (Exception e)
             {
-                DalamudApi.LogError($"Could not read the standalone plugin's settings, starting fresh: {e}");
+                DalamudApi.LogError($"Could not read the standalone plugin's settings: {e}");
+                return null;
             }
-
-            return new ClippingSettings { EnableAnimLockComp = false };
         }
 
-        private string SettingsFile(string internalName)
-            => Path.Combine(pluginInterface.ConfigFile.DirectoryName!, internalName + ".json");
+        private void OnPluginsChanged(IActivePluginsChangedEventArgs args)
+        {
+            if (args.Kind == PluginListInvalidationKind.Unloaded)
+            {
+                foreach (var plugin in args.AffectedInternalNames)
+                    left.Enqueue(plugin);
+            }
 
-        private void OnPluginsChanged(IActivePluginsChangedEventArgs args) => pluginsChanged = true;
+            pluginsChanged = true;
+        }
 
-        /// <summary>Every frame, on the game's thread.</summary>
+        /// <summary>Every frame. Whatever goes wrong in here ends in the log, in one line on the settings
+        /// page, and with every hook out of the game: a patch can break this, and must not break the rest.</summary>
         public void Tick()
+        {
+            if (broken)
+                return;
+
+            try
+            {
+                Settle();
+                Modules.CheckModules();
+                Game.Update();
+
+                if (notices.Count > 0 && DalamudApi.ObjectTable.LocalPlayer != null)
+                    PrintEcho(notices.Dequeue());
+            }
+            catch (Exception e)
+            {
+                broken = true;
+                DalamudApi.LogError($"Stopped: {e}");
+                Modules.Dispose();
+            }
+        }
+
+        // ── Who changes the lock ──────────────────────────────────
+
+        /// <summary>Follows the switch and the other plugins. Costs nothing on a frame where neither
+        /// changed, except once a second while it waits for one of them to go.</summary>
+        private void Settle()
         {
             bool changed = pluginsChanged;
             if (changed)
             {
                 pluginsChanged = false;
-                stillOn.Clear();
-                ClaimCommands();
+                while (left.TryDequeue(out var plugin))
+                    OnLeft(plugin);
+                AddCommands();
             }
 
-            if (!Config.EnableAnimLockComp)
-            {
-                stillOn.Clear();
-                nextCheck = 0;
-            }
-            else if (changed || Environment.TickCount64 >= nextCheck)
-            {
-                nextCheck = Environment.TickCount64 + RecheckMs;
-                Settle();
-            }
-
-            Modules.CheckModules();
-            Game.Update();
-
-            // Held until there is somebody to read it: at the title screen the chat log is not there yet.
-            if (notices.Count > 0 && DalamudApi.ObjectTable.LocalPlayer != null)
-                DalamudApi.ChatGui.Print($"[PF Analysis] {notices.Dequeue()}");
-        }
-
-        // ── Who changes the lock ──────────────────────────────────
-
-        /// <summary>Turns off whoever else would change the lock, and says so in one line.</summary>
-        private void Settle()
-        {
-            var inTheWay = LockRules.InTheWay(Config.EnableAnimLockComp, Others.Select(Look))
-                .Select(r => r.Name).ToHashSet();
-            stillOn.IntersectWith(inTheWay);
-
-            var turnedOff = new List<string>();
-            foreach (var other in Others)
-            {
-                // One that ignored us is not asked again until something changes.
-                if (!inTheWay.Contains(other.Name) || stillOn.Contains(other.Name))
-                    continue;
-
-                TurnOff(other);
-
-                if (Look(other).On)
-                {
-                    stillOn.Add(other.Name);
-                    Notify($"Could not turn off the animation lock reduction in {other.Name}, so Extreme "
-                        + "Clipping in PF Analysis is waiting. Turn it off there, or disable that plugin.");
-                }
-                else
-                {
-                    turnedOff.Add(other.Name);
-                }
-            }
-
-            if (turnedOff.Count > 0)
-                Notify($"Turned off the animation lock reduction in {string.Join(" and ", turnedOff)}, "
-                    + "because Extreme Clipping in PF Analysis is on.");
-        }
-
-        private LockRival Look(Other other)
-        {
-            bool loaded = pluginInterface.InstalledPlugins.Any(p => p.InternalName == other.InternalName && p.IsLoaded);
-            return new LockRival(other.Name, loaded, loaded && IsOn(other.InternalName));
-        }
-
-        /// <summary>Whether that plugin's lock reduction is on, from the settings file it writes at
-        /// every change. Both come switched on, so a file that is missing or unreadable is a yes.</summary>
-        private bool IsOn(string internalName)
-        {
-            var file = SettingsFile(internalName);
-            try
-            {
-                return !File.Exists(file)
-                    || (bool?)JObject.Parse(File.ReadAllText(file))[nameof(ClippingSettings.EnableAnimLockComp)] != false;
-            }
-            catch (Exception e)
-            {
-                DalamudApi.LogError($"Could not read {internalName}'s settings: {e.Message}");
-                return true;
-            }
-        }
-
-        /// <summary>
-        /// Runs that plugin's own "off", which turns its lock reduction off and saves that. It covers
-        /// nothing else, and nothing else needs it: their encounter stats only read the lock, and
-        /// their status prediction is switched off in the code of both.
-        ///
-        /// THE STANDALONE PLUGIN'S COMMANDS ARE THESE SAME TWO, and a command belongs to whoever
-        /// registered it first. When that was us, its own were refused, and "/extremeclipping off"
-        /// would switch this one off instead. So then the same two steps are run on the settings object
-        /// it keeps public. That is reflection into Maro's own plugin, and nothing of Dalamud's.
-        /// </summary>
-        private void TurnOff(Other other)
-        {
-            if (DalamudApi.CommandManager.Commands.TryGetValue(other.Command, out var info) && info != command)
-            {
-                DalamudApi.CommandManager.ProcessCommand($"{other.Command} off");
+            bool on = Config.EnableAnimLockComp;
+            long now = Environment.TickCount64;
+            if (!changed && on == wasOn && (!on || InCharge || now < nextLook))
                 return;
-            }
 
-            // A copy that was unloaded stays in memory until it is collected, and would save its old
-            // settings over the live one's. GetPlugin only knows the live one.
-            var config = AssemblyLoadContext.All.SelectMany(c => c.Assemblies)
-                .Where(a => a.GetName().Name == other.InternalName && pluginInterface.GetPlugin(a) != null)
-                .Select(a => a.GetType($"{other.InternalName}.{other.InternalName}")?.GetProperty("Config")?.GetValue(null))
-                .FirstOrDefault();
+            wasOn = on;
+            nextLook = now + 1000;
 
-            config?.GetType().GetField(nameof(ClippingSettings.EnableAnimLockComp))?.SetValue(config, false);
-            config?.GetType().GetMethod("Save")?.Invoke(config, null);
+            var loaded = pluginInterface.InstalledPlugins.Where(p => p.IsLoaded).Select(p => p.InternalName).ToHashSet();
+            var turnOff = priority.Settle(on, loaded, now);
+            if (turnOff.Count == 0)
+                return;
+
+            // Dalamud's own command, as a player would type it - see MeterHost, which does the same.
+            foreach (var plugin in turnOff)
+                DalamudApi.CommandManager.ProcessCommand($"/xldisableplugin {plugin}");
+
+            notices.Enqueue($"Extreme Clipping in PF Analysis is on, so {string.Join(" and ", turnOff.Select(NameOf))} "
+                + $"{(turnOff.Count == 1 ? "gets" : "get")} turned off. Only one plugin can change the animation lock.");
         }
+
+        private void OnLeft(string plugin)
+        {
+            priority.Left(plugin);
+
+            // It saves as it unloads, so only now does its file have everything it learned.
+            if (plugin == Standalone && imported && ReadStandalone() is { AnimationLocks: not null } last)
+            {
+                Config.AnimationLocks = last.AnimationLocks;
+                Config.TotalActionsReduced = last.TotalActionsReduced;
+                Config.TotalAnimationLockReduction = last.TotalAnimationLockReduction;
+                Save();
+                imported = false;
+            }
+        }
+
+        private static string NameOf(string plugin) => plugin == Standalone ? "the separate Extreme Clipping plugin" : plugin;
 
         // ── Commands ──────────────────────────────────────────────
 
-        /// <summary>Registers whichever of the two commands is free. The standalone plugin has them
-        /// while it is loaded, if it was first; they come here when it goes.</summary>
-        private void ClaimCommands()
+        /// <summary>Adds the commands nobody holds. The standalone plugin has the same two, and a command
+        /// belongs to whoever added it first; when that was not us, they come here once it is gone.</summary>
+        private void AddCommands()
         {
             foreach (var name in CommandNames)
             {
@@ -297,11 +258,8 @@ namespace PfPresets.Clipping
 
         public static void Save() => save();
 
-        /// <summary>A line for the player that waits until they are logged in.</summary>
-        public static void Notify(string message) => notices.Enqueue(message);
-
-        public static void PrintEcho(string message) => DalamudApi.ChatGui.Print($"[Extreme Clipping] {message}");
-        public static void PrintError(string message) => DalamudApi.ChatGui.PrintError($"[Extreme Clipping] {message}");
+        public static void PrintEcho(string message) => DalamudApi.ChatGui.Print($"[PF Analysis] {message}");
+        public static void PrintError(string message) => DalamudApi.ChatGui.PrintError($"[PF Analysis] {message}");
 
         public static void PrintLog(string message)
         {
@@ -311,7 +269,7 @@ namespace PfPresets.Clipping
                 {
                     DalamudApi.ChatGui.Print(new XivChatEntry
                     {
-                        Message = $"[Extreme Clipping] {message}",
+                        Message = $"[PF Analysis] {message}",
                         Type = Config.LogChatType
                     });
                 }
@@ -331,13 +289,8 @@ namespace PfPresets.Clipping
         public void Dispose()
         {
             pluginInterface.ActivePluginsChanged -= OnPluginsChanged;
-
             foreach (var name in CommandNames)
-            {
-                if (DalamudApi.CommandManager.Commands.TryGetValue(name, out var info) && info == command)
-                    DalamudApi.CommandManager.RemoveHandler(name);
-            }
-
+                DalamudApi.CommandManager.RemoveHandler(name);
             Modules.Dispose();
         }
     }

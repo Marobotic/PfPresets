@@ -45,10 +45,12 @@ namespace PfPresets
             DrawSetting("Animation lock reduction", () => clip.EnableAnimLockComp,
                 v => clip.EnableAnimLockComp = v,
                 "Takes the lag out of the lock after each action, so weaving works as if your ping "
-                + $"were {clip.SimulatedPingMs} ms. While this is on, NoClippy and the separate Extreme "
-                + "Clipping plugin have theirs turned off: only one plugin can change the lock at a "
-                + "time. Off takes it out of the game completely.",
-                tag: clip.EnableAnimLockComp && ExtremeClipping.WaitingFor is { } other ? $"Waiting for {other}" : string.Empty);
+                + $"were {clip.SimulatedPingMs} ms. Only one plugin can change that lock, so switching this "
+                + "on turns NoClippy and the separate Extreme Clipping plugin off. To go back to one of "
+                + "them, switch this off and turn it on again in the plugin installer.");
+
+            if (clip.EnableAnimLockComp && ExtremeClipping.Problem is { Length: > 0 } problem)
+                DrawStatusRow(problem);
 
             int ping = clip.SimulatedPingMs;
             if (DrawDragRow("Simulated ping", ref ping, AnimationLock.MinSimulatedPingMs,
