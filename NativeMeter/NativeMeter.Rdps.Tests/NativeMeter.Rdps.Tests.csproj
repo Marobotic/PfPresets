@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+    <ProjectReference Include="../NativeMeter.Rdps/NativeMeter.Rdps.csproj" />
+    <ProjectReference Include="../NativeMeter.Callouts/NativeMeter.Callouts.csproj" />
+    <None Include="Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Pure string logic from the plugin (no game dependencies), linked so it can be tested here. -->
+    <Compile Include="../NativeMeter/Live/PartyNameMatch.cs" Link="Linked/PartyNameMatch.cs" />
+    <!-- Game-free combat model: events and the encounter splitter. -->
+    <Compile Include="../NativeMeter/Combat/Events.cs" Link="Linked/Events.cs" />
+    <Compile Include="../NativeMeter/Combat/Encounters.cs" Link="Linked/Encounters.cs" />
+    <Compile Include="../NativeMeter/Data/MeterModel.cs" Link="Linked/MeterModel.cs" />
+    <Compile Include="../NativeMeter/Data/History.cs" Link="Linked/History.cs" />
+    <Compile Include="../NativeMeter/Data/OldPluginData.cs" Link="Linked/OldPluginData.cs" />
+  </ItemGroup>
+</Project>

@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -8,8 +10,10 @@ namespace PfPresets
     /// <summary>
     /// Plugin entry point: wires up services, registers chat commands, and hooks the
     /// Dalamud UI/framework events.
+    ///
+    /// An async plugin for the sake of its unload - see <see cref="DisposeAsync"/>.
     /// </summary>
-    public partial class Plugin : IDalamudPlugin
+    public partial class Plugin : IAsyncDalamudPlugin
     {
         public string Name => "PF Analysis";
 
@@ -38,6 +42,9 @@ namespace PfPresets
         /// <summary>The listings the game hands this client, kept by leader: the fallback that finds
         /// the party leader's listing when the game itself has lost it.</summary>
         private readonly PfBoard pfBoard;
+
+        /// <summary>The damage meter, off unless somebody wants it.</summary>
+        private readonly MeterHost meter;
 
         /// <summary>When our own listing was last tracked - see OnFrameworkUpdate.</summary>
         private DateTime nextOwnListingTrack = DateTime.MinValue;
@@ -216,6 +223,9 @@ namespace PfPresets
             // layer, because that is the only thing it needs to know and the rating service has no
             // other business with the game's condition flags.
             this.ratingService.InCombat = () => this.pfAutomation.IsInCombat();
+
+            this.meter = new MeterHost(pluginInterface, this.config, framework, commandManager, chatGui, pluginLog);
+            this.ui.Meter = this.meter;
 #endif
 
             // Anonymous usage counts. Constructed last and entirely fire-and-forget: it never
@@ -267,6 +277,16 @@ namespace PfPresets
 
             // Hook Framework Update for the Auto Refresher
             this.framework.Update += OnFrameworkUpdate;
+        }
+
+        /// <summary>Everything is up by now. The meter starts by itself in the background: a slow or broken one must
+        /// not hold up, or stop, the rest.</summary>
+        public Task LoadAsync(CancellationToken cancellationToken)
+        {
+#if PFP_RATINGS
+            this.meter.Start();
+#endif
+            return Task.CompletedTask;
         }
 
         private void OnCommand(string command, string args)
@@ -625,7 +645,22 @@ namespace PfPresets
         partial void InitPanel(IPluginLog log);
         partial void DisposePanel();
 
-        public void Dispose()
+        /// <summary>
+        /// The meter first, then everything else on the game's thread, as Dalamud itself runs a plain Dispose.
+        ///
+        /// THE METER IS WHY THIS IS ASYNC. Its window is the game's, and the game takes a few frames to close it. Its
+        /// code must still be there for those frames, and a Dispose on the game's thread can neither wait for them nor
+        /// return before them safely. Here nobody blocks: Dalamud awaits this, and frees the code only afterwards.
+        /// </summary>
+        public async ValueTask DisposeAsync()
+        {
+#if PFP_RATINGS
+            await this.meter.DisposeAsync();
+#endif
+            await this.framework.RunOnFrameworkThread(this.Dispose);
+        }
+
+        private void Dispose()
         {
             DisposePanel();
             this.framework.Update -= OnFrameworkUpdate;
