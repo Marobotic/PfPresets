@@ -81,11 +81,15 @@ namespace PfPresets
                 agent->NumberOfListingsDisplayed = 0;
         }
 
-        private unsafe void ResolveListingRequests(ISigScanner sigScanner, IGameInteropProvider interop)
+        private unsafe void GuardListings()
         {
-            receiveListingsHook = interop.HookFromAddress<InfoProxyCrossRealm.Delegates.ReceiveListing>(
+            receiveListingsHook ??= interop.HookFromAddress<InfoProxyCrossRealm.Delegates.ReceiveListing>(
                 (nint)InfoProxyCrossRealm.MemberFunctionPointers.ReceiveListing, ReceiveListingsDetour);
+            receiveListingsHook.Enable();
+        }
 
+        private unsafe void ResolveListingRequests(ISigScanner sigScanner)
+        {
             if (sigScanner.TryScanText(ListingCursorSignature, out nint cursor)
                 && sigScanner.TryScanText(ListingPendingSignature, out nint pending)
                 && sigScanner.TryScanText(ListingRequestNumberSignature, out nint number))
@@ -156,13 +160,14 @@ namespace PfPresets
         private volatile bool stopReadingListings;
 
         /// <summary>For the unload: ends a read after the page that is on its way, which must not land
-        /// once <see cref="ReceiveListingsDetour"/> is gone.</summary>
+        /// once <see cref="ReceiveListingsDetour"/> is gone. The game gives up on a page after three
+        /// seconds; past that, and when the game itself is closing, there is nothing to wait for.</summary>
         public async Task StopReadingListingsAsync()
         {
             stopReadingListings = true;
             try
             {
-                await listingRead.WaitAsync(ListingPageTimeout * 2);
+                await listingRead.WaitAsync(TimeSpan.FromSeconds(5));
             }
             catch (Exception ex)
             {
@@ -175,7 +180,7 @@ namespace PfPresets
             bool sent = false;
             try
             {
-                receiveListingsHook!.Enable();
+                GuardListings();
                 int restarts = 0;
                 for (int page = 0; page < MaxListingPages; page++)
                 {
@@ -228,7 +233,7 @@ namespace PfPresets
                 var until = DateTime.UtcNow + ListingPageTimeout;
                 while (DateTime.UtcNow < until && await framework.RunOnFrameworkThread(ListingRequestPending))
                     await Task.Delay(100);
-                receiveListingsHook!.Disable();
+                receiveListingsHook?.Disable();
 
                 if (sent && await framework.RunOnFrameworkThread(PartyFinderListOnScreen))
                 {

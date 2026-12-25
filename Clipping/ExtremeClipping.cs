@@ -89,7 +89,16 @@ namespace PfPresets.Clipping
                 var standalone = ReadStandalone();
                 imported = standalone != null;
                 config.ExtremeClipping = standalone ?? new ClippingSettings { EnableAnimLockComp = false };
-                config.Save();
+                try
+                {
+                    config.Save();
+                }
+                catch (Exception e)
+                {
+                    // It is saved with the next setting that changes. Not being able to write the file
+                    // is no reason for the whole plugin not to load.
+                    DalamudApi.LogError($"Could not save the imported settings: {e}");
+                }
             }
 
             Config = config.ExtremeClipping;

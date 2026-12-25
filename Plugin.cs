@@ -22,6 +22,7 @@ namespace PfPresets
         private readonly IChatGui chatGui;
         private readonly IObjectTable objectTable;
         private readonly IFramework framework;
+        private readonly IPluginLog log;
 #if PFP_RATINGS
         private readonly IClientState clientState;
 #endif
@@ -89,6 +90,7 @@ namespace PfPresets
             this.chatGui = chatGui;
             this.objectTable = objectTable;
             this.framework = framework;
+            this.log = pluginLog;
 #if PFP_RATINGS
             this.clientState = clientState;
 #endif
@@ -669,22 +671,37 @@ namespace PfPresets
             await this.framework.RunOnFrameworkThread(this.Dispose);
         }
 
+        /// <summary>One step of the unload. A step that fails must not take the ones after it along:
+        /// what is left hooked or unsaved then outlives the plugin, and Dalamud will not load an
+        /// update of it until the game restarts.</summary>
+        private void DisposeStep(string what, Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception ex)
+            {
+                this.log.Error(ex, $"Unloading the {what} failed.");
+            }
+        }
+
         private void Dispose()
         {
-            DisposePanel();
+            DisposeStep("panel", () => DisposePanel());
             this.framework.Update -= OnFrameworkUpdate;
 
             // Before the UI goes, so nothing can be mid-draw against a snapshot while the hook that
             // produced it is being torn down.
-            this.listingXray.Dispose();
+            DisposeStep("listing panel", this.listingXray.Dispose);
 
             // Puts any name it revealed back before the plugin stops existing, so unloading does not
             // leave a spoiler sitting on the game's own window.
-            this.lockedDutyReveal.Dispose();
+            DisposeStep("locked duty names", this.lockedDutyReveal.Dispose);
 
 #if PFP_RATINGS
-            this.clipping.Dispose();
-            this.pfBoard.Dispose();
+            DisposeStep("clipping", this.clipping.Dispose);
+            DisposeStep("listing board", this.pfBoard.Dispose);
 #endif
 
             this.pluginInterface.UiBuilder.Draw -= this.ui.Draw;
@@ -694,7 +711,7 @@ namespace PfPresets
             // After the draw is unhooked, so nothing can push a font that has just been released.
             // This was never called: every font handle, embedded icon and cached portrait the UI
             // built was left for Dalamud to find on unload.
-            this.ui.Dispose();
+            DisposeStep("window", this.ui.Dispose);
 
             this.commandManager.RemoveHandler("/pfp");
             this.commandManager.RemoveHandler("/pfpresets");
@@ -709,17 +726,17 @@ namespace PfPresets
             clientState.Login -= this.SyncOptOutOnLogin;
             this.dutyTracker.EncounterCompleted -= this.playerHistory.RecordEncounter;
             this.dutyTracker.EncounterCompleted -= this.ratingService.PostAchievement;
-            this.dutyTracker.Dispose();
-            this.ratingService.Dispose();
-            this.ratingApi.Dispose();
-            this.encounterStore.Flush();
-            this.playerHistory.Flush();
+            DisposeStep("duty tracker", this.dutyTracker.Dispose);
+            DisposeStep("community service", this.ratingService.Dispose);
+            DisposeStep("server connection", this.ratingApi.Dispose);
+            DisposeStep("encounters", this.encounterStore.Flush);
+            DisposeStep("player history", this.playerHistory.Flush);
 #endif
 
             // Unsubscribes any in-flight automation from Framework.Update and stops the
             // background refresh task from touching the game after unload.
-            this.pfAutomation.Dispose();
-            this.analytics.Dispose();
+            DisposeStep("Party Finder automation", this.pfAutomation.Dispose);
+            DisposeStep("usage counts", this.analytics.Dispose);
         }
     }
 }

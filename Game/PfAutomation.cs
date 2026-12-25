@@ -107,6 +107,7 @@ namespace PfPresets
         private readonly IObjectTable objectTable;
         private readonly ITargetManager targets;
         private readonly ICondition condition;
+        private readonly IGameInteropProvider interop;
 
         /// <summary>Exposed for the UI (slot 1 shows the local player's current job).</summary>
         public IPlayerState PlayerState => playerState;
@@ -214,9 +215,10 @@ namespace PfPresets
             this.objectTable = objectTable;
             this.targets = targets;
             this.condition = condition;
+            this.interop = interop;
 
             openPartyFinder = ResolveOpenPartyFinder(sigScanner);
-            ResolveListingRequests(sigScanner, interop);
+            ResolveListingRequests(sigScanner);
         }
 
         public void Dispose()
