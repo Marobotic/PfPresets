@@ -71,7 +71,7 @@ namespace PfPresets
                     {
                         if (ok)
                             SetLogFolder(path);
-                    });
+                    }, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
             }
 
             if (logsListed.Count == 0)
@@ -80,7 +80,6 @@ namespace PfPresets
                 DrawChosenLog(logs, growing);
 
             EndSettingsSection();
-            logFolderDialog.Draw();
         }
 
         private void DrawChosenLog(ActLogs logs, LogFile? growing)

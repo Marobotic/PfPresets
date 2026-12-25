@@ -188,6 +188,11 @@ namespace PfPresets
             {
                 PopPluginTheme(theme);
             }
+
+#if PFP_RATINGS
+            // In Dalamud's own look, as every plugin shows it, so outside of the theme and of the page that opens it.
+            logFolderDialog.Draw();
+#endif
         }
 
         /// <summary>True when the standalone RecruitmentRefresher plugin is installed and loaded.

@@ -319,7 +319,10 @@ namespace PfPresets
             const float rowH = 30f, check = 12f;
             var dl = ImGui.GetWindowDrawList();
             Vector2 min = ImGui.GetCursorScreenPos();
-            float w = MathF.Max(190f, ImGui.GetContentRegionAvail().X);
+            float labelW;
+            using (UiBodyFont.Push())
+                labelW = ImGui.CalcTextSize(label).X;
+            float w = MathF.Max(MathF.Max(190f, labelW + check + 26f), ImGui.GetContentRegionAvail().X);
 
             bool chosen = ImGui.InvisibleButton($"##menucheck{label}", new Vector2(w, rowH));
             bool hot = ImGui.IsItemHovered();
