@@ -266,7 +266,7 @@ namespace PfPresets
             ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, Radius.Card);
             ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 1f);
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6, 6));
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6, 2));
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6, 10));
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Radius.Small);
             ImGui.PushStyleVar(ImGuiStyleVar.SelectableTextAlign, new Vector2(0f, 0.5f));
         }
