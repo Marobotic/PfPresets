@@ -249,7 +249,8 @@ public sealed class HistoryPage : ResNode {
         else FillList();
     }
 
-    private static string Battles(int number) => number == 1 ? "1 battle" : $"{number:N0} battles".Replace('\u00A0', ' ').Replace('\u202F', ' ');
+    // Not the system's way to write 1,234: the game's font lacks some of the separators.
+    private static string Battles(int number) => number == 1 ? "1 battle" : string.Create(CultureInfo.InvariantCulture, $"{number:N0} battles");
 
     // ------------------------------------------------------------- the list
 
@@ -457,7 +458,7 @@ public sealed class EraseQuestion : ResNode {
         what.SetFitted(subject, Width);
         details.SetFitted(more, Width);
         note.String = $"This deletes {(battles.Count == 1 ? "it" : "them")} from this computer. There is no undo.";
-        yes.String = battles.Count == 1 ? "Erase it" : $"Erase {battles.Count:N0}";
+        yes.String = battles.Count == 1 ? "Erase it" : $"Erase {battles.Count}";
         no.String = battles.Count == 1 ? "Keep it" : "Keep them";
         yes.IsEnabled = no.IsEnabled = true;
     }

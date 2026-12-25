@@ -90,7 +90,7 @@ public sealed class CalendarDay : ResNode {
         (day, count) = (date, battles);
         dayNode.String = date.Day.ToString();
         dayNode.TextColor = KamiToolKit.UI.ColorHelper.GetColor(battles > 0 ? Native.ColorDefault : Native.ColorGrey);
-        countNode.String = battles > 0 ? battles.ToString("N0") : string.Empty;
+        countNode.String = battles > 0 ? battles.ToString() : string.Empty;
         tile.Alpha = battles > 0 ? 1.0f : 0.25f;
         frame.IsVisible = isToday;
         ShowClickableCursor = battles > 0;

@@ -38,6 +38,7 @@ public sealed class HistoryErasingTests : IDisposable {
 
         string[] left = [ids[0], ids[2], ids[4]];
         Assert.Equal(left, Ids(store));
+        Assert.Equal(left, store.Days.Days.SelectMany(d => d.Battles).Select(e => e.Id));
         Assert.NotEqual(version, store.Version);
         Assert.Null(store.Load(ids[1]));
         Assert.NotNull(store.Load(ids[2]));

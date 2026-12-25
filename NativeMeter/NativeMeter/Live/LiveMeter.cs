@@ -43,8 +43,6 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
     private readonly object saveGate = new();
     private readonly ConcurrentDictionary<string, bool> saved = new(); // the ids among them that have been in the history
     private Task lastSave = Task.CompletedTask, lastErase = Task.CompletedTask;
-    private BattleDays days = BattleDays.Empty;
-    private long daysVersion = -1;
     private DateTime nextRecompute, nextModel;
     private long version;
     private bool showLatest; // an encounter started since the last zone change
@@ -87,17 +85,8 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
 
     public long HistoryVersion => store?.Version ?? 0;
 
-    /// <summary>Every saved battle (all sessions), by local day. Framework thread.</summary>
-    public BattleDays Days {
-        get {
-            var now = HistoryVersion;
-            if (store is not null && now != daysVersion) {
-                days = new BattleDays(store.Entries, TimeZoneInfo.Local);
-                daysVersion = now;
-            }
-            return days;
-        }
-    }
+    /// <summary>Every saved battle (all sessions), by local day.</summary>
+    public BattleDays Days => store?.Days ?? BattleDays.Empty;
 
     /// <summary>The saved battle the window shows: the picked one, or the latest (null while live).</summary>
     public string? ShownHistoryId => selectedRecordId ?? (tracker.Encounters.IsActive ? null : LatestId());
@@ -336,14 +325,14 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
         if (id is not null && Days.Find(id) is var (day, place)) {
             return model with {
                 PickerDay = BattleDays.ShortName(day.Date, today),
-                PickerLabel = $"{place + 1:N0} / {day.Battles.Count:N0}",
+                PickerLabel = $"{place + 1} / {day.Battles.Count}",
                 CanGoPrevious = Days.Beside(id, -1) is not null,
                 CanGoNext = Days.Beside(id, +1) is not null || tracker.Encounters.IsActive,
             };
         }
         var date = BattleDays.DayOf(startUtc, TimeZoneInfo.Local);
         var count = 1 + (Days.Days.LastOrDefault(d => d.Date == date)?.Battles.Count ?? 0);
-        return model with { PickerDay = BattleDays.ShortName(date, today), PickerLabel = $"{count:N0} / {count:N0}", CanGoPrevious = Days.Count > 0, CanGoNext = false };
+        return model with { PickerDay = BattleDays.ShortName(date, today), PickerLabel = $"{count} / {count}", CanGoPrevious = Days.Count > 0, CanGoNext = false };
     }
 
     /// <summary>A saved battle as the window shows it; null if it can't be read, and then it is not the picked one any more.</summary>

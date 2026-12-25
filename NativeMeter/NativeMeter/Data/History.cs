@@ -114,6 +114,7 @@ public sealed class HistoryStore {
     private readonly object gate = new(); // held while files are written, so the game's thread must not wait for it
     private readonly List<HistoryEntry> entries = [];
     private volatile IReadOnlyList<HistoryEntry> published = []; // what the outside sees of them
+    private volatile BattleDays days = BattleDays.Empty;
     private readonly object cacheGate = new();
     private readonly Dictionary<string, MeterSnapshot> cache = [];
     private readonly Queue<string> cacheOrder = new();
@@ -139,6 +140,9 @@ public sealed class HistoryStore {
 
     /// <summary>All saved battles, oldest first. The same list until <see cref="Version"/> changes.</summary>
     public IReadOnlyList<HistoryEntry> Entries => published;
+
+    /// <summary>The same battles by the player's own days. Sorted here, on the thread that saves: with thousands of battles that takes a while.</summary>
+    public BattleDays Days => days;
 
     public static BattleKind KindOf(MeterSnapshot s) =>
         s.IsPvP ? BattleKind.Pvp : s.Players.Any(p => p.Group >= 2) ? BattleKind.Alliance : BattleKind.Party;
@@ -269,6 +273,7 @@ public sealed class HistoryStore {
 
     private void Publish() {
         published = [.. entries];
+        days = new BattleDays(published, TimeZoneInfo.Local);
         Interlocked.Increment(ref version);
     }
 
