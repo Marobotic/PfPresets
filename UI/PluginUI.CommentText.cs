@@ -36,7 +36,7 @@ namespace PfPresets
         ///
         /// A Party Finder comment is not our text. People write them with Greek letters standing in
         /// for Latin ones, fullwidth capitals, daggers, CJK brackets, the game's own auto-translate
-        /// glyphs - anything the game's keyboard will accept. Roboto is a Latin typeface, and
+        /// glyphs - anything the game's keyboard will accept. Inter is a Latin typeface, and
         /// chasing that with a fallback range is a guess about what someone might type next; the
         /// range added for the last report covered most of it and still missed characters.
         ///

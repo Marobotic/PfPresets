@@ -398,17 +398,15 @@ namespace PfPresets
         // ══════════════════════════════════════════════════════════
         //
         // One scale, built at real pixel sizes rather than scaled at draw time (see PluginUI.Fonts).
-        // Nothing in the UI is allowed below HelpPx: help text is the whole reason a setting is
-        // decidable, and 10px help is help nobody reads.
-
-        // Every size below is the mockup's, in the mockup's pixels.
+        // Real sizes, see LineOfSize. Nothing in the UI is below 14: help text is the whole reason a
+        // setting is decidable, and small help is help nobody reads.
         //
         // A character's own name on their card, and on the recruit tab's solo card - one token, so
         // the two cannot drift apart. The job mark beside it is set from the mockup separately: it
         // is 26px there, slightly LARGER than the 24px name, which is not something a line height
         // would ever produce on its own.
-        private const float PersonPx = 24f;
-        private const float CaptionPx = 12f;   // the small caps caption over it
+        private const float PersonPx = 20f;
+        private const float CaptionPx = 14f;   // the small caps caption over it
         /// <summary>
         /// A PAGE TITLE. One number for every one of them.
         ///
@@ -417,19 +415,18 @@ namespace PfPresets
         /// this, and a row inside a section a step down again; change it here and every title moves
         /// together.
         ///
-        /// Sixteen, measured off the reference: the title's caps come out ten pixels of ink there,
-        /// and this face puts a cap at about 0.71 of the size.
+        /// One step over a section heading.
         /// </summary>
-        private const float TitlePx = 16f;
+        private const float TitlePx = 17f;
         private const float HeadingPx = 16f;   // list section headings
-        private const float NamePx = 16f;
+        private const float NamePx = 15f;
         // A person's name in a list row, and the one face in the scale set larger than its
         // neighbour on purpose: it is what the eye runs down a party list looking for, and at the
         // same size as everything else the list read as a block of text rather than as people.
-        private const float RowNamePx = 16f;
-        private const float BodyPx = 13f;
-        private const float LabelPx = 11f;
-        private const float HelpPx = 11.5f;
+        private const float RowNamePx = 15f;
+        private const float BodyPx = 14f;
+        private const float LabelPx = 14f;
+        private const float HelpPx = 14f;
 
         // Prefixed because the welcome screen and the profile card own faces of their own at other
         // sizes; these are the system scale, not one window's headline.
@@ -459,7 +456,7 @@ namespace PfPresets
         /// </summary>
         private IFontHandle UiSegmentFont => Font(ref uiSegmentFont, SegmentPx, FontWeight.SemiBold);
         private IFontHandle? uiSegmentFont;
-        private const float SegmentPx = 12f;
+        private const float SegmentPx = 14f;
         private IFontHandle UiBodyFont => Font(ref uiBodyFont, BodyPx);
 
         // The only two in the scale that never draw a player's words - chips, badges, version
@@ -473,8 +470,8 @@ namespace PfPresets
         /// <summary>Icon sizes, set against the text they sit beside rather than inherited from
         /// Dalamud's shared handle. Small goes with body copy and inside inputs; Row is for the
         /// action buttons on a list row, which are 26px squares.</summary>
-        private const float IconSmallPx = 12f;
-        private const float IconRowPx = 13f;
+        private const float IconSmallPx = 14f;
+        private const float IconRowPx = 15f;
 
         private IFontHandle? iconSmallFont, iconRowFont;
 

@@ -39,14 +39,14 @@ namespace PfPresets
         /// drawn in cannot drift apart.</summary>
         // Fifty-four. The digit reads as 34px of ink because this face sets its figures a little
         // under cap height - which is exactly the 34px the reference shows.
-        private const float ScorePx = 54f;
+        private const float ScorePx = 45f;
 
         /// <summary>The job mark beside a character's name on their card.</summary>
         private const float ProfileJobMarkSize = 26f;
 
         private IFontHandle ScoreFont =>
             Font(ref scoreFont, ScorePx, FontWeight.SemiBold, userText: false, gameGlyphs: false);
-        private IFontHandle LabelFont => Font(ref labelFont, 11f, FontWeight.SemiBold, userText: false);
+        private IFontHandle LabelFont => Font(ref labelFont, 14f, FontWeight.SemiBold, userText: false);
 
         /// <summary>
         /// An opted-out player's card: who they are, and the one sentence.

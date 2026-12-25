@@ -606,7 +606,7 @@ namespace PfPresets
         /// <summary>Short names for the three faces. The Settings labels say which is the plugin's
         /// and which are the game's, which is the right thing to say there and too long for three
         /// segments in a 324px track.</summary>
-        private static readonly string[] OnbFaceLabels = { "Roboto", "Axis", "Jupiter" };
+        private static readonly string[] OnbFaceLabels = { "Inter", "Axis", "Jupiter" };
 
         private const float OnbToggleRowH = 62f;
 
@@ -616,7 +616,7 @@ namespace PfPresets
         /// FIFTEEN PIXELS, NOT THE ANNOUNCEMENT'S OWN SIZE. The preview is a scaled-down picture of
         /// a screen, and at the real size the sentence is half again wider than the panel it has to
         /// sit in. Both game faces resolve to a cut LARGER than 15 and come down to it, which is a
-        /// reduction rather than an enlargement and stays sharp; Roboto is built at exactly the
+        /// reduction rather than an enlargement and stays sharp; Inter is built at exactly the
         /// size asked for, as everything else in this run is.
         ///
         /// ALL THREE ARE HELD AT ONCE, and none is ever thrown away. The first version built one
@@ -915,7 +915,7 @@ namespace PfPresets
             // and the first thing dropped if the line will not fit the preview.
             //
             // The three faces are not the same width, and Jupiter is a display face that runs
-            // noticeably wider than Roboto at the same size. Rather than pick a sample short enough
+            // noticeably wider than Inter at the same size. Rather than pick a sample short enough
             // for the widest of them and leave the other two looking sparse, the line is measured
             // and the art comes off when it has to. Nothing that carries meaning is ever dropped:
             // the sentence and the buttons are what the step is about.
