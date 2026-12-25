@@ -359,7 +359,8 @@ namespace PfPresets
         {
             try
             {
-                var tex = textureProvider.GetFromGameIcon(new Dalamud.Interface.Textures.GameIconLookup { IconId = iconId });
+                // By its constructor: "new() { IconId = .. }" leaves HiRes off, and every picture came out at half its size.
+                var tex = textureProvider.GetFromGameIcon(new Dalamud.Interface.Textures.GameIconLookup(iconId));
                 if (tex != null && tex.TryGetWrap(out var wrap, out _))
                 {
                     handle = wrap.Handle;
