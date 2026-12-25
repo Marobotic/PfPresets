@@ -157,7 +157,8 @@ public sealed class ActLogs : IDisposable {
             tracker.TakeOver();
             log.Information("[NativeMeter] The meter reads the game itself again");
         }
-        if (source is not null && !tracker.Encounters.IsActive) tracker.ClockAhead = source.Behind;
+        // Between fights the newest line that says anything may be old. In one, the clock goes by the line that was read soonest.
+        if (source is not null && (!tracker.Encounters.IsActive || source.Behind < tracker.ClockAhead)) tracker.ClockAhead = source.Behind;
     }
 
     // ------------------------------------------------------------- the watcher's thread
