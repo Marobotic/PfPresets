@@ -123,12 +123,14 @@ public sealed class HistoryTests : IDisposable {
         for (var i = 1; i <= 3; i++) {
             a.Save($"a{i}", S("A", players: [P("x")]), T0.AddMinutes(i * 10), "Cleared", "A");
             b.Save($"b{i}", S("B", players: [P("x")]), T0.AddMinutes(i * 10 + 1), "Cleared", "B");
-            a.Save($"a{i}", S("A (rDPS)", players: [P("x")]), T0.AddMinutes(i * 10), "Cleared", "A"); // the second save of a fight
+            // The second save of a fight. Two clients in one party come to it at the same time.
+            a.Save($"a{i}", S("A (rDPS)", players: [P("x")]), T0.AddMinutes(i * 10), "Cleared", "A");
+            b.Save($"b{i}", S("B (rDPS)", players: [P("x")]), T0.AddMinutes(i * 10 + 1), "Cleared", "B");
         }
 
         Assert.Equal(["a1", "a2", "a3", "b1", "b2", "b3", "old"], ListOnDisk()); // in the list itself, not only found again later
         Assert.Equal(["old", "a1", "b1", "a2", "b2", "a3", "b3"], a.Entries.Select(e => e.Id));
-        Assert.Equal("A (rDPS)", new HistoryStore(dir).Entries.Single(e => e.Id == "a2").Title);
+        Assert.All(new HistoryStore(dir).Entries.Skip(1), e => Assert.EndsWith("(rDPS)", e.Title));
     }
 
     [Fact]

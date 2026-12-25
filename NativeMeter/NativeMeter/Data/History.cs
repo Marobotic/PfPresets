@@ -111,6 +111,7 @@ public sealed class HistoryStore {
     private readonly Queue<string> cacheOrder = new();
     private const int CacheSize = 16;
     private readonly string tempSuffix = $".{Guid.NewGuid().ToString("N")[..8]}.tmp"; // our own: another client may be writing too
+    private readonly HashSet<string> savedHere = []; // ids
     private DateTime indexTime; // of the index.json we last read or wrote; a different one is another client's
 
     public HistoryStore(string directory) {
@@ -161,6 +162,7 @@ public sealed class HistoryStore {
             var at = entries.FindIndex(e => e.Id == id);
             if (at >= 0) entries[at] = entry;
             else entries.Add(entry);
+            savedHere.Add(id);
             entries.Sort((a, b) => a.StartUtc.CompareTo(b.StartUtc));
             WriteIndex();
             Remember(id, stored);
@@ -216,14 +218,15 @@ public sealed class HistoryStore {
         if (entries.Count > 0) Version++;
     }
 
-    /// <summary>Adds what index.json lists and we don't have.</summary>
+    /// <summary>Takes over what index.json lists. Of a battle saved here ours is the newer entry, of any other that one.</summary>
     private void ReadIndex() {
         var time = File.GetLastWriteTimeUtc(indexPath);
         var text = File.ReadAllText(indexPath);
         indexTime = time; // seen, even if it turns out damaged: then ours replaces it
-        var known = entries.Select(e => e.Id).ToHashSet();
-        entries.AddRange((JsonSerializer.Deserialize<List<HistoryEntry>>(text, Json) ?? []).Where(e => known.Add(e.Id)));
-        entries.Sort((a, b) => a.StartUtc.CompareTo(b.StartUtc));
+        var listed = JsonSerializer.Deserialize<List<HistoryEntry>>(text, Json) ?? [];
+        List<HistoryEntry> merged = [.. entries.Where(e => savedHere.Contains(e.Id)).UnionBy(listed, e => e.Id).UnionBy(entries, e => e.Id)];
+        entries.Clear();
+        entries.AddRange(merged.OrderBy(e => e.StartUtc));
     }
 
     /// <summary>
