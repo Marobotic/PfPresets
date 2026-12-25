@@ -126,6 +126,26 @@ public class EncounterPveTests {
     }
 }
 
+/// <summary>What stays in memory of the fights of an evening.</summary>
+public class EncounterMemoryTests {
+    [Fact]
+    public void OnlyTheLastFiveFightsKeepTheirRawEvents() {
+        var f = new Feed();
+        f.Zone(1);
+        f.Seen(1, "Me", CombatantKind.Player, party: true);
+        f.Seen(100, "Boss", CombatantKind.Enemy);
+        for (var i = 1; i <= 8; i++) {
+            f.Hit(1, 100, i);
+            f.Zone(1);
+        }
+
+        var past = f.Manager.History;
+        Assert.Equal([false, false, false, true, true, true, true, true], past.Select(p => !p.Events.IsEmpty));
+        Assert.Equal(past.Select(p => !p.Events.IsEmpty), past.Select((_, i) => f.Manager.KeepsRawEvents(i)));
+        Assert.Equal([1L, 2, 3, 4, 5, 6, 7, 8], past.Select(p => p.Combatants.Single().Damage)); // the results stay
+    }
+}
+
 /// <summary>PvP: both teams get rows, a match is one encounter, KOs are credited.</summary>
 public class EncounterPvpTests {
     private static Feed Match() {

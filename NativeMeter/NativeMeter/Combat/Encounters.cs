@@ -68,6 +68,9 @@ public readonly record struct ZoneInfo(uint TerritoryId, uint ContentFinderCondi
 /// on one thread (the framework thread). Has no game dependencies.
 /// </summary>
 public sealed class EncounterManager {
+    /// <summary>How many past fights keep their raw events, by far the largest part of one. Only /nmeter dump reads them.</summary>
+    public const int RawEventsKept = 5;
+
     private readonly Func<long> nextSequence;
     private readonly TimeSpan outOfCombatGrace;
     private readonly TimeSpan idleTimeout;
@@ -103,6 +106,9 @@ public sealed class EncounterManager {
 
     /// <summary>Past encounters, oldest first (at most maxHistory).</summary>
     public IReadOnlyList<EncounterSummary> History => history;
+
+    /// <summary>Whether the past fight at <paramref name="index"/> is recent enough to still have its raw events.</summary>
+    public bool KeepsRawEvents(int index) => index >= history.Count - RawEventsKept;
 
     /// <summary>Known combatants by entity id.</summary>
     public IReadOnlyDictionary<uint, CombatantSeen> Combatants => combatants;
@@ -181,6 +187,7 @@ public sealed class EncounterManager {
         var summary = finished.Snapshot(combatants, finished.LastActivityUtc, isActive: false, reason, includeEvents: !finished.IsPvP);
         history.Add(summary);
         if (history.Count > maxHistory) history.RemoveRange(0, history.Count - maxHistory);
+        if (history.Count > RawEventsKept) history[^(RawEventsKept + 1)] = history[^(RawEventsKept + 1)] with { Events = [] };
 
         Emitted?.Invoke(new EncounterEnded(nextSequence(), nowUtc, finished.Id, reason));
         EncounterFinished?.Invoke(summary);

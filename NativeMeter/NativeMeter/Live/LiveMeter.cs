@@ -346,7 +346,10 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
         EncounterSummary? summary = null;
 
         var picked = selectedRecordId is { } rid ? recordIdByEncounter.FirstOrDefault(kv => kv.Value == rid).Key : 0;
-        if (selectedRecordId is not null && IndexOf(encounters.History, picked) is var i and >= 0) summary = encounters.History[i];
+        if (selectedRecordId is not null && IndexOf(encounters.History, picked) is var i and >= 0) {
+            if (!encounters.KeepsRawEvents(i)) return Task.FromException<string>(new InvalidOperationException($"Only the last {EncounterManager.RawEventsKept} fights keep their raw events; of an older one only the results are left."));
+            summary = encounters.History[i];
+        }
         else if (selectedRecordId is not null) return Task.FromException<string>(new InvalidOperationException("That battle is from an earlier session; only its results were kept, not the raw events."));
         else if (encounters.IsActive) summary = encounters.SnapshotCurrent(now, includeEvents: true);
         else if (encounters.History.Count > 0) summary = encounters.History[^1];
