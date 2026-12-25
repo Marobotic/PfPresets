@@ -105,6 +105,7 @@ public sealed class LogSourceTests : IDisposable {
             iinact.Write("253|"u8);
             iinact.Flush();
             for (var s = 2; s < 600; s += 2) log.Look(T0.AddSeconds(s));
+            Assert.Equal(iinact.Length, log.Length);
             Assert.True(log.IsGrowing(T0.AddSeconds(600)));
             Assert.True(log.Follow(NewReader)); // reading it doesn't get in its way
             iinact.Write("more"u8);
@@ -113,6 +114,24 @@ public sealed class LogSourceTests : IDisposable {
         log.Look(T0.AddSeconds(604));
         log.Look(T0.AddSeconds(605)); // closed, and seen without waiting for a pause that long
         Assert.False(log.IsGrowing(T0.AddSeconds(605)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALogThatWasDeletedIsGoneEvenIfAnotherTakesItsName(bool another) {
+        using var log = Watch(keptOpen: false, out var path);
+        while (log.Follow(NewReader)) { }
+        log.Look(T0);
+        File.AppendAllText(path, new FakeLog().Combat(true).ToString());
+        log.Look(T0.AddSeconds(2));
+        Assert.True(log.IsGrowing(T0.AddSeconds(2)));
+
+        File.Delete(path);
+        if (another) File.WriteAllText(path, new FakeLog().Combat(true).ToString());
+        log.Look(T0.AddSeconds(4));
+        Assert.True(log.IsGone);
+        Assert.False(log.IsGrowing(T0.AddSeconds(4)));
     }
 
     [Fact]

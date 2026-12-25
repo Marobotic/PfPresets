@@ -189,6 +189,10 @@ public sealed class ActLogs : IDisposable {
     }
 
     private void Find(DateTime now) {
+        foreach (var gone in watched.Values.Where(l => l.IsGone).ToList()) {
+            gone.Dispose();
+            watched.Remove(gone.Path);
+        }
         var newest = LogFolders.All(config.LogFolder, pluginConfigs,
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
             .SelectMany(f => new DirectoryInfo(f.Folder).EnumerateFiles("Network_*.log").Select(file => (File: file, f.KeptOpen)))
@@ -203,7 +207,7 @@ public sealed class ActLogs : IDisposable {
                 // One that can't be opened must not hide the others.
             }
         }
-        files = [.. newest.Select(f => watched.TryGetValue(f.File.FullName, out var w) && w.Length >= 0
+        files = [.. newest.Select(f => watched.TryGetValue(f.File.FullName, out var w) && w is { IsGone: false, Length: >= 0 }
             ? new LogFile(w.Path, w.Length, w.Grew > f.File.LastWriteTimeUtc ? w.Grew : f.File.LastWriteTimeUtc, w.IsGrowing(now))
             : new LogFile(f.File.FullName, f.File.Length, f.File.LastWriteTimeUtc, false))];
     }

@@ -31,17 +31,25 @@ public sealed class WatchedLog(string path, bool keptOpen) : IDisposable {
     /// <summary>How long after its own time the newest line was read: the two clocks' difference, and its way through the file.</summary>
     public TimeSpan Behind { get; private set; }
 
-    public bool IsGrowing(DateTime now) => held == true || now - Grew < Pause;
+    /// <summary>Somebody has deleted it, or begun another one under its name.</summary>
+    public bool IsGone { get; private set; }
+
+    public bool IsGrowing(DateTime now) => !IsGone && (held == true || now - Grew < Pause);
 
     /// <summary>Sees whether the file has grown.</summary>
     public void Look(DateTime now) {
-        // The file itself is asked: what its folder says is as old as the last time somebody closed it.
-        var length = lines?.Length ?? LengthOf(path);
-        if (length > Length && Length >= 0) {
+        // Asked by its path. What its folder lists is as old as the last time somebody closed it, and a file that is
+        // being read stays there for its reader when it is deleted.
+        var file = new FileInfo(path);
+        if (!file.Exists || file.Length < (lines?.Position ?? 0)) {
+            IsGone = true;
+            return;
+        }
+        if (file.Length > Length && Length >= 0) {
             Grew = now;
             if (held == false) held = null; // somebody has opened it again
         }
-        Length = length;
+        Length = file.Length;
 
         if (!keptOpen || held == false || now - Grew < TimeSpan.FromSeconds(2)) return;
         var before = held;
@@ -65,11 +73,6 @@ public sealed class WatchedLog(string path, bool keptOpen) : IDisposable {
     }
 
     public void Dispose() => lines?.Dispose();
-
-    private static long LengthOf(string path) {
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
-        return file.Length;
-    }
 
     /// <summary>Whether a program has the file open to write: Windows, and Wine, then refuse to open it for somebody who wouldn't have that.</summary>
     private static bool IsHeld(string path) {

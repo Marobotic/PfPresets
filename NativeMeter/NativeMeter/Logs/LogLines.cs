@@ -18,7 +18,6 @@ public sealed class LogLines(string path) : IDisposable {
 
     /// <summary>Gives the next whole lines to <paramref name="reader"/>. False when there is nothing new in the file.</summary>
     public bool ReadOn(ActLogReader reader) {
-        if (file.Length < file.Position) (file.Position, kept, noLine) = (0, 0, false); // somebody started it again
         var read = file.Read(buffer.AsSpan(kept));
         if (read == 0) return false;
 
