@@ -62,6 +62,8 @@
     <Compile Remove="PartyComposition.Tests\**\*.cs" />
     <Content Remove="PartyComposition.Tests\**\*" />
     <None Include="PartyComposition.Tests\**\*" />
+    <!-- The meter builds into its own DLLs. -->
+    <Compile Remove="NativeMeter\**" />
   </ItemGroup>
 
   <ItemGroup>

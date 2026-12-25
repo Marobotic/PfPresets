@@ -1,0 +1,3 @@
+- cactbot (trigger runner and Dancing Mad triggers): Apache License 2.0, see LICENSE-cactbot.txt. Changed: bundled, drawing/sound/timeline removed.
+- Jint and Acornima (JavaScript interpreter): BSD-2-Clause / BSD-3-Clause.
+- Packet lookups in CalloutCapture (effect result signature, opcode switch): after BossMod, BSD-3-Clause.

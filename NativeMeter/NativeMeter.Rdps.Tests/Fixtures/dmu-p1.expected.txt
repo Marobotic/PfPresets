@@ -1,0 +1,5 @@
+3568	alert	3000	DMU P1 Revolting Ruin III	TANK CLEAVE ON ALPHA
+25549	info	3000	DMU P1 Mystery Magic Ice and Fire	Spread + Safe zone
+30450	alert	3000	DMU P1 Wave Cannon	E/W SPREAD
+35673	alert	3000	DMU P1 Wave Cannon Explosion Towers	AVOID TOWERS
+41808	info	3000	DMU P1 and P4 Mystery Magic Ice and Thunder	Cone + Line
