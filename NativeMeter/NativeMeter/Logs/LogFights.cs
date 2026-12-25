@@ -54,12 +54,13 @@ public static class LogFights {
 
         void OnLine(ReadOnlySpan<byte> line, long at) {
             if (!Utf8Parser.TryParse(line, out uint type, out _)) type = 0;
-            // ACT has been started again. It writes two lines about its settings (249) before the one that says so.
+            // ACT or IINACT has been started again. ACT writes two lines about its settings (249) before the one that
+            // says so, IINACT after it.
             if (type == 253) {
                 encounters.EndCurrent(EncounterEndReason.OutOfCombat, reader.Time);
                 Leave(settings >= 0 ? settings : at);
                 (header, headerEnd) = (at, -1);
-            } else if (header >= 0 && headerEnd < 0 && type is not (250 or 256)) {
+            } else if (header >= 0 && headerEnd < 0 && type is < 249 or > 256) { // its settings, debug lines and own line types
                 headerEnd = at;
             }
             settings = type != 249 ? -1 : settings >= 0 ? settings : at;

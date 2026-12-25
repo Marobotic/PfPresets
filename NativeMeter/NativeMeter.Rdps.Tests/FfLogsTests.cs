@@ -21,7 +21,7 @@ public sealed class FfLogsTests : IDisposable {
 
     /// <summary>Two sessions: a duty with two pulls, a city, another duty; and after ACT was started again the first one once more.</summary>
     private static FakeLog Evening() {
-        var log = Session(new FakeLog()).Line(251, "something else before the first zone").Start("553");
+        var log = Session(new FakeLog()).Line(39, "something else before the first zone").Start("553");
         Pull(log).Wipe();
         Pull(log, seconds: 60).Director("40000003").Combat(false).After(20);
         log.Start("81").After(300).Start("554").Line(249, "Parse Filter: Party");
@@ -104,6 +104,29 @@ public sealed class FfLogsTests : IDisposable {
         Assert.Equal([.. header, .. lines[zones[2]..(zones[3] - 6)]], Cut(path, duties[1])!);
 
         foreach (var duty in duties) EveryChecksumHolds(Cut(path, duty)!);
+    }
+
+    /// <summary>The order of a real log of IINACT 2.10.4.1: its version first, and the list of line types only in the first zone.</summary>
+    private static FakeLog Iinact(FakeLog log) => log
+        .Line(253, "This is IINACT 2.10.4.1 (API 1.6.0) based on FFXIV_ACT_Plugin 3.0.3.7").Line(249, "Selected Language ID: English").Line(249, "Selected Process ID: 0")
+        .Line(251, "Found Signature [PartyList]").Line(251, "Found Signature [Player]").Line(250, "Detected Process ID: 1")
+        .Start("81").Line(256, "256", "OverlayPlugin", "RegisterLogLine", "1").Line(256, "260", "OverlayPlugin", "InCombat", "1").Combat(false).After(60);
+
+    [Fact]
+    public void ALogOfIinactIsSeparatedWithItsWholeHeaderToo() {
+        var log = Iinact(new FakeLog()).Start("553");
+        Pull(log).Wipe();
+        Iinact(log.After(30)).Start("554");
+        var lines = Signed(Pull(log, FakeLog.Add).Wipe());
+        var path = Write(lines);
+        var duties = Find(path);
+        Assert.Equal(["Striking Dummy", "Little Dummy"], duties.Select(d => d.Fights.Single().Boss));
+
+        var zones = lines.Index().Where(l => l.Item.StartsWith("01|")).Select(l => l.Index).ToArray();
+        var second = Array.FindLastIndex(lines, l => l.StartsWith("253|"));
+        Assert.Equal([.. lines[..6], .. lines[zones[1]..second]], Cut(path, duties[0])!);
+        Assert.Equal([.. lines[second..(second + 6)], .. lines[zones[3]..]], Cut(path, duties[1])!);
+        EveryChecksumHolds(Cut(path, [.. duties])!);
     }
 
     [Fact]

@@ -131,6 +131,27 @@ public sealed class LogSourceTests : IDisposable {
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void WhatWasWrittenWhileNobodyLookedSaysNothingAboutNow(bool keptOpen) {
+        using var log = Watch(keptOpen, out var path);
+        using (var writer = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) {
+            log.Look(T0);
+            Assert.Equal(keptOpen, log.IsGrowing(T0));
+            writer.Write("more"u8);
+        }
+        var later = T0.AddMinutes(3); // the page is opened again, and IINACT or ACT is gone
+        log.Look(later);
+        Assert.False(log.IsGrowing(later));
+
+        using var again = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        again.Write("more"u8);
+        again.Flush();
+        log.Look(later.AddSeconds(2));
+        Assert.True(log.IsGrowing(later.AddSeconds(2)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void ALogThatWasDeletedIsGoneEvenIfAnotherTakesItsName(bool another) {
         using var log = Watch(keptOpen: false, out var path);
         while (log.Follow(NewReader)) { }

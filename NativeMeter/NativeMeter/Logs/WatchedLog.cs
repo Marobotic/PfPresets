@@ -13,6 +13,7 @@ public sealed class WatchedLog(string path, bool keptOpen) : IDisposable {
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(10);
 
     private bool? held;
+    private DateTime looked;
     private LogLines? lines;
     private LogLines.Reader? toReader;
 
@@ -50,10 +51,10 @@ public sealed class WatchedLog(string path, bool keptOpen) : IDisposable {
             return;
         }
         if (file.Length > Length && Length >= 0) {
-            Grew = now;
+            if (now - looked < Pause) Grew = now; // when nobody has looked for a while, what was added may be old itself
             if (held == false) held = null; // somebody has opened it again
         }
-        Length = file.Length;
+        (Length, looked) = (file.Length, now);
 
         if (!keptOpen || held == false || now - Grew < TimeSpan.FromSeconds(2)) return;
         var before = held;
