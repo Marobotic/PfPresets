@@ -38,7 +38,7 @@ namespace PfPresets
             ImGui.SetNextWindowPos(
                 new Vector2(vp.WorkPos.X + vp.WorkSize.X * 0.5f, vp.WorkPos.Y + vp.WorkSize.Y * 0.5f),
                 ImGuiCond.Appearing, new Vector2(0.5f, 0.5f));
-            ImGui.SetNextWindowSize(new Vector2(400, 216), ImGuiCond.Always);
+            ImGui.SetNextWindowSize(new Vector2(440, 226), ImGuiCond.Always);
 
             ImGui.PushStyleColor(ImGuiCol.WindowBg, BgOuter);
             ImGui.PushStyleColor(ImGuiCol.Border, BorderDefault);
@@ -72,8 +72,8 @@ namespace PfPresets
                 dl.AddText(new Vector2(origin.X + 46, origin.Y + 3),
                     ImGui.ColorConvertFloat4ToU32(TextPrimary), "Applying Preset");
                 string sub = string.IsNullOrEmpty(preset.Name) ? "Unnamed preset" : preset.Name;
-                dl.AddText(new Vector2(origin.X + 46, origin.Y + 20),
-                    ImGui.ColorConvertFloat4ToU32(TextMuted), sub);
+                dl.AddText(new Vector2(origin.X + 46, origin.Y + 31), // under the Ko-fi button, so it has the whole width
+                    ImGui.ColorConvertFloat4ToU32(TextMuted), Fit(sub, innerW - 46f));
 
                 // Close button (top-right), matching the main window's header buttons.
                 const float closeSz = 24f;
@@ -117,12 +117,12 @@ namespace PfPresets
                 DrawIconLabelCentered(FontAwesomeIcon.Heart, kofiLabel, kofiPos, kofiSize, TextPrimary);
 
                 // ── Divider ──
-                float divY = origin.Y + 48;
+                float divY = origin.Y + 58;
                 dl.AddLine(new Vector2(origin.X, divY), new Vector2(origin.X + innerW, divY),
                     ImGui.ColorConvertFloat4ToU32(BorderDefault), 1f);
 
                 // ── Status row: spinner/check + friendly stage text + percentage ──
-                float rowY = origin.Y + 68;
+                float rowY = origin.Y + 76;
                 string stage = pfAutomation.AutomationStage;
                 Vector4 stageColor = failed ? AccentRed : (done ? AccentGreen : TextPrimary);
                 if (failed)
@@ -144,7 +144,7 @@ namespace PfPresets
 
                 // ── Progress bar ──
                 Vector4 barFill = failed ? AccentRed : (done ? AccentGreen : AccentBlue);
-                DrawProgressBar(new Vector2(origin.X, origin.Y + 98), innerW, 12f, animatedProgress, barFill);
+                DrawProgressBar(new Vector2(origin.X, origin.Y + 106), innerW, 12f, animatedProgress, barFill);
 
                 // ── Bottom: Done/Close button when finished, else a "please wait" hint ──
                 const float btnH = ButtonHeight;

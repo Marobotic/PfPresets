@@ -42,7 +42,7 @@ namespace PfPresets
         /// kept growing with the sheet would strand the icons against the right-hand edge.
         /// </summary>
         private static float JobSelLabelColumn(float contentW)
-            => Math.Clamp(contentW * 0.42f, 158f, 228f);
+            => Math.Clamp(contentW * 0.42f, 216f, 240f);
 
         /// <summary>Bitfield of all jobs+classes that belong to the named selector category.
         /// "Healer" and "DPS" are super-groups spanning several job categories.</summary>

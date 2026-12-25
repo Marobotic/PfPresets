@@ -642,7 +642,7 @@ namespace PfPresets
             // pair read as a mistake rather than as a hierarchy. Extra padding says "this one" in a
             // way that does not require the eye to notice a font change to understand it.
             float newW = NewPresetPadX + glyphW + 8f + ImGui.CalcTextSize(newLabel).X + NewPresetPadX;
-            float importW = SearchBarInset + glyphW + 8f + ImGui.CalcTextSize(importLabel).X + SearchBarInset;
+            float importW = ImportPadX + glyphW + 8f + ImGui.CalcTextSize(importLabel).X + ImportPadX;
 
             float actionsW = newW + gap + importW;
 
@@ -724,7 +724,7 @@ namespace PfPresets
                 dl.AddRect(bMin, bMax, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.1f * alpha)),
                     Radius.Control, ImDrawFlags.None, 1f);
                 DrawIconLabelLeft(FontAwesomeIcon.FileImport, importLabel, bMin, bMax - bMin,
-                    (lit ? new Vector4(1, 1, 1, 1) : PfSlate300) with { W = alpha }, SearchBarInset, UiIconSmall);
+                    (lit ? new Vector4(1, 1, 1, 1) : PfSlate300) with { W = alpha }, ImportPadX, UiIconSmall);
             }
             if (importClicked && !editingInProgress)
                 OpenShareImport();
@@ -743,9 +743,10 @@ namespace PfPresets
             ImGui.SetCursorScreenPos(new Vector2(winX, origin.Y + barHeight));
         }
 
-        /// <summary>New preset's own padding, wider than everything else's. The only thing that
-        /// distinguishes it from Import - same face, same icon, more room.</summary>
-        private const float NewPresetPadX = 22f;
+        /// <summary>New preset's own padding, wider than Import's: same face, same icon, more
+        /// room. Both leave the phone's search field enough for its own words.</summary>
+        private const float NewPresetPadX = 17f;
+        private const float ImportPadX = 9f;
 
         /// <summary>
         /// The preset cards. Draws inline rather than into its own scroll child: it shares one
@@ -1049,7 +1050,7 @@ namespace PfPresets
 
                 using (UiLabelFont.Push())
                     dl.AddText(new Vector2(panelMin.X + CommentPanelPad, panelMin.Y + CommentPanelPad),
-                        ImGui.ColorConvertFloat4ToU32(FbSlate400), "COMMENT");
+                        ImGui.ColorConvertFloat4ToU32(FbSlate400), "Comment");
 
                 float cy = panelMin.Y + CommentPanelPad + commentLabelH + 4f;
                 ImGui.SetCursorScreenPos(new Vector2(panelMin.X + CommentPanelPad, cy));
@@ -1081,7 +1082,7 @@ namespace PfPresets
             float room, float lineH)
         {
             string name = string.IsNullOrEmpty(preset.Name) ? "Unnamed" : preset.Name;
-            string line = $"{name} · {DisplayNames.GetLootRuleName(preset.LootRules)}";
+            string line = $" · {DisplayNames.GetLootRuleName(preset.LootRules)}";
 
             if (HasPin(preset))
             {
@@ -1090,7 +1091,8 @@ namespace PfPresets
             }
 
             using (UiHelpFont.Push())
-                dl.AddText(at, ImGui.ColorConvertFloat4ToU32(Faint), Fit(line, room));
+                dl.AddText(at, ImGui.ColorConvertFloat4ToU32(Faint),
+                    Fit(name, room - ImGui.CalcTextSize(line).X) + line);
 
             if (!HasPin(preset))
                 return;
@@ -1269,7 +1271,7 @@ namespace PfPresets
 
 
         /// <summary>
-        /// A bordered uppercase chip. Returns its width so a row of them can be laid out.
+        /// A bordered chip. Returns its width so a row of them can be laid out.
         ///
         /// Outlined rather than filled: these mark facts about a preset, and a row of filled pills
         /// reads as a row of buttons.
@@ -1277,11 +1279,9 @@ namespace PfPresets
         /// <summary>Gap between two chips on the same line.</summary>
         private const float ChipGap = 6f;
 
-        /// <summary>One chip's line box, and the gap between two wrapped lines of them. The box is
-        /// a pixel taller than the chip itself draws, which is the breathing room the single-line
-        /// layout always had.</summary>
-        private const float ChipRowHeight = 18f;
-        private const float ChipRowGap = 4f;
+        /// <summary>One chip's line box, and the gap between two wrapped lines of them.</summary>
+        private const float ChipRowHeight = ChipHeight;
+        private const float ChipRowGap = 6f;
 
         /// <summary>
         /// The chips a preset earns, in the order they are drawn.
@@ -1329,11 +1329,11 @@ namespace PfPresets
         };
 
         /// <summary>Width one chip occupies, measured exactly the way <see cref="DrawChip"/> will
-        /// draw it - same font, same casing, same padding - so the two cannot disagree.</summary>
+        /// draw it - same font, same padding - so the two cannot disagree.</summary>
         private float ChipWidth(string text)
         {
             using (UiLabelFont.Push())
-                return ImGui.CalcTextSize(text.ToUpperInvariant()).X + ChipPadX * 2f;
+                return ImGui.CalcTextSize(text).X + ChipPadX * 2f;
         }
 
         /// <summary>How many lines the chips wrap to at this width. Walks them the same way the
@@ -1361,7 +1361,7 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// THE chip. Every small capitalised tag in the plugin is this one object.
+        /// THE chip. Every small tag in the plugin is this one object.
         ///
         /// They were three: the preset card's outlined tags, the Clears feed's kind chip and the
         /// BETA mark on the sidebar, each with its own padding, its own height and its own idea of
@@ -1373,11 +1373,10 @@ namespace PfPresets
         private float DrawChip(Vector2 topLeft, string text, Vector4 color, bool filled = false)
         {
             var dl = ImGui.GetWindowDrawList();
-            string shown = text.ToUpperInvariant();
 
             Vector2 ts;
             using (UiLabelFont.Push())
-                ts = ImGui.CalcTextSize(shown);
+                ts = ImGui.CalcTextSize(text);
 
             float w = ts.X + ChipPadX * 2f;
             var max = new Vector2(topLeft.X + w, topLeft.Y + ChipHeight);
@@ -1395,14 +1394,14 @@ namespace PfPresets
 
             using (UiLabelFont.Push())
                 dl.AddText(new Vector2(topLeft.X + ChipPadX, topLeft.Y + (ChipHeight - ts.Y) * 0.5f),
-                    ImGui.ColorConvertFloat4ToU32(filled ? OnAccent : color), shown);
+                    ImGui.ColorConvertFloat4ToU32(filled ? OnAccent : color), text);
 
             return w;
         }
 
         /// <summary>The one chip geometry, shared by everything that draws one.</summary>
-        private const float ChipPadX = 6f;
-        private const float ChipHeight = 17f;
+        private const float ChipPadX = 8f;
+        private const float ChipHeight = 24f;
 
 
 

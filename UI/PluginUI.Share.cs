@@ -97,7 +97,7 @@ namespace PfPresets
                     {
                         float width = ImGui.GetContentRegionAvail().X;
 
-                        DrawSectionCaption("SHARE CODE");
+                        DrawSectionCaption("Share code");
                         using (UiHelpFont.Push())
                         {
                             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
@@ -167,7 +167,7 @@ namespace PfPresets
                     {
                         float width = ImGui.GetContentRegionAvail().X;
 
-                        DrawSectionCaption("PASTE A SHARE CODE");
+                        DrawSectionCaption("Paste a share code");
                         using (UiHelpFont.Push())
                         {
                             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);

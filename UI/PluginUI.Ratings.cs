@@ -278,9 +278,9 @@ namespace PfPresets
             dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(orange with { W = 0.3f * alpha }), Radius.Chip, ImDrawFlags.None, 1f);
             using (UiLabelFont.Push())
             {
-                Vector2 ts = ImGui.CalcTextSize(status.ToUpperInvariant());
+                Vector2 ts = ImGui.CalcTextSize(status);
                 dl.AddText(new Vector2(min.X + ChipPadX, min.Y + (ChipHeight - ts.Y) * 0.5f),
-                    ImGui.ColorConvertFloat4ToU32(orange with { W = alpha }), status.ToUpperInvariant());
+                    ImGui.ColorConvertFloat4ToU32(orange with { W = alpha }), status);
             }
         }
 
@@ -808,7 +808,7 @@ namespace PfPresets
         {
             ImGui.Dummy(new Vector2(0, 6));
             ImGui.Indent(8);
-            DrawSectionLabel("PLAYERS YOU'VE MET");
+            DrawSectionLabel("Players you've met");
             ImGui.Unindent(8);
             ImGui.Dummy(new Vector2(0, 2));
 

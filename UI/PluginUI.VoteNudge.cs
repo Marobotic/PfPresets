@@ -33,7 +33,7 @@ namespace PfPresets
         private bool nudgeOpen;
         private bool nudgeSpent;
 
-        private const float NudgeWidth = 340f;
+        private const float NudgeWidth = 440f;
 
         /// <summary>
         /// Offers the nudge, if this is a moment worth offering it in.

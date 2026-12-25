@@ -188,6 +188,22 @@ namespace PfPresets
         }
 
         /// <summary>
+        /// The face for everything that does not ask for one: inputs, menus, tooltips, plain buttons.
+        ///
+        /// Dalamud's own default, because it carries every script a player can type and Inter does
+        /// not. At the size Dalamud ships it, its letters come out at about 13; this line height
+        /// makes them 14, and somebody who has set Dalamud's font larger keeps theirs. Pushed once,
+        /// around the whole of <see cref="Draw"/>.
+        /// </summary>
+        private IFontHandle UiDefaultFont
+            => uiDefaultFont ??= pluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(tk =>
+                tk.OnPreBuild(pre => pre.AddDalamudDefaultFont(
+                    MathF.Max(pluginInterface.UiBuilder.DefaultFontSpec.SizePx, DefaultLinePx))));
+
+        private IFontHandle? uiDefaultFont;
+        private const float DefaultLinePx = 18f;
+
+        /// <summary>
         /// FontAwesome at a size the plugin picks, rather than at whatever Dalamud's shared icon
         /// font happens to be.
         ///
@@ -238,7 +254,7 @@ namespace PfPresets
                 // The system scale, used by every window.
                 _ = UiPersonFont; _ = UiCaptionFont; _ = UiTitleFont; _ = UiHeadingFont;
                 _ = UiNameFont; _ = UiRowNameFont; _ = UiPillFont; _ = UiSegmentFont;
-                _ = UiBodyFont; _ = UiLabelFont; _ = UiHelpFont;
+                _ = UiBodyFont; _ = UiLabelFont; _ = UiHelpFont; _ = UiDefaultFont;
                 _ = UiIconSmall; _ = UiIconRow;
 
                 // The onboarding's own faces. It is the first thing a new install sees, and the

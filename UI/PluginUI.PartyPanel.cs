@@ -144,7 +144,7 @@ namespace PfPresets
             if (!inDuty)
             {
                 ImGui.Indent(10);
-                DrawSectionLabel("PARTY");
+                DrawSectionLabel("Party");
                 ImGui.Unindent(10);
             }
 
@@ -641,10 +641,9 @@ namespace PfPresets
                 return;
             }
 
-            // Nudged down to sit on the same centre line as the text branch: the button is
-            // shorter than a frame, and at the row's top edge it rode visibly high of the name
-            // beside it.
-            ImGui.SetCursorScreenPos(new Vector2(left, rowY + 2f));
+            // The same box as the pill the text branch draws, so a column of both lines up.
+            float chipH = ImGui.GetTextLineHeight() + 6f;
+            ImGui.SetCursorScreenPos(new Vector2(left, rowY + ImGui.GetStyle().FramePadding.Y - 3f));
 
             // The mockup's Fetch: neutral-800, a faint border, rounded-xl.
             ImGui.PushStyleColor(ImGuiCol.Button, FbNeutral800);
@@ -655,12 +654,11 @@ namespace PfPresets
             //
             // ImGui's ButtonTextAlign centres the EM BOX, which runs from the font's ascent to its
             // descent - so a word with no descender, which "Fetch" and "Retry" both are, has its
-            // visible ink sitting a couple of pixels below the middle of a 20px chip. Horizontally
+            // visible ink sitting a couple of pixels below the middle of the chip. Horizontally
             // it was already right; vertically it was two pixels low and looked it.
             //
             // Measured on the ink instead, the same way DrawGlyphCentred does it for the help
             // marker - and for the same reason, which is written out at length over there.
-            const float chipH = 20f;
             Vector2 at = ImGui.GetCursorScreenPos();
 
             ImGui.BeginDisabled(cell.Disabled);

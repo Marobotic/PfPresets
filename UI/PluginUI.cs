@@ -131,6 +131,7 @@ namespace PfPresets
             // swatch clicked in Settings has to repaint every window on the very next frame.
             RefreshAccent();
 
+            using var face = UiDefaultFont.Push();
             var theme = PushPluginTheme();
             try
             {
