@@ -221,8 +221,14 @@ namespace PfPresets
                     while (DateTime.UtcNow < deadline && await framework.RunOnFrameworkThread(ListingRequestPending))
                         await Task.Delay(50);
 
+                    // The game counts its three seconds in frames, and a client that stutters - while
+                    // plugins load, say - runs out of them before it has looked at the answer.
                     if (received() == before)
-                        return (ListingRead.Failed, "The game did not answer. Try again in a moment.");
+                    {
+                        if (++restarts > 2)
+                            return (ListingRead.Failed, "The game did not answer. Try again in a moment.");
+                        page = -1;
+                    }
                 }
 
                 return (ListingRead.Partial, "Not all of them: there were more pages than expected.");
