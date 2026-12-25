@@ -172,6 +172,11 @@ namespace PfPresets {
 
 namespace NativeMeter.Logs {
     public sealed class ActLogs;
+
+    public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string ownFolder, IPluginLog log) : IAsyncDisposable {
+        public object[] Given => [logFolder, pluginConfigs, ownFolder, log];
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 }
 
 namespace NativeMeter {

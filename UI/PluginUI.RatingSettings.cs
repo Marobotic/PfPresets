@@ -707,10 +707,9 @@ namespace PfPresets
             EndSettingsSection();
 
             if (Meter?.Running == true)
-            {
                 DrawBattleRecordSettings();
-                DrawLogSettings();
-            }
+            if (Meter != null)
+                DrawLogSections();
         }
 
         private void DrawBattleRecordSettings()

@@ -75,8 +75,13 @@ namespace PfPresets
 
         public void ToggleWindow() => meter?.ToggleWindow();
 
-        /// <summary>ACT's logs, for the settings page. Null while the meter is not up.</summary>
+        /// <summary>What the meter does with ACT's logs, for the settings page. Null while the meter is not up.</summary>
         public ActLogs? Logs => meter?.Logs;
+
+        /// <summary>Getting a log to FFLogs. Has nothing to do with the meter, on or off: only its page does.</summary>
+        public FfLogs FfLogs => ffLogs ??= new FfLogs(() => config.MeterLogFolder, ConfigRoot,
+            Path.Combine(pluginInterface.GetPluginConfigDirectory(), "fflogs"), log);
+        private FfLogs? ffLogs;
 
         /// <summary>Every frame while the settings page waits for a new hotkey. True once it has been dealt with.</summary>
         public bool CaptureHotkey() => meter?.CaptureHotkey() != false;
@@ -99,6 +104,8 @@ namespace PfPresets
             framework.Update -= SayWhenLoggedIn;
             oldPluginLeaving?.TrySetResult();
             await Task.Run(() => ApplyAsync(retry: true));
+            if (ffLogs != null)
+                await ffLogs.DisposeAsync();
         }
 
         /// <summary>
