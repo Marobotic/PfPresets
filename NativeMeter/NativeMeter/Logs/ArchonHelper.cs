@@ -97,8 +97,47 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     /// <summary>Whether the player has it open themselves. On Linux that can't be seen from inside Wine.</summary>
     public bool IsSomebodyElses => !IsOurs && Archon.IsRunning(system);
 
-    /// <summary>Opens it. The Lite version takes no instructions when it starts (tried with 9.7.55), so the player tells it what to do.</summary>
-    public void Start() {
+    /// <summary>
+    /// Whether it can be worked without anybody seeing it. The Lite version takes no instructions when it starts (tried with
+    /// 9.7.55), so somebody has to press its buttons, and on Linux that can happen on a screen of its own. Windows has
+    /// neither of the two programs that takes.
+    /// </summary>
+    public bool CanWorkAlone => Linux && File.Exists(@"Z:\usr\bin\xvfb-run") && File.Exists(@"Z:\usr\bin\xdotool");
+
+    /// <summary>Opens it for the player.</summary>
+    public void Start() => Start("", false);
+
+    /// <summary>Opens it out of sight and presses what the player would: Choose, the path, Go. Needs <see cref="CanWorkAlone"/>.</summary>
+    /// <param name="path">The log, or for <paramref name="live"/> the folder to follow, as the system outside Wine has it.</param>
+    public void StartAlone(string path, bool live) => Start(path, live);
+
+    // The places of the buttons, on a screen of 1600 by 1000. Should they move one day, the upload doesn't begin, and the
+    // player gets the window after all. A press before the page is there does nothing, so it is repeated until the file window opens.
+    private const string Alone = """
+        app=$1; path=$2; live=$3
+        press() { xdotool mousemove "$1" "$2" click 1; }
+        "$app" --ozone-platform=x11 --xdg-portal-required-version=100 >/dev/null 2>&1 &
+        for try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+          sleep 1.5
+          if [ "$live" = 1 ]; then press 362 69; else press 685 69; fi
+          sleep 0.5; press 1072 254; sleep 1
+          window=$(xdotool search --onlyvisible --name '^(Open|Select|Choose)' | head -n 1)
+          [ -n "$window" ] || continue
+          # The page may not have changed yet. Then it is the other one's window.
+          case "$live $(xdotool getwindowname "$window")" in
+            "1 "*older*|"1 "*irector*|"0 "*ile*) break ;;
+          esac
+          xdotool windowfocus "$window" key Escape; window=
+        done
+        if [ -n "$window" ]; then
+          xdotool windowfocus "$window"; sleep 0.4
+          xdotool type --delay 8 "$path"; sleep 0.8; xdotool key Return; sleep 2
+          if [ "$live" = 1 ]; then press 1077 541; else press 1077 509; fi
+        fi
+        wait
+        """;
+
+    private void Start(string path, bool live) {
         var program = Find() ?? throw new ArchonException("The Archon App is not installed.");
         ProcessStartInfo start;
         if (Linux) {
@@ -106,10 +145,14 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
             // Wine takes away from the programs it starts what an AppImage needs to mount itself. So systemd starts it, outside
             // of all that. Without systemd it unpacks itself instead, which takes longer.
             const string run = """
-                pid=$1; app=$2
+                pid=$1; app=$2; path=$3; live=$4; alone=$5
                 chmod +x "$app"; echo on >"$pid"
                 if systemctl --user show-environment >/dev/null 2>&1; then
-                  set -- "$app"
+                  if [ -n "$path" ]; then
+                    set -- -E GTK_USE_PORTAL=0 -E XDG_SESSION_TYPE=x11 env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" sh -c "$alone" sh "$app" "$path" "$live"
+                  else
+                    set -- "$app"
+                  fi
                   for name in HOME XDG_CONFIG_HOME DISPLAY WAYLAND_DISPLAY; do
                     eval "value=\$$name"
                     [ -z "$value" ] || set -- -E "$name=$value" "$@"
@@ -123,7 +166,7 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
                 fi
                 rm -f "$pid"
                 """;
-            start = Shell(run, [Archon.OutsideWine(PidFile), Archon.OutsideWine(program)]);
+            start = Shell(run, [Archon.OutsideWine(PidFile), Archon.OutsideWine(program), path, live ? "1" : "0", Alone.ReplaceLineEndings("\n")]);
         } else {
             start = new ProcessStartInfo(program) { WorkingDirectory = Path.GetDirectoryName(program) };
         }

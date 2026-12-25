@@ -252,7 +252,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                     while (!relay.IsOver && !end.IsCancellationRequested) {
                         relay.Pump();
                         if (DateTime.UtcNow >= nextStep) {
-                            Advance();
+                            await Advance();
                             nextStep = DateTime.UtcNow + StepEvery;
                         }
                         await Wait(PumpEvery, end.Token);
@@ -286,27 +286,43 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
 
     private DateTime openedUtc;
 
-    private void Open() {
+    private bool alone;
+
+    /// <summary>By then its buttons have been pressed, or they are not where they were.</summary>
+    private static readonly TimeSpan AloneFor = TimeSpan.FromSeconds(45);
+
+    /// <param name="outOfSight">If that works here, somebody is signed in, and there is nothing to pick.</param>
+    private void Open(bool outOfSight = true) {
         Step(UploadStep.Opening);
         openedUtc = DateTime.UtcNow.AddSeconds(-1);
-        app.Start();
+        alone = outOfSight && !job!.OnlySome && app.CanWorkAlone && ReadArchon().SignedInUtc is not null;
+        if (alone) app.StartAlone(job!.Path, job.Live);
+        else app.Start();
     }
 
     /// <summary>Until it is up or has failed.</summary>
     private async Task Follow(CancellationToken stopping) {
         while (job is { Busy: true }) {
             await Task.Delay(StepEvery, stopping);
-            Advance();
+            await Advance();
             if (DateTime.UtcNow - openedUtc > GiveUp) throw new ArchonException("FFLogs took too long.");
         }
     }
 
-    private void Advance() {
+    private async Task Advance() {
         var news = ReadArchon();
         var next = job!.Next(news, openedUtc, app.IsOurs, DateTime.UtcNow);
         if (next.Step == UploadStep.Failed) throw new ArchonException(next.Error);
-        if (next.Step == UploadStep.Done) Finish(news);
-        else job = next;
+        if (next.Step == UploadStep.Done) {
+            Finish(news);
+        } else if (alone && next.Step is (UploadStep.SignIn or UploadStep.Pick)) {
+            // Nobody sees what it asks for. Pressing its buttons takes a moment; after that the player has to.
+            if (next.Step == UploadStep.Pick && DateTime.UtcNow - openedUtc < AloneFor) return;
+            await app.Close();
+            Open(outOfSight: false);
+        } else {
+            job = next;
+        }
     }
 
     /// <summary>It is up: from now on its card opens the report.</summary>
