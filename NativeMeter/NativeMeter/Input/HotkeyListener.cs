@@ -15,7 +15,7 @@ public sealed class HotkeyListener : IDisposable {
     private readonly IFramework framework;
     private readonly IKeyState keyState;
     private bool wasDown;
-    private long heldAskedAt; // when the settings page last asked for a new hotkey; none fires while it does
+    private bool choosing; // the settings page asked for a new hotkey since the last frame: a press is the choice, not a use
 
     public Hotkey? Binding { get; set; }
 
@@ -40,14 +40,15 @@ public sealed class HotkeyListener : IDisposable {
         var rising = down && !wasDown;
         wasDown = down;
 
-        if (rising && !IsTextInputActive() && Environment.TickCount64 - heldAskedAt > 250) Pressed?.Invoke();
+        if (rising && !choosing && !IsTextInputActive()) Pressed?.Invoke();
+        choosing = false;
     }
 
     /// <summary>
     /// The keys being pressed now, for picking a new hotkey: null until one that isn't a modifier is down.
     /// </summary>
     public Hotkey? Held() {
-        heldAskedAt = Environment.TickCount64;
+        choosing = true;
         foreach (var key in keyState.GetValidVirtualKeys()) {
             if (!keyState[key] || Hotkey.IsModifier(key)) continue;
             return new Hotkey(key, keyState[VirtualKey.CONTROL], keyState[VirtualKey.SHIFT], keyState[VirtualKey.MENU]);

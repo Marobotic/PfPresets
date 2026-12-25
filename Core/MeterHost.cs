@@ -21,8 +21,8 @@ namespace PfPresets
     /// where it was left.
     ///
     /// AND NOTHING HERE CAN STOP THE REST OF THE PLUGIN. The meter hooks the game and builds on KamiToolKit, so a
-    /// game patch can break it. It lives in its own DLL, which is not even opened while the meter is off, and
-    /// whatever it throws ends in the log and in one line on the settings page.
+    /// game patch can break it. It lives in its own DLL - PfPresets.csproj says why - and whatever it throws ends in
+    /// the log and in one line on the settings page.
     /// </summary>
     internal sealed class MeterHost : IAsyncDisposable
     {
