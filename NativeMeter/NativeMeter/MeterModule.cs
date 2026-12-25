@@ -315,6 +315,9 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     /// <summary>Every saved battle. Null before <see cref="LoadAsync"/>.</summary>
     public Data.HistoryStore? History { get; private set; }
 
+    /// <summary>The fight that goes on or was last in this place, and whether it is to be shown.</summary>
+    public (Data.MeterSnapshot Snapshot, bool Show) Now => BarSource();
+
     /// <summary>Opens the Battle Record on a saved battle.</summary>
     public void ShowBattle(string id) {
         live?.ShowHistory(id);

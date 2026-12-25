@@ -98,6 +98,7 @@ namespace PfPresets
                 if (!named)
                     FightText(UiLargeFont, "Battle History", White);
 
+                DrawFightNow(fflogs, width);
                 if (fightRuns.Count == 0)
                 {
                     DrawNoFights(width, Meter!.History == null && fflogs.Duties == null && fflogs.Files.Count > 0);
@@ -139,6 +140,137 @@ namespace PfPresets
                 ImGui.PopStyleVar();
             }
         }
+
+        /// <summary>
+        /// The run that is going on: where, which pull, who is there and what they do, and the button that sends it to FFLogs
+        /// as it happens. Over the list, and only in a duty.
+        /// </summary>
+        private void DrawFightNow(FfLogs fflogs, float width)
+        {
+            if (Fights is not { Here: not 0 } fights)
+                return;
+
+            const float headH = 156f, rowH = 40f, pad = 16f, icon = 26f, buttonH = 44f;
+            FightWatch.Duty duty = fights.DutyOf(fights.Here);
+            MeterSnapshot? fight = Meter!.Now;
+            var numbers = new Dictionary<string, int>();
+            foreach (MeterPlayer p in fight?.Players ?? [])
+                if (!p.IsEnemy)
+                    numbers[p.Name] = p.RDps;
+            // The others come without the player. In an alliance raid the first group is the player's own.
+            var party = pfAutomation.GetOtherPartyMemberDetails().Where(m => !m.IsSupportNpc && m.AllianceIndex == 0).ToList();
+            if (LocalIdentity?.Invoke() is { } me)
+                party.Insert(0, new PartyMemberInfo(1, pfAutomation.GetLocalJobAndLevel().JobId, me.Name, 0, string.Empty, 0, false));
+            party = party.OrderByDescending(m => numbers.GetValueOrDefault(m.Name)).ToList();
+            int columns = width >= 760f ? 4 : 2, rows = (party.Count + columns - 1) / columns;
+            float height = headH + (rows > 0 ? rows * rowH + pad : 0f);
+
+            ImGui.Dummy(new Vector2(0f, 16f));
+            FightText(UiCaptionFont, "Now", Dim, 4f);
+            ImGui.Dummy(new Vector2(0f, 10f));
+
+            var dl = ImGui.GetWindowDrawList();
+            Vector2 min = ImGui.GetCursorScreenPos(), max = min + new Vector2(width, height), headEnd = new(max.X, min.Y + headH);
+            dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(Field), FightCardRadius);
+            DrawDutyPicture(dl, duty.ImageId, min, headEnd, FightCardRadius, rows > 0 ? ImDrawFlags.RoundCornersTop : ImDrawFlags.RoundCornersAll);
+            Shade(dl, new Vector2(min.X, min.Y + headH * 0.15f), headEnd, rows > 0 ? Field : Ground, 1f);
+            dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.12f)), FightCardRadius);
+
+            UploadJob? job = fflogs.Job;
+            bool ours = job is { Live: true, Busy: true };
+            DrawNowChip(dl, ours && job!.Step == UploadStep.Uploading ? "Live" : fights.InCombat ? "In combat" : "In progress",
+                ours && job!.Step == UploadStep.Uploading ? Negative : fights.InCombat ? AccentYellow : Positive, min + new Vector2(14f, 14f));
+
+            float buttonW = 0f;
+            string note = string.Empty;
+            var at = new Vector2(max.X - pad, headEnd.Y - 14f - buttonH);
+            if (ours)
+            {
+                buttonW = 104f;
+                ImGui.SetCursorScreenPos(at - new Vector2(buttonW, 0f));
+                if (BigButton("##nowstop", "Stop", FontAwesomeIcon.Times, new Vector2(buttonW, buttonH), false))
+                {
+                    if (fflogs.LiveSince != null && job!.Step == UploadStep.Uploading)
+                        fflogs.EndLive();
+                    else
+                        fflogs.Cancel();
+                }
+            }
+            else if (job is { Busy: true })
+                note = "Another run is going up";
+            else if (fflogs.IsLogging)
+            {
+                buttonW = 128f;
+                ImGui.SetCursorScreenPos(at - new Vector2(buttonW, 0f));
+                if (BigButton("##nowlive", "Go live", FontAwesomeIcon.BroadcastTower, new Vector2(buttonW, buttonH), true))
+                    fights.GoLive();
+            }
+            else
+                note = "Start ACT or IINACT to go live";
+            if (note.Length > 0)
+                using (UiPlainFont.Push())
+                {
+                    buttonW = ImGui.CalcTextSize(note).X;
+                    dl.AddText(new Vector2(at.X - buttonW, headEnd.Y - 32f), ImGui.ColorConvertFloat4ToU32(Dim), note);
+                }
+
+            float textW = width - pad * 2f - buttonW - 14f;
+            string says = ours && job!.Step != UploadStep.Uploading ? job.Says
+                : job is { Live: true, Step: UploadStep.Failed } ? job.Error
+                : fights.InCombat ? $"Pull {Math.Max(1, fights.HerePulls)}, {FightLength(fight is { IsActive: true } ? fight.DurationSeconds : 0)}"
+                : fights.HerePulls == 0 ? "Before the first pull" : fights.HerePulls == 1 ? "1 pull so far" : $"{fights.HerePulls} pulls so far";
+            using (UiPlainFont.Push())
+                dl.AddText(new Vector2(min.X + pad, headEnd.Y - 32f), ImGui.ColorConvertFloat4ToU32(job is { Live: true } && says == job.Says ? JobText(job) : OnPicture), Fit(says, textW));
+            // Beside the button if it fits there, else on a line of its own above it.
+            string name = FightName(duty.Name ?? string.Empty);
+            using (UiHeroFont.Push())
+            {
+                bool beside = ImGui.CalcTextSize(name).X <= textW;
+                float y = headEnd.Y - (beside ? 36f : 14f + buttonH + 4f) - ImGui.GetTextLineHeight();
+                dl.AddText(new Vector2(min.X + pad, y), ImGui.ColorConvertFloat4ToU32(White), Fit(name, width - pad * 2f));
+            }
+
+            float cellW = (width - pad * 2f - (columns - 1) * 20f) / columns;
+            for (int i = 0; i < party.Count; i++)
+            {
+                PartyMemberInfo member = party[i];
+                float x = min.X + pad + i % columns * (cellW + 20f), cy = headEnd.Y + 4f + (i / columns + 0.5f) * rowH, right = x + cellW;
+                if (TryGetIconHandle(62100 + member.JobId, out var jobIcon))
+                    dl.AddImage(jobIcon, new Vector2(x, cy - icon * 0.5f), new Vector2(x + icon, cy + icon * 0.5f), Vector2.Zero, Vector2.One, member.IsOffline ? 0x66FFFFFF : 0xFFFFFFFF);
+                if (numbers.TryGetValue(member.Name, out int number) && number > 0)
+                    using (UiNameFont.Push())
+                    {
+                        string text = FightNumber(number);
+                        right -= ImGui.CalcTextSize(text).X;
+                        dl.AddText(new Vector2(right, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(White), text);
+                        right -= 8f;
+                    }
+                using (UiPlainFont.Push())
+                {
+                    // The first name on its own before a cut one.
+                    float room = right - x - icon - 10f;
+                    string who = ImGui.CalcTextSize(member.Name).X <= room ? member.Name : member.Name.Split(' ')[0];
+                    dl.AddText(new Vector2(x + icon + 10f, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(member.IsOffline ? Faint : Ink), Fit(who, room));
+                }
+            }
+
+            ImGui.SetCursorScreenPos(min);
+            ImGui.Dummy(new Vector2(width, height + 12f));
+        }
+
+        private void DrawNowChip(ImDrawListPtr dl, string text, Vector4 dot, Vector2 min)
+        {
+            using (UiCaptionFont.Push())
+            {
+                Vector2 ts = ImGui.CalcTextSize(text);
+                dl.AddRectFilled(min, min + new Vector2(ts.X + 38f, 26f), ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, 0.65f)), 13f);
+                float pulse = 0.7f + 0.3f * MathF.Sin((float)ImGui.GetTime() * 3f);
+                dl.AddCircleFilled(min + new Vector2(16f, 13f), 4f, ImGui.ColorConvertFloat4ToU32(dot with { W = pulse }), 20);
+                dl.AddText(min + new Vector2(27f, (26f - ts.Y) * 0.5f), ImGui.ColorConvertFloat4ToU32(White), text);
+            }
+        }
+
+        private static string FightNumber(int number) => number >= 1000 ? $"{(number / 1000f).ToString("0.0", CultureInfo.InvariantCulture)}k" : number.ToString(CultureInfo.InvariantCulture);
 
         private void DrawNoFights(float width, bool reading)
         {
@@ -401,7 +533,7 @@ namespace PfPresets
                 if (TryGetIconHandle(p.FramedJobIcon, out var job))
                     dl.AddImage(job, new Vector2(min.X + padX, cy - icon * 0.5f), new Vector2(min.X + padX + icon, cy + icon * 0.5f));
 
-                string number = p.RDps >= 1000 ? $"{(p.RDps / 1000f).ToString("0.0", CultureInfo.InvariantCulture)}k" : p.RDps.ToString(CultureInfo.InvariantCulture);
+                string number = FightNumber(p.RDps);
                 float nameX = min.X + padX + icon + 12f, right = min.X + width - padX;
                 using (UiPlainFont.Push())
                     dl.AddText(new Vector2(nameX, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(Ink), Fit(p.Name, nameW));

@@ -14,9 +14,9 @@ namespace PfPresets
     /// </summary>
     internal sealed class FightWatch
     {
-        /// <summary>A duty as its territory says it. No name when the territory is no duty.</summary>
+        /// <summary>A duty as its territory says it. Its name is null when the territory is no duty.</summary>
         /// <param name="Asks">Raids and trials. A window in every daily dungeon would be one too many.</param>
-        public readonly record struct Duty(string Name, uint ImageId, bool Asks);
+        public readonly record struct Duty(string? Name, uint ImageId, bool Asks);
 
         private readonly IClientState clientState;
         private readonly ICondition condition;
@@ -36,9 +36,30 @@ namespace PfPresets
         public RunPrompt Prompt { get; } = new();
         public FfLogs FfLogs { get; }
 
+        /// <summary>The duty the player is in, whichever it is, since when, and how many pulls it has had. 0 outside of one.</summary>
+        public uint Here { get; private set; }
+        public DateTime HereSince { get; private set; }
+        public int HerePulls { get; private set; }
+        public bool InCombat { get; private set; }
+
+        private void FollowDuty()
+        {
+            uint here = clientState.IsLoggedIn && DutyOf(clientState.TerritoryType).Name is { Length: > 0 } && !clientState.IsPvP ? clientState.TerritoryType : 0;
+            if (here != Here)
+                (Here, HereSince, HerePulls, InCombat) = (here, DateTime.UtcNow, 0, false);
+            bool fighting = here != 0 && condition[ConditionFlag.InCombat];
+            if (fighting && !InCombat)
+                HerePulls++;
+            InCombat = fighting;
+        }
+
+        /// <summary>Sends the run that is going on up from here on, with what has happened in it already.</summary>
+        public void GoLive() => FfLogs.GoLive(Here, HereSince);
+
         /// <summary>Every frame, on the game's thread.</summary>
         public void Update()
         {
+            FollowDuty();
             bool live = FfLogs.Job is { Live: true, Step: not (UploadStep.Failed or UploadStep.NeedsApp) };
             if (!config.FightsAskLive && !config.FightsAskUpload && !live && Prompt.Question == RunQuestion.None)
                 return;

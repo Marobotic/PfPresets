@@ -189,6 +189,7 @@ namespace NativeMeter {
         public Logs.ActLogs? Logs => null;
         public Data.HistoryStore? History => null;
         public void ShowBattle(string id) { }
+        public (Data.MeterSnapshot Snapshot, bool Show) Now => (Data.MeterSnapshot.Empty, false);
         public Task LoadAsync() => Task.CompletedTask;
         public void AddCommands() { }
         public void ToggleWindow() { }

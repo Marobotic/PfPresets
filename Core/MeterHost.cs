@@ -81,6 +81,9 @@ namespace PfPresets
         /// <summary>Every saved battle. Null while the meter is not up.</summary>
         public HistoryStore? History => meter?.History;
 
+        /// <summary>The fight that goes on or was last in this place. Null when there is none to show.</summary>
+        public MeterSnapshot? Now => meter?.Now is { Show: true } now ? now.Snapshot : null;
+
         /// <summary>Opens the Battle Record on a saved battle.</summary>
         public void ShowBattle(string id) => meter?.ShowBattle(id);
 
