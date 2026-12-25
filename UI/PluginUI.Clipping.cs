@@ -40,17 +40,28 @@ namespace PfPresets
             if (config.ExtremeClipping is not { } clip)
                 return;
 
-            BeginSettingsSection("Animation lock");
+            BeginSettingsSection("Extreme Clipping");
 
-            DrawSetting("Animation lock reduction", () => clip.EnableAnimLockComp,
+            string problem = clip.EnableAnimLockComp ? ExtremeClipping.Problem : string.Empty;
+            DrawSetting("Use Extreme Clipping", () => clip.EnableAnimLockComp,
                 v => clip.EnableAnimLockComp = v,
                 "Takes the lag out of the lock after each action, so weaving works as if your ping "
-                + $"were {clip.SimulatedPingMs} ms. Only one plugin can change that lock, so switching this "
-                + "on turns NoClippy and the separate Extreme Clipping plugin off. To go back to one of "
-                + "them, switch this off and turn it on again in the plugin installer.");
+                + $"were {clip.SimulatedPingMs} ms. Off turns all of it off: nothing of it runs in the "
+                + "game. Only one plugin can change that lock, so switching this on turns NoClippy and "
+                + "the separate Extreme Clipping plugin off. To go back to one of them, switch this off "
+                + "and turn it on again in the plugin installer.",
+                last: problem.Length == 0);
 
-            if (clip.EnableAnimLockComp && ExtremeClipping.Problem is { Length: > 0 } problem)
-                DrawStatusRow(problem);
+            if (problem.Length > 0)
+                DrawStatusRow(problem, last: true);
+
+            EndSettingsSection();
+
+            // Nothing below does anything while it is off.
+            if (!clip.EnableAnimLockComp)
+                return;
+
+            BeginSettingsSection("Animation lock");
 
             int ping = clip.SimulatedPingMs;
             if (DrawDragRow("Simulated ping", ref ping, AnimationLock.MinSimulatedPingMs,

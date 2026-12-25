@@ -131,7 +131,9 @@ namespace PfPresets
             // swatch clicked in Settings has to repaint every window on the very next frame.
             RefreshAccent();
 
-            using var face = UiDefaultFont.Push();
+            // The face for everything that does not ask for one: inputs, menus, tooltips, plain
+            // buttons. CommentFont is Dalamud's default at 14, with every script a player can type.
+            using var face = CommentFont.Push();
             var theme = PushPluginTheme();
             try
             {

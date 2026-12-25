@@ -188,22 +188,6 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// The face for everything that does not ask for one: inputs, menus, tooltips, plain buttons.
-        ///
-        /// Dalamud's own default, because it carries every script a player can type and Inter does
-        /// not. At the size Dalamud ships it, its letters come out at about 13; this line height
-        /// makes them 14, and somebody who has set Dalamud's font larger keeps theirs. Pushed once,
-        /// around the whole of <see cref="Draw"/>.
-        /// </summary>
-        private IFontHandle UiDefaultFont
-            => uiDefaultFont ??= pluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(tk =>
-                tk.OnPreBuild(pre => pre.AddDalamudDefaultFont(
-                    MathF.Max(pluginInterface.UiBuilder.DefaultFontSpec.SizePx, DefaultLinePx))));
-
-        private IFontHandle? uiDefaultFont;
-        private const float DefaultLinePx = 18f;
-
-        /// <summary>
         /// FontAwesome at a size the plugin picks, rather than at whatever Dalamud's shared icon
         /// font happens to be.
         ///
@@ -242,10 +226,7 @@ namespace PfPresets
         /// A face added anywhere in the plugin belongs on this list. One that is left off still
         /// works; it just brings its flash back with it.
         ///
-        /// THE LIST IS EVERY HANDLE THIS PLUGIN OWNS. CommentFont is the one accessor deliberately
-        /// absent, and it is not an omission: it is Dalamud's own DefaultFontHandle, which we
-        /// borrow rather than build, so there is nothing here to warm. Anything else that turns up
-        /// missing from this list is a bug.
+        /// THE LIST IS EVERY HANDLE THIS PLUGIN OWNS. Anything that turns up missing from it is a bug.
         /// </summary>
         internal void PreloadFonts()
         {
@@ -254,8 +235,8 @@ namespace PfPresets
                 // The system scale, used by every window.
                 _ = UiPersonFont; _ = UiCaptionFont; _ = UiTitleFont; _ = UiHeadingFont;
                 _ = UiNameFont; _ = UiRowNameFont; _ = UiPillFont; _ = UiSegmentFont;
-                _ = UiBodyFont; _ = UiLabelFont; _ = UiHelpFont; _ = UiDefaultFont;
-                _ = UiIconSmall; _ = UiIconRow;
+                _ = UiBodyFont; _ = UiLabelFont; _ = UiHelpFont;
+                _ = UiIconSmall; _ = UiIconRow; _ = CommentFont;
 
                 // The onboarding's own faces. It is the first thing a new install sees, and the
                 // one surface with nothing before it to have warmed the atlas.

@@ -13,7 +13,8 @@ namespace PfPresets.Clipping
 
     internal class Stats : Module
     {
-        public override bool IsEnabled => ExtremeClipping.Config.EnableEncounterStats;
+        // Part of what the one switch turns off.
+        public override bool IsEnabled => ExtremeClipping.Config.EnableAnimLockComp && ExtremeClipping.Config.EnableEncounterStats;
 
         private DateTime begunEncounter = DateTime.MinValue;
         private ushort lastDetectedClip = 0;

@@ -480,6 +480,8 @@ namespace PfPresets
 
         private void DisposeScaleFonts()
         {
+            commentFont?.Dispose();
+            commentFont = null;
             iconSmallFont?.Dispose();
             iconRowFont?.Dispose();
             iconSmallFont = iconRowFont = null;
@@ -495,8 +497,7 @@ namespace PfPresets
             uiHelpFont?.Dispose();
             uiPillFont?.Dispose();
             uiSegmentFont?.Dispose();
-            uiDefaultFont?.Dispose();
-            uiPillFont = uiSegmentFont = uiDefaultFont = null;
+            uiPillFont = uiSegmentFont = null;
             uiPersonFont = uiCaptionFont = uiTitleFont = uiHeadingFont = null;
             uiNameFont = uiRowNameFont = null;
             uiBodyFont = uiLabelFont = uiHelpFont = null;
