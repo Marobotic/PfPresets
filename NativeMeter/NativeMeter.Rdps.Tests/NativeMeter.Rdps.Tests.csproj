@@ -18,6 +18,7 @@
     <!-- Game-free combat model: events and the encounter splitter. -->
     <Compile Include="../NativeMeter/Combat/Events.cs" Link="Linked/Events.cs" />
     <Compile Include="../NativeMeter/Combat/Encounters.cs" Link="Linked/Encounters.cs" />
+    <Compile Include="../NativeMeter/Combat/AutoHitTable.cs" Link="Linked/AutoHitTable.cs" />
     <Compile Include="../NativeMeter/Data/MeterModel.cs" Link="Linked/MeterModel.cs" />
     <Compile Include="../NativeMeter/Data/History.cs" Link="Linked/History.cs" />
     <Compile Include="../NativeMeter/Data/OldPluginData.cs" Link="Linked/OldPluginData.cs" />
