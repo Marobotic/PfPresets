@@ -64,6 +64,13 @@
     <None Include="PartyComposition.Tests\**\*" />
   </ItemGroup>
 
+  <!-- Extreme Clipping writes the game's animation lock, so the conservative build has none of it.
+       Left out as a folder rather than by an #if in every file: the files are close to the originals
+       and a new one cannot forget the guard. -->
+  <ItemGroup Condition="'$(EnableRatings)' != 'true'">
+    <Compile Remove="Clipping\**\*.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="DalamudPackager" Version="11.0.0" />
 

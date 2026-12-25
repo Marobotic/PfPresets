@@ -76,6 +76,10 @@ namespace PfPresets
                 DrawClearAnnounceSettings();
             }, "shield-check"),
 
+            // Lag compensation for your own actions. A plugin of its own until it moved in here, so
+            // it keeps its name and has a page to itself.
+            new(ClippingPageLabel, FontAwesomeIcon.Stopwatch, DrawClippingSettings, "timer"),
+
             // How the plugin looks, including how names are written in it.
             //
             // Player names sat with the community settings for a while on the reasoning that it is a setting about

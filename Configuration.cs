@@ -563,6 +563,11 @@ namespace PfPresets
         /// own, and is authoritative if the two disagree.
         /// </summary>
         public Dictionary<string, DateTime> ReportCooldowns { get; set; } = new();
+
+        /// <summary>Extreme Clipping's settings, learned locks and totals. Null until the first load
+        /// of a build that has it, which is when the standalone plugin's are copied in - see
+        /// ExtremeClipping.Import.</summary>
+        public Clipping.ClippingSettings? ExtremeClipping { get; set; }
 #endif
 
         /// <summary>
