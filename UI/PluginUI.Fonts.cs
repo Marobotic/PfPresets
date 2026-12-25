@@ -234,6 +234,9 @@ namespace PfPresets
             {
                 // The system scale, used by every window.
                 _ = UiPersonFont; _ = UiCaptionFont; _ = UiTitleFont; _ = UiHeadingFont;
+#if PFP_RATINGS
+                _ = UiLargeFont; _ = UiHeroFont; _ = UiCardFont; _ = UiPlainFont;
+#endif
                 _ = UiNameFont; _ = UiRowNameFont; _ = UiPillFont; _ = UiSegmentFont;
                 _ = UiBodyFont; _ = UiLabelFont; _ = UiHelpFont;
                 _ = UiIconSmall; _ = UiIconRow; _ = CommentFont;

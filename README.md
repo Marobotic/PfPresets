@@ -42,7 +42,7 @@ framework used with XIVLauncher).
 - **One setting decides whether you take part.** *Anonymous usage stats* on Full is taking part
   in the community; Basic or Off opts you out, here and on the server, and hides your profile and
   clears from everybody else. Setting it back to Full opts you back in.
-- **Report a bug or ask for something.** The Feedback tab reaches the author through the server,
+- **Report a bug or ask for something.** Settings > About > Send feedback reaches the author through the server,
   so the Discord address never ships in the plugin and the message is stored before it is sent.
 
 The community half — progression, clears and the feed — is only in the third-party repo

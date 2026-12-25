@@ -84,7 +84,8 @@ namespace PfPresets
 
                 // Not gated with the community tabs below: it is this client reading the game, and
                 // nothing about it is sent or shared.
-                ("Party Finder", FontAwesomeIcon.Binoculars, MainTab.PartyFinder),
+                ("Finder", FontAwesomeIcon.Binoculars, MainTab.PartyFinder),
+                ("Fights", FontAwesomeIcon.FistRaised, MainTab.Fights),
             };
 
             // BOTH OR NEITHER. Opting out is opting out of the community half of the plugin, and
@@ -104,7 +105,7 @@ namespace PfPresets
             // is both the shorter word and the true one.
             if (config.CommunityEnabled)
             {
-                tabs.Add(("My Profile", FontAwesomeIcon.Star, MainTab.Ratings));
+                tabs.Add(("Profile", FontAwesomeIcon.Star, MainTab.Ratings));
                 tabs.Add(("Clears", FontAwesomeIcon.Trophy, MainTab.Achievements));
 
                 TickUnreadBadge();
@@ -117,10 +118,6 @@ namespace PfPresets
             EnsurePollLoaded();
             if (PollAvailable)
                 tabs.Add(("Vote", FontAwesomeIcon.CheckSquare, MainTab.Vote));
-
-            // Always there, community or not: a bug report or a question is not a community feature.
-            if (Ratings != null)
-                tabs.Add(("Feedback", FontAwesomeIcon.CommentDots, MainTab.Feedback));
 
             tabs.Add(("Settings", FontAwesomeIcon.Cog, MainTab.Settings));
 
@@ -136,7 +133,8 @@ namespace PfPresets
                 && (activeTab == MainTab.Ratings || activeTab == MainTab.Achievements))
                 activeTab = MainTab.Presets;
 
-            if (!tabs.Exists(t => t.Item3 == activeTab))
+            // Feedback has no tab: Settings > About opens it.
+            if (activeTab != MainTab.Feedback && !tabs.Exists(t => t.Item3 == activeTab))
                 activeTab = MainTab.Presets;
 
             return tabs;
@@ -1073,6 +1071,7 @@ namespace PfPresets
                 MainTab.Achievements => "Clears",
                 MainTab.Vote => "Vote",
                 MainTab.PartyFinder => "Party Finder",
+                MainTab.Fights => "Fights",
                 MainTab.Feedback => "Feedback",
                 MainTab.Settings => SettingsPages() is { Count: > 0 } sp
                     ? sp[Math.Clamp(settingsPage, 0, sp.Count - 1)].Label

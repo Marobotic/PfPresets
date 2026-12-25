@@ -23,6 +23,7 @@ namespace PfPresets
         Vote = 4,
         PartyFinder = 5,
         Feedback = 6,
+        Fights = 7,
 
         // Identities for tabs contributed by optional components. Nothing in this repository adds
         // them to the list or draws them; they exist so that a component which does has a stable

@@ -261,6 +261,12 @@ namespace PfPresets
                 return;
             }
 
+            if (activeTab == MainTab.Fights)
+            {
+                DrawFightsTab();
+                return;
+            }
+
             if (activeTab == MainTab.Feedback)
             {
                 DrawFeedbackTab();

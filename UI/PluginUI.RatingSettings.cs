@@ -689,50 +689,47 @@ namespace PfPresets
 
             string problem = Meter?.Problem ?? string.Empty;
 
+            bool up = Meter?.Running == true;
             DrawSetting("Use NativeMeter", () => config.MeterEnabled,
                 v =>
                 {
                     config.MeterEnabled = v;
                     Meter?.Apply();
                 },
-                "Shows how much everyone did in each fight: a Battle Record window, a number beside each party "
-                + "member and an entry in the server info bar, with text callouts in Dancing Mad (Ultimate). It reads "
-                + "your own game and keeps every battle on this computer. Off removes all of it from the screen; "
-                + "saved battles stay.",
-                last: problem.Length == 0);
+                "The damage meter. Off removes it from the screen, and your saved fights stay.",
+                last: problem.Length == 0 && !up);
 
             if (problem.Length > 0)
-                DrawStatusRow(problem, last: true);
+                DrawStatusRow(problem, last: !up);
+            if (up)
+                DrawBattleRecordRows();
 
             EndSettingsSection();
 
-            if (Meter?.Running == true)
-                DrawBattleRecordSettings();
             if (Meter != null)
                 DrawLogSections();
         }
 
-        private void DrawBattleRecordSettings()
+        private void DrawBattleRecordRows()
         {
-            BeginSettingsSection("Battle Record");
+            DrawSetting("Use ACT's numbers", () => config.MeterUseLog,
+                v =>
+                {
+                    config.MeterUseLog = v;
+                    Meter!.Apply();
+                },
+                "While ACT or IINACT is running, the meter reads their log and doesn't work everything out a second time.");
 
-            if (DrawButtonRow("Battle Record",
-                    "The meter's window: the fight going on now, and every saved battle under History. /nmeter "
-                    + "opens it too.",
-                    Meter!.IsWindowOpen ? "Close" : "Open", FontAwesomeIcon.ExternalLinkAlt))
+            if (DrawButtonRow("Battle Record", string.Empty, Meter!.IsWindowOpen ? "Close" : "Open", FontAwesomeIcon.ExternalLinkAlt))
                 Meter.ToggleWindow();
 
             string keys = config.MeterHotkey.Length > 0 ? config.MeterHotkey : "None";
-            if (DrawButtonRow("Hotkey",
-                    "Opens and closes the Battle Record. Click it, then press the keys you want. Escape keeps the "
-                    + "ones you have, Delete leaves it without a hotkey.",
+            if (DrawButtonRow("Hotkey", "Click, then press the keys. Escape keeps the old ones, Delete leaves it without any.",
                     meterHotkeyWaiting ? "Press the keys" : keys, FontAwesomeIcon.Pen, last: true))
                 meterHotkeyWaiting = !meterHotkeyWaiting;
 
             if (meterHotkeyWaiting && Meter.CaptureHotkey())
                 meterHotkeyWaiting = false;
-
-            EndSettingsSection();
         }
 
         /// <summary>The help on the stats row: every stop and what it means. Built once - it was
@@ -835,6 +832,12 @@ namespace PfPresets
             // announcements were first asked about, and a way to re-read the tour.
             if (DrawIosButton("Replay onboarding", "##ReplayOnboarding", FontAwesomeIcon.Redo, new Vector2(w, 32f), primary: false))
                 ReplayOnboarding();
+            if (Ratings != null)
+            {
+                ImGui.Dummy(new Vector2(0, 8f));
+                if (DrawIosButton("Send feedback", "##OpenFeedback", FontAwesomeIcon.CommentDots, new Vector2(w, 32f), primary: false))
+                    activeTab = MainTab.Feedback;
+            }
 
             ImGui.Dummy(new Vector2(0, 14f));
             EndSettingsSection();

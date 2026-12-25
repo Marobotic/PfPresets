@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
@@ -13,7 +14,7 @@ namespace NativeMeter.Logs;
 
 /// <summary>Something that was handed to Archon: the time it covers, when that was, and the report it became once Archon has said so.</summary>
 public sealed record SentRun(DateTime FromUtc, DateTime ToUtc, DateTime AtUtc, string Report = "") {
-    public string? Link => Report.Length > 0 ? $"https://www.fflogs.com/reports/{Report}" : null;
+    [JsonIgnore] public string? Link => Report.Length > 0 ? $"https://www.fflogs.com/reports/{Report}" : null;
 }
 
 /// <summary>

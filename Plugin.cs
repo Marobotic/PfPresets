@@ -46,6 +46,7 @@ namespace PfPresets
 
         /// <summary>The damage meter, off unless somebody wants it.</summary>
         private readonly MeterHost meter;
+        private readonly FightWatch fights;
 
         /// <summary>When our own listing was last tracked - see OnFrameworkUpdate.</summary>
         private DateTime nextOwnListingTrack = DateTime.MinValue;
@@ -232,6 +233,8 @@ namespace PfPresets
             this.meter = new MeterHost(pluginInterface, this.config, framework, commandManager, chatGui, pluginLog,
                 () => this.objectTable.LocalPlayer != null);
             this.ui.Meter = this.meter;
+            this.fights = new FightWatch(clientState, condition, dataManager, this.config, this.meter);
+            this.ui.Fights = this.fights;
 
             // Constructed always, and in the game only while it is switched on - see Tick.
             this.clipping = new Clipping.ExtremeClipping(this.pluginInterface, this.config, this.ui.ToggleClippingSettings);
@@ -608,6 +611,7 @@ namespace PfPresets
             this.ratingService.TickAnnouncePoll();
 
             this.clipping.Tick();
+            this.fights.Update();
 #endif
         }
 
