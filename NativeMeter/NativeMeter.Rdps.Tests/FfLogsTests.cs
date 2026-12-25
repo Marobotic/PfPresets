@@ -274,6 +274,23 @@ public sealed class FfLogsTests : IDisposable {
     }
 
     [Fact]
+    public void ADownloadSaysHowFastItIsAndHowLongItTakes() {
+        var start = new DateTime(2026, 12, 25, 9, 0, 0, DateTimeKind.Utc);
+        var pace = new Pace();
+        Assert.Equal(0, pace.Add(start, 0));
+        Assert.Equal(0, pace.Add(start.AddSeconds(0.1), 500_000)); // too soon to say
+        for (var i = 1; i <= 20; i++) pace.Add(start.AddSeconds(i), i * 1_000_000);
+        Assert.InRange(pace.Add(start.AddSeconds(21), 21_000_000), 999_000, 1_001_000);
+        for (var i = 22; i <= 26; i++) pace.Add(start.AddSeconds(i), 21_000_000 + (i - 21) * 3_000_000);
+        Assert.InRange(pace.Add(start.AddSeconds(27), 39_000_000), 2_990_000, 3_010_000); // what it was before is forgotten
+
+        var job = new UploadJob(start, start, false, false, UploadStep.Installing, Bytes: 40_000_000, Total: 100_000_000, Speed: 2_000_000);
+        Assert.Equal(TimeSpan.FromSeconds(30), job.Left);
+        Assert.Null((job with { Speed = 0 }).Left);
+        Assert.Null((job with { Bytes = 100_000_000 }).Left);
+    }
+
+    [Fact]
     public void WhatIsDownloadedIsReadFromTheReleasesOwnList() {
         var sha = new string('A', 86) + "==";
         var yml = $"version: 9.7.55\nfiles:\n  - url: archon-lite-v9.7.55.AppImage\n    sha512: {sha}\n    size: 123144533\n    blockMapSize: 129385\npath: archon-lite-v9.7.55.AppImage\nsha512: {sha}\nreleaseDate: '2026-12-03T16:14:16.190Z'\n";

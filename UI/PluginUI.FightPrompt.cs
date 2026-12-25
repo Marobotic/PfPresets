@@ -1,8 +1,10 @@
 #if PFP_RATINGS
 using System;
+using System.Globalization;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.ManagedFontAtlas;
 using NativeMeter.Logs;
 
 namespace PfPresets
@@ -120,7 +122,9 @@ namespace PfPresets
             if (fflogs.Job is not { } job)
                 return;
             setupOpen = true;
-            const float height = 172f, radius = 26f, gap = 10f, buttonH = 46f;
+            bool failed = job.Step == UploadStep.Failed, installing = job.Step == UploadStep.Installing;
+            const float radius = 26f, gap = 10f, buttonH = 46f;
+            float height = installing ? 200f : 164f;
             if (!BeginPrompt("##PfPresetsFfLogsSetup", new Vector2(PromptW, height)))
                 return;
             var dl = ImGui.GetWindowDrawList();
@@ -129,12 +133,22 @@ namespace PfPresets
             dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.15f)), radius);
 
             float left = min.X + PromptPad, width = PromptW - PromptPad * 2f, y = max.Y - PromptPad - buttonH;
-            bool failed = job.Step == UploadStep.Failed, installing = job.Step == UploadStep.Installing;
             FightTextAt(dl, UiPersonFont, failed ? "That didn't work" : installing ? "Setting up FFLogs" : "Set up FFLogs?", White, new Vector2(left, min.Y + 20f));
+            if (installing)
+            {
+                DrawSetupProgress(dl, job, new Vector2(left, min.Y + 20f), width);
+                ImGui.SetCursorScreenPos(new Vector2(left, y));
+                if (BigButton("##setupstop", "Stop", null, new Vector2(width, buttonH), false))
+                    fflogs.Cancel();
+                ImGui.End();
+                return;
+            }
+
+            setupShown = 0f;
             using (UiPlainFont.Push())
             {
                 float lineY = min.Y + 50f;
-                foreach (string text in WrapToWidth(failed ? job.Error : installing ? job.Says : "Installs FFLogs' free uploader. You sign in once.", width))
+                foreach (string text in WrapToWidth(failed ? job.Error : "Installs FFLogs' free uploader. You sign in once.", width))
                 {
                     dl.AddText(new Vector2(left, lineY), ImGui.ColorConvertFloat4ToU32(OnPicture), text);
                     lineY += 21f;
@@ -142,31 +156,85 @@ namespace PfPresets
             }
 
             var half = new Vector2((width - gap) * 0.5f, buttonH);
-            if (installing)
+            ImGui.SetCursorScreenPos(new Vector2(left, y));
+            if (BigButton("##setupno", failed ? "Get it myself" : "Not now", null, half, false))
             {
-                var bar = new Vector2(left, y + buttonH * 0.5f - 4f);
-                float stop = width - 86f - gap;
-                dl.AddRectFilled(bar, bar + new Vector2(stop, 8f), ImGui.ColorConvertFloat4ToU32(RuleStrong), 4f);
-                dl.AddRectFilled(bar, bar + new Vector2(MathF.Max(8f, stop * (float)job.Progress), 8f), ImGui.ColorConvertFloat4ToU32(Accent), 4f);
-                ImGui.SetCursorScreenPos(new Vector2(max.X - PromptPad - 86f, y));
-                if (BigButton("##setupstop", "Stop", null, new Vector2(86f, buttonH), false))
-                    fflogs.Cancel();
+                if (failed)
+                    FfLogs.OpenPage();
+                fflogs.PutAway();
+            }
+            ImGui.SetCursorScreenPos(new Vector2(left + half.X + gap, y));
+            if (BigButton("##setupyes", failed ? "Try again" : "Set up", failed ? FontAwesomeIcon.Redo : FontAwesomeIcon.ArrowDown, half, true))
+                fflogs.Install();
+            ImGui.End();
+        }
+
+        /// <summary>The bar's length on screen: it glides to where the download is.</summary>
+        private float setupShown;
+
+        /// <summary>
+        /// The percentage beside the title; under it how much of how much, how fast and how long still; and the bar, with a
+        /// light running along it. Installing has no numbers, so a piece of the bar goes back and forth.
+        /// </summary>
+        private void DrawSetupProgress(ImDrawListPtr dl, UploadJob job, Vector2 min, float width)
+        {
+            const float barH = 10f;
+            float right = min.X + width, dt = MathF.Min(0.1f, ImGui.GetIO().DeltaTime), time = (float)ImGui.GetTime();
+            setupShown += ((float)job.Progress - setupShown) * MathF.Min(1f, dt * 7f);
+            bool downloading = job.Progress < 1 || setupShown < 0.995f;
+
+            void Right(IFontHandle font, string text, Vector4 colour, float y)
+            {
+                using (font.Push())
+                    dl.AddText(new Vector2(right - ImGui.CalcTextSize(text).X, y), ImGui.ColorConvertFloat4ToU32(colour), text);
+            }
+
+            string size = $"{Megabytes(job.Bytes)} of {Megabytes(job.Total)} MB";
+            if (job.Total == 0)
+                FightTextAt(dl, UiPlainFont, "Finding the newest version", OnPicture, min + new Vector2(0f, 32f));
+            else if (downloading)
+            {
+                Right(UiPersonFont, $"{(int)(setupShown * 100f)}%", White, min.Y);
+                FightTextAt(dl, UiPlainFont, job.Speed > 0 ? $"{size},  {(job.Speed / (1 << 20)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s" : size, OnPicture, min + new Vector2(0f, 32f));
+                if (job.Left is { } wait)
+                    Right(UiPlainFont, TimeLeft(wait), Dim, min.Y + 32f);
             }
             else
             {
-                ImGui.SetCursorScreenPos(new Vector2(left, y));
-                if (BigButton("##setupno", failed ? "Get it myself" : "Not now", null, half, false))
-                {
-                    if (failed)
-                        FfLogs.OpenPage();
-                    fflogs.PutAway();
-                }
-                ImGui.SetCursorScreenPos(new Vector2(left + half.X + gap, y));
-                if (BigButton("##setupyes", failed ? "Try again" : "Set up", failed ? FontAwesomeIcon.Redo : FontAwesomeIcon.ArrowDown, half, true))
-                    fflogs.Install();
+                FightTextAt(dl, UiPlainFont, "Installing", OnPicture, min + new Vector2(0f, 32f));
+                Right(UiPlainFont, $"{Megabytes(job.Total)} MB", Dim, min.Y + 32f);
             }
-            ImGui.End();
+
+            Vector2 bar = min + new Vector2(0f, 68f), barEnd = bar + new Vector2(width, barH);
+            dl.AddRectFilled(bar, barEnd, ImGui.ColorConvertFloat4ToU32(RuleStrong), barH * 0.5f);
+            float from = 0f, to = MathF.Max(barH, width * setupShown);
+            if (job.Total == 0 || !downloading)
+            {
+                float piece = width * 0.32f, t = 0.5f - 0.5f * MathF.Cos(time * 2.4f);
+                from = (width - piece) * t;
+                to = from + piece;
+            }
+            Vector2 fillMin = bar + new Vector2(from, 0f), fillMax = new(bar.X + to, barEnd.Y);
+            dl.AddRectFilled(fillMin, fillMax, ImGui.ColorConvertFloat4ToU32(Accent), barH * 0.5f);
+
+            // The light. Kept off the round ends, where a straight gradient would stick out.
+            float lightW = 70f, run = time * 0.55f % 1f, lightX = fillMin.X - lightW + (fillMax.X - fillMin.X + lightW * 2f) * run;
+            dl.PushClipRect(fillMin + new Vector2(barH * 0.5f, 0f), fillMax - new Vector2(barH * 0.5f, 0f), true);
+            uint none = ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0f)), lit = ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.45f));
+            dl.AddRectFilledMultiColor(new Vector2(lightX, bar.Y), new Vector2(lightX + lightW * 0.5f, barEnd.Y), none, lit, lit, none);
+            dl.AddRectFilledMultiColor(new Vector2(lightX + lightW * 0.5f, bar.Y), new Vector2(lightX + lightW, barEnd.Y), lit, none, none, lit);
+            dl.PopClipRect();
         }
+
+        private static string Megabytes(long bytes) => (bytes / (double)(1 << 20)).ToString("0", CultureInfo.InvariantCulture);
+
+        /// <summary>In steps, so that it counts down and doesn't flicker.</summary>
+        private static string TimeLeft(TimeSpan time) => time.TotalSeconds switch
+        {
+            < 5 => "A few seconds left",
+            < 60 => $"{Math.Ceiling(time.TotalSeconds / 5) * 5:0} s left",
+            _ => $"{Math.Ceiling(time.TotalSeconds / 60):0} min left",
+        };
 
         /// <summary>
         /// A pill at the top: live, or an upload whose card isn't on screen. The cross ends it, and nothing after that goes
@@ -213,11 +281,24 @@ namespace PfPresets
             _ => Dim,
         };
 
+        private string promptId = string.Empty;
+        private int promptFrame;
+        private float promptIn;
+
         /// <summary>At the top in the middle, where a phone puts a notification. True when it is to be drawn, and ended.</summary>
-        private static bool BeginPrompt(string id, Vector2 size)
+        private bool BeginPrompt(string id, Vector2 size)
         {
+            // It comes down from the edge, quickly at first, and settles. One that was gone for a moment comes anew.
+            int frame = ImGui.GetFrameCount();
+            if (promptId != id || frame - promptFrame > 2)
+                promptIn = 0f;
+            (promptId, promptFrame) = (id, frame);
+            promptIn = MathF.Min(1f, promptIn + MathF.Min(0.05f, ImGui.GetIO().DeltaTime) / 0.38f);
+            float still = MathF.Pow(1f - promptIn, 3f);
+
             var view = ImGui.GetMainViewport();
-            ImGui.SetNextWindowPos(new Vector2(view.Pos.X + (view.Size.X - size.X) * 0.5f, view.Pos.Y + view.Size.Y * 0.08f));
+            float rest = view.Size.Y * 0.08f;
+            ImGui.SetNextWindowPos(new Vector2(view.Pos.X + (view.Size.X - size.X) * 0.5f, view.Pos.Y + rest - (rest + size.Y) * still));
             ImGui.SetNextWindowSize(size);
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
             ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);

@@ -29,7 +29,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(2);
     /// <summary>How often a log that is being written is read again for new fights.</summary>
     private static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan PumpEvery = TimeSpan.FromMilliseconds(400), StepEvery = TimeSpan.FromMilliseconds(700);
+    private static readonly TimeSpan PumpEvery = TimeSpan.FromMilliseconds(400), StepEvery = TimeSpan.FromMilliseconds(700), ProgressEvery = TimeSpan.FromMilliseconds(100);
     /// <summary>For signing in and for a big log. After that nobody is waiting any more.</summary>
     private static readonly TimeSpan GiveUp = TimeSpan.FromMinutes(45);
     /// <summary>What the last lines of a live run get to go up, before the app is closed.</summary>
@@ -157,7 +157,14 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
             }
             Step(UploadStep.Installing);
             try {
-                await app.Install(p => job = job! with { Progress = p }, ending);
+                var pace = new Pace();
+                var shown = default(DateTime);
+                await app.Install((bytes, total) => {
+                    var now = DateTime.UtcNow;
+                    if (bytes < total && now - shown < ProgressEvery) return;
+                    shown = now;
+                    job = job! with { Progress = (double)bytes / total, Bytes = bytes, Total = total, Speed = pace.Add(now, bytes) };
+                }, ending);
             } finally {
                 Installed = app.Find() is not null;
             }
@@ -211,7 +218,8 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 if (duties.Count == 0) throw new ArchonException("There is no log of this run.");
                 if (!LogCut.Write(file.Path, duties, path, stopping)) throw new ArchonException("This log is damaged.");
                 try {
-                    await Follow(Open(onlySome ? [] : Archon.Options(ForApp(path), live: false)), stopping);
+                    Open(onlySome ? [] : Archon.Options(ForApp(path), live: false), quiet: !onlySome);
+                    await Follow(stopping);
                     // Done with it, and it is not a small program. After a failure it stays, because it may show why.
                     await app.Close();
                 } finally {
@@ -240,12 +248,12 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 LiveSince = since;
                 try {
                     relay.Pump();
-                    var opened = Open(Archon.Options(ForApp(LiveFolder), live: true));
+                    Open(Archon.Options(ForApp(LiveFolder), live: true), quiet: true);
                     var nextStep = DateTime.UtcNow;
                     while (!relay.IsOver && !end.IsCancellationRequested) {
                         relay.Pump();
                         if (DateTime.UtcNow >= nextStep) {
-                            Advance(opened);
+                            await Advance();
                             nextStep = DateTime.UtcNow + StepEvery;
                         }
                         await Wait(PumpEvery, end.Token);
@@ -277,28 +285,39 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         else if (app.IsSomebodyElses) throw new ArchonException("Close the Archon App, then try again.");
     }
 
-    private DateTime Open(string[] options) {
+    private string[] told = []; // the app, when it was started
+    private DateTime openedUtc;
+    private bool outOfSight;
+
+    /// <param name="quiet">Without its window, if somebody has signed in there before.</param>
+    private void Open(string[] options, bool quiet) {
         Step(UploadStep.Opening);
-        var since = DateTime.UtcNow.AddSeconds(-1);
-        app.Start(options);
-        return since;
+        (told, openedUtc, outOfSight) = (options, DateTime.UtcNow.AddSeconds(-1), quiet && Sent.Any(s => s.Report.Length > 0));
+        app.Start(options, outOfSight);
     }
 
     /// <summary>Until it is up or has failed.</summary>
-    private async Task Follow(DateTime since, CancellationToken stopping) {
+    private async Task Follow(CancellationToken stopping) {
         while (job is { Busy: true }) {
             await Task.Delay(StepEvery, stopping);
-            Advance(since);
-            if (DateTime.UtcNow - since > GiveUp) throw new ArchonException("FFLogs took too long.");
+            await Advance();
+            if (DateTime.UtcNow - openedUtc > GiveUp) throw new ArchonException("FFLogs took too long.");
         }
     }
 
-    private void Advance(DateTime since) {
+    private async Task Advance() {
         var news = ReadArchon();
-        var next = job!.Next(news, since, app.IsOurs, DateTime.UtcNow);
-        if (next.Step == UploadStep.Failed) throw new ArchonException(next.Error);
-        if (next.Step == UploadStep.Done) Finish(news);
-        else job = next;
+        var next = job!.Next(news, openedUtc, app.IsOurs, DateTime.UtcNow);
+        switch (next.Step) {
+            case UploadStep.Failed: throw new ArchonException(next.Error);
+            case UploadStep.Done: Finish(news); return;
+            case UploadStep.SignIn when outOfSight: // not any more: then somebody has to see it
+                await app.Close();
+                Open(told, quiet: false);
+                return;
+            case UploadStep.Uploading when !next.ByHand: app.Hide(); break;
+        }
+        job = next;
     }
 
     /// <summary>It is up: from now on its card opens the report.</summary>
@@ -310,7 +329,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         job = now with { Step = UploadStep.Done };
     }
 
-    private void Step(UploadStep step) => job = job! with { Step = step, Error = string.Empty };
+    private void Step(UploadStep step) => job = job! with { Step = step, Error = string.Empty, Progress = 0, Bytes = 0, Total = 0, Speed = 0 };
 
     private static Task Wait(TimeSpan time, CancellationToken stopping) => Task.Delay(time, stopping).ContinueWith(_ => { }, TaskScheduler.Default);
 

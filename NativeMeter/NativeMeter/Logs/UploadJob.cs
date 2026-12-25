@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace NativeMeter.Logs;
 
@@ -13,10 +14,12 @@ public enum UploadStep {
 }
 
 /// <summary>One upload, live or not, from the press of the button to the report. Replaced as a whole.</summary>
-/// <param name="Progress">Of the installation, 0 to 1.</param>
+/// <param name="Progress">Of the download, 0 to 1. 1 while it is being installed.</param>
 /// <param name="Error">What went wrong, for the player.</param>
+/// <param name="Bytes">What is downloaded so far, of <paramref name="Total"/>, at <paramref name="Speed"/> a second.</param>
 /// <param name="ByHand">Only some pulls are to go up, which the player ticks in the app.</param>
-public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool ByHand, UploadStep Step, double Progress = 0, string Error = "") {
+public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool ByHand, UploadStep Step, double Progress = 0, string Error = "",
+    long Bytes = 0, long Total = 0, double Speed = 0) {
     public bool Busy => Step is not (UploadStep.NeedsApp or UploadStep.Done or UploadStep.Failed);
 
     /// <summary>Its one line on a card.</summary>
@@ -30,6 +33,9 @@ public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool
         UploadStep.Done => "On FFLogs",
         _ => Error,
     };
+
+    /// <summary>How long the download still takes. Null while nobody can say.</summary>
+    public TimeSpan? Left => Speed > 1024 && Total > Bytes ? TimeSpan.FromSeconds((Total - Bytes) / Speed) : null;
 
     /// <summary>
     /// What the app's own log means for an upload it was given at <paramref name="since"/>. The app can take its time to
@@ -50,4 +56,19 @@ public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool
 
     private static string Plain(string failure) => failure.Contains("file_too_large", StringComparison.OrdinalIgnoreCase)
         ? "This log is too big for FFLogs." : $"FFLogs says: {(failure.Length > 80 ? failure[..80] : failure)}";
+}
+
+/// <summary>How fast a download is: over the last few seconds, so that the number neither jumps nor lags behind.</summary>
+public sealed class Pace {
+    private static readonly TimeSpan Over = TimeSpan.FromSeconds(4);
+    private readonly Queue<(DateTime At, long Bytes)> seen = new();
+
+    /// <returns>Bytes a second; 0 for the first moment.</returns>
+    public double Add(DateTime at, long bytes) {
+        seen.Enqueue((at, bytes));
+        while (seen.Count > 2 && at - seen.Peek().At > Over) seen.Dequeue();
+        var (since, had) = seen.Peek();
+        var seconds = (at - since).TotalSeconds;
+        return seconds > 0.4 ? (bytes - had) / seconds : 0;
+    }
 }

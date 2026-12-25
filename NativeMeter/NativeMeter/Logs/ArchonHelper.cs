@@ -40,15 +40,15 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     // ------------------------------------------------------------- getting it
 
     /// <summary>Downloads and installs the newest release. Throws with a message for the player when that fails.</summary>
-    /// <param name="progress">How much of the download is there, 0 to 1; 1 while it is being installed.</param>
-    public async Task Install(Action<double> progress, CancellationToken stop) {
+    /// <param name="progress">How many bytes are there, and of how many. All of them while it is being installed.</param>
+    public async Task Install(Action<long, long> progress, CancellationToken stop) {
         Directory.CreateDirectory(folder);
         var part = Path.Combine(folder, Linux ? "archon-lite.part" : "archon-lite-setup.exe");
         try {
             var release = ArchonRelease.Parse(await http.GetStringAsync($"{Releases}/latest/download/{(Linux ? "latest-linux.yml" : "latest.yml")}", stop))
                 ?? throw new ArchonException("FFLogs has changed its downloads.");
             await Download($"{Releases}/download/v{release.Version}/{release.File}", part, release, progress, stop);
-            progress(1);
+            progress(release.Size, release.Size);
             if (Linux) File.Move(part, AppImage, overwrite: true);
             else await RunInstaller(part, stop);
         } catch (HttpRequestException) {
@@ -61,7 +61,7 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         if (Find() is null) throw new ArchonException("The Archon App didn't install.");
     }
 
-    private async Task Download(string url, string to, ArchonRelease release, Action<double> progress, CancellationToken stop) {
+    private async Task Download(string url, string to, ArchonRelease release, Action<long, long> progress, CancellationToken stop) {
         using var answer = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop);
         answer.EnsureSuccessStatusCode();
         await using var from = await answer.Content.ReadAsStreamAsync(stop);
@@ -72,7 +72,7 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         for (int n; (n = await from.ReadAsync(buffer, stop)) > 0;) {
             sha.AppendData(buffer, 0, n);
             await file.WriteAsync(buffer.AsMemory(0, n), stop);
-            progress(Math.Min(0.99, (double)(there += n) / Math.Max(1, release.Size)));
+            progress(Math.Min(there += n, release.Size - 1), release.Size);
         }
         if (Convert.ToBase64String(sha.GetHashAndReset()) != release.Sha512) throw new ArchonException("The download was damaged. Try again.");
     }
@@ -98,7 +98,11 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     public bool IsSomebodyElses => !IsOurs && Archon.IsRunning(system);
 
     /// <summary>Starts it. What it is told only counts when it starts, so it must not be running.</summary>
-    public void Start(string[] options) {
+    /// <param name="quiet">
+    /// Out of sight, for somebody who has signed in before: the card in the game says all there is to say. Linux needs Xvfb
+    /// for that, a screen nobody sees; without it the window shows.
+    /// </param>
+    public void Start(string[] options, bool quiet = false) {
         var program = Find() ?? throw new ArchonException("The Archon App is not installed.");
         ProcessStartInfo start;
         if (Linux) {
@@ -106,16 +110,20 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
             // Wine takes away from the programs it starts what an AppImage needs to mount itself. So systemd starts it, outside
             // of all that. Without systemd it unpacks itself instead, which takes longer.
             const string run = """
-                pid=$1; app=$2; shift 2
+                pid=$1; app=$2; quiet=$3; shift 3
                 chmod +x "$app"; echo on >"$pid"
                 if systemctl --user show-environment >/dev/null 2>&1; then
-                  set -- "$app" "$@"
+                  if [ "$quiet" = 1 ] && command -v xvfb-run >/dev/null; then
+                    set -- xvfb-run -a env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 "$app" --ozone-platform=x11 "$@"
+                  else
+                    set -- "$app" "$@"
+                  fi
                   for name in HOME XDG_CONFIG_HOME DISPLAY WAYLAND_DISPLAY; do
                     eval "value=\$$name"
                     [ -z "$value" ] || set -- -E "$name=$value" "$@"
                   done
                   systemctl --user reset-failed pf-analysis-archon 2>/dev/null
-                  systemd-run --user --wait --collect --quiet --unit=pf-analysis-archon "$@" >/dev/null 2>&1
+                  systemd-run --user --wait --collect --quiet -p TimeoutStopSec=3 --unit=pf-analysis-archon "$@" >/dev/null 2>&1
                 else
                   unset LD_PRELOAD LD_LIBRARY_PATH
                   APPIMAGE_EXTRACT_AND_RUN=1 "$app" "$@" >/dev/null 2>&1 &
@@ -123,7 +131,7 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
                 fi
                 rm -f "$pid"
                 """;
-            start = Shell(run, [Archon.OutsideWine(PidFile), Archon.OutsideWine(program), .. options]);
+            start = Shell(run, [Archon.OutsideWine(PidFile), Archon.OutsideWine(program), quiet ? "1" : "0", .. options]);
         } else {
             start = new ProcessStartInfo(program) { WorkingDirectory = Path.GetDirectoryName(program) };
             foreach (var option in options) start.ArgumentList.Add(option);
@@ -132,10 +140,39 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         startedUtc = DateTime.UtcNow;
         try {
             ours = Process.Start(start); // null for a program outside Wine
+            (window, hide) = (0, quiet);
+            if (!Linux && ours is not null) _ = KeepOutOfSight(ours);
         } catch (System.ComponentModel.Win32Exception) {
             throw new ArchonException("The Archon App didn't start.");
         }
     }
+
+    private nint window; // on Windows, once it is out of sight: then the process has no main window any more
+    private volatile bool hide;
+
+    /// <summary>Its work has begun, and it has nothing more to ask. Only on Windows.</summary>
+    public void Hide() => hide = true;
+
+    private async Task KeepOutOfSight(Process process) {
+        try {
+            while (process == ours && !process.HasExited) {
+                if (hide) {
+                    process.Refresh();
+                    if (process.MainWindowHandle is not 0 and var shown) {
+                        window = shown;
+                        ShowWindow(shown, 0);
+                    }
+                }
+                await Task.Delay(hide && DateTime.UtcNow - startedUtc < TimeSpan.FromSeconds(40) ? 30 : 500);
+            }
+        } catch (InvalidOperationException) {
+            // it has been closed, and another one started
+        }
+    }
+
+    [DllImport("user32")] private static extern bool ShowWindow(nint window, int how);
+    [DllImport("user32")] private static extern bool PostMessageW(nint window, uint message, nint w, nint l);
+    private const uint WmClose = 0x10;
 
     /// <summary>Closes the one started here.</summary>
     public async Task Close() {
@@ -146,7 +183,8 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
                 case "$(cat "$1")" in on) systemctl --user stop pf-analysis-archon ;; *) kill "$(cat "$1")" ;; esac
                 """, [Archon.OutsideWine(PidFile)]))?.Dispose();
         } else {
-            ours!.CloseMainWindow();
+            if (window != 0) PostMessageW(window, WmClose, 0, 0);
+            else ours!.CloseMainWindow();
         }
         for (var since = DateTime.UtcNow; IsOurs && DateTime.UtcNow - since < CloseTime;) await Task.Delay(200);
         if (!Linux && ours is { HasExited: false }) ours.Kill(entireProcessTree: true); // it only went to the tray

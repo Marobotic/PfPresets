@@ -207,7 +207,7 @@ namespace PfPresets
                 Vector2 centre = button + new Vector2(round * 0.5f);
                 dl.AddCircleFilled(centre, round * 0.5f, ImGui.ColorConvertFloat4ToU32(fill), 40);
                 if (busy && !hot)
-                    DrawTurning(dl, centre, 11f, White);
+                    DrawTurning(dl, centre, 11f, White, job is { Step: UploadStep.Installing, Progress: > 0 and < 1 } ? (float)job.Progress : null);
                 else
                     DrawGlyphAtOn(dl, busy ? FontAwesomeIcon.Times : up ? FontAwesomeIcon.Check : FontAwesomeIcon.ArrowUp, button + new Vector2(12f), round - 24f,
                         up && !busy ? Positive : White, UiIconRow);
@@ -226,9 +226,16 @@ namespace PfPresets
             _ => OnPicture,
         };
 
-        /// <summary>The circle that turns while something is under way.</summary>
-        private static void DrawTurning(ImDrawListPtr dl, Vector2 centre, float radius, Vector4 colour)
+        /// <summary>The circle that turns while something is under way, or fills up when it is known how far that is.</summary>
+        private static void DrawTurning(ImDrawListPtr dl, Vector2 centre, float radius, Vector4 colour, float? done = null)
         {
+            if (done is { } part)
+            {
+                dl.AddCircle(centre, radius, ImGui.ColorConvertFloat4ToU32(colour with { W = 0.25f }), 40, 2.4f);
+                dl.PathArcTo(centre, radius, -MathF.PI * 0.5f, MathF.PI * (2f * part - 0.5f), 40);
+                dl.PathStroke(ImGui.ColorConvertFloat4ToU32(colour), ImDrawFlags.None, 2.4f);
+                return;
+            }
             float from = (float)(ImGui.GetTime() * 5.0 % (Math.PI * 2));
             dl.PathArcTo(centre, radius, from, from + MathF.PI * 1.4f, 28);
             dl.PathStroke(ImGui.ColorConvertFloat4ToU32(colour), ImDrawFlags.None, 2.4f);
