@@ -117,6 +117,13 @@ if "PfPresets.dll" not in names:
     print("!! no plugin in the zip", file=sys.stderr)
     raise SystemExit(1)
 
+# The meter is DLLs of its own, and the licences of what it is built with have to travel with them.
+lost = [n for n in ("NativeMeter.dll", "NativeMeter.Rdps.dll", "NativeMeter.Callouts.dll", "KamiToolKit.dll",
+                    "Jint.dll", "Acornima.dll", "THIRD-PARTY.md", "LICENSE-cactbot.txt") if n not in names]
+if lost:
+    print("!! the meter is incomplete, missing: " + ", ".join(lost), file=sys.stderr)
+    raise SystemExit(1)
+
 print("   zip contents: " + ", ".join(names))
 ZIPCHECK
 

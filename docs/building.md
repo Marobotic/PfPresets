@@ -43,6 +43,23 @@ strings -a -el bin/Release/PfPresets.dll | grep "My Profile"
 `-el` is not optional: .NET stores string literals as UTF-16, so a plain `strings` finds nothing in
 either build and will tell you the feature is missing when it is present.
 
+## The meter is its own DLLs
+
+`NativeMeter/` is the source of the old NativeMeter plugin. It builds into `NativeMeter.dll`,
+`NativeMeter.Rdps.dll` and `NativeMeter.Callouts.dll` beside `PfPresets.dll`, together with KamiToolKit,
+Jint and Acornima, and `Core/MeterHost.cs` runs it. Only the ratings build has it. A dev folder with
+`PfPresets.dll` alone still loads; the meter then says on its settings page that it could not start.
+
+Keep it a separate DLL (`PfPresets.csproj` says why), and never let a second type implement
+`IPluginConfiguration` or the plugin interface: Dalamud takes the first one it finds.
+
+Its tests, and the rest:
+
+```bash
+dotnet test NativeMeter/NativeMeter.Rdps.Tests/NativeMeter.Rdps.Tests.csproj
+dotnet test PartyComposition.Tests/PartyComposition.Tests.csproj
+```
+
 ## Reloading
 
 The dev plugin path points straight at `bin/Release`, so there is no deploy step - build, then

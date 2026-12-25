@@ -38,7 +38,8 @@ rem loose DLL, manifest, deps and (optionally) the pdb.
 if exist "%DEV_DIR%\PfPresets" rmdir /S /Q "%DEV_DIR%\PfPresets"
 del /Q "%DEV_DIR%\PfPresets.dll" "%DEV_DIR%\PfPresets.pdb" "%DEV_DIR%\PfPresets.json" "%DEV_DIR%\PfPresets.deps.json" 2>nul
 
-copy /Y "%OUTPUT_DIR%\PfPresets.dll" "%DEV_DIR%\" >nul
+rem Every DLL, not only the plugin's own: the meter and the crypto library are separate ones.
+copy /Y "%OUTPUT_DIR%\*.dll" "%DEV_DIR%\" >nul
 if errorlevel 1 goto copyfail
 copy /Y "%OUTPUT_DIR%\PfPresets.json" "%DEV_DIR%\" >nul
 if errorlevel 1 goto copyfail
