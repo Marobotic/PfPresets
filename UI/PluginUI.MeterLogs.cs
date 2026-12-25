@@ -289,7 +289,7 @@ namespace PfPresets
                         int ticked = fights.Count(f => fightsTicked.Contains(f.StartUtc));
                         ImGui.SetCursorPosY(y);
                         if (DrawTickRow($"##duty{d}", rowH, 0f, ticked == 0 ? false : ticked == fights.Count ? true : null,
-                                duties[d].Name, LocalTime(fights[0].StartUtc, "d MMM yyyy"), FbSlate400))
+                                duties[d].Name, LocalTime(fights[0].StartUtc, "d MMM")))
                         {
                             if (ticked == fights.Count)
                                 fightsTicked.ExceptWith(fights.Select(f => f.StartUtc));
@@ -305,9 +305,8 @@ namespace PfPresets
                         LogFight fight = fights[i];
                         ImGui.SetCursorPosY(y);
                         if (DrawTickRow($"##fight{fight.StartUtc.Ticks}", rowH, 26f, fightsTicked.Contains(fight.StartUtc),
-                                fight.Boss.Length > 0 ? fight.Boss : "Fight",
-                                $"{LocalTime(fight.StartUtc, "HH:mm")}   {TimeSpan.FromSeconds(fight.Seconds):m\\:ss}   {fight.Result}",
-                                fight.Result == "Cleared" ? Positive : FbSlate400)
+                                fight.Boss.Length > 0 ? fight.Boss : "Fight", LocalTime(fight.StartUtc, "HH:mm"),
+                                $"{(int)fight.Seconds / 60}:{(int)fight.Seconds % 60:00}", fight.Result)
                             && !fightsTicked.Remove(fight.StartUtc))
                             fightsTicked.Add(fight.StartUtc);
                     }
@@ -319,8 +318,9 @@ namespace PfPresets
             ImGui.PopStyleVar();
         }
 
-        /// <summary>A line with a box to tick, a name, and something small at the right. Null is a box that is ticked in part.</summary>
-        private bool DrawTickRow(string id, float height, float indent, bool? ticked, string name, string detail, Vector4 tint)
+        /// <summary>A line with a box to tick, a name, and when, how long and how it went at the right, each in its own
+        /// column. Null is a box that is ticked in part.</summary>
+        private bool DrawTickRow(string id, float height, float indent, bool? ticked, string name, string when, string length = "", string result = "")
         {
             const float box = 18f;
             var dl = ImGui.GetWindowDrawList();
@@ -343,17 +343,24 @@ namespace PfPresets
                 DrawGlyphAtOn(dl, ticked == true ? FontAwesomeIcon.Check : FontAwesomeIcon.Minus, at + new Vector2(3f), box - 6f, new Vector4(1, 1, 1, 1), UiIconSmall);
             }
 
-            float detailW;
+            float right = min.X + width - 6f;
             using (UiHelpFont.Push())
             {
-                Vector2 size = ImGui.CalcTextSize(detail);
-                detailW = size.X;
-                dl.AddText(new Vector2(min.X + width - detailW - 6f, cy - size.Y * 0.5f), ImGui.ColorConvertFloat4ToU32(tint), detail);
+                float top = cy - ImGui.GetTextLineHeight() * 0.5f;
+                if (result.Length > 0)
+                {
+                    right -= ImGui.CalcTextSize("Cleared").X;
+                    dl.AddText(new Vector2(right, top), ImGui.ColorConvertFloat4ToU32(result == "Cleared" ? Positive : FbSlate400), result);
+                    dl.AddText(new Vector2(right - 12f - ImGui.CalcTextSize(length).X, top), ImGui.ColorConvertFloat4ToU32(FbSlate400), length);
+                    right -= 24f + ImGui.CalcTextSize("00:00").X;
+                }
+                right -= ImGui.CalcTextSize(when).X;
+                dl.AddText(new Vector2(right, top), ImGui.ColorConvertFloat4ToU32(FbSlate400), when);
             }
             using (UiBodyFont.Push())
             {
                 float x = at.X + box + 9f;
-                string shown = Truncate(name, min.X + width - detailW - 16f - x);
+                string shown = Truncate(name, right - 10f - x);
                 dl.AddText(new Vector2(x, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 1)), shown);
             }
             return clicked;
