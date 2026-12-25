@@ -69,6 +69,8 @@ public sealed class BattleDays {
 
     public int Count { get; }
 
+    public HistoryEntry? Newest => Days.Count == 0 ? null : Days[^1].Battles[^1];
+
     public static DateOnly DayOf(DateTime utc, TimeZoneInfo zone) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone));
 
@@ -93,13 +95,13 @@ public sealed class BattleDays {
         }
     }
 
-    /// <summary>The nearest earlier (-1) or later (+1) period of the same kind that has such battles, or null.</summary>
-    public Period? Beside(Period period, int direction, DutyCategory? category, DayOfWeek firstDay) {
+    /// <summary>The nearest day before (-1) or after (+1) a period that has such battles, or null.</summary>
+    public DateOnly? Beside(Period period, int direction, DutyCategory? category) {
         if (period.Kind == PeriodKind.All) return null;
         var days = Days.Where(d => direction < 0 ? d.Date < period.Start : d.Date >= period.End)
             .Where(d => category is null || d.Battles.Any(e => e.EffectiveCategory == category));
         var nearest = direction < 0 ? days.LastOrDefault() : days.FirstOrDefault();
-        return nearest is null ? null : Period.Of(period.Kind, nearest.Date, firstDay);
+        return nearest?.Date;
     }
 
     /// <summary>The day the History page opens on: today, or when nothing was fought today the latest day that has battles.</summary>

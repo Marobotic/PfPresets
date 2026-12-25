@@ -6,11 +6,48 @@ using KamiToolKit.Core.Enums;
 using KamiToolKit.Core.Primitives;
 using KamiToolKit.UI;
 using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.Components;
 using KamiToolKit.UI.Nodes.Simplified;
 using Lumina.Text.ReadOnly;
 using NativeMeter.Data;
 
 namespace NativeMeter.Ui;
+
+/// <summary>
+/// "&lt;  Today  ·  3 / 12  &gt;": a label between two arrows. An arrow with nowhere to go is switched off, as the
+/// game does it: grey, and no longer something to click.
+/// </summary>
+public sealed class Stepper : ResNode {
+    private const float ArrowWidth = 44.0f;
+    private const float Gap = 10.0f; // between an arrow and the longest label
+
+    private readonly TextButtonNode back, forward;
+    private readonly TextNode label;
+
+    public Stepper(Action onBack, Action onForward) {
+        back = Native.Button("<", ArrowWidth, onBack);
+        back.AttachNode(this);
+        forward = Native.Button(">", ArrowWidth, onForward);
+        forward.AttachNode(this);
+        back.FontSize = forward.FontSize = 18;
+        label = Native.Text(14, Native.ColorDefault, AlignmentType.Center);
+        label.Position = new Vector2(ArrowWidth + Gap, 0.0f);
+        label.Height = Native.ButtonHeight;
+        label.AttachNode(this);
+    }
+
+    public void Set(string text, bool canGoBack, bool canGoForward) {
+        label.SetFitted(text, label.Width);
+        back.IsEnabled = canGoBack;
+        forward.IsEnabled = canGoForward;
+    }
+
+    protected override void OnSizeChanged() {
+        base.OnSizeChanged();
+        forward.X = Width - ArrowWidth;
+        label.Width = Width - 2.0f * (ArrowWidth + Gap);
+    }
+}
 
 /// <summary>Label left, value right, 20 px tall: the Character window's "Critical Hit  2933" row.</summary>
 public sealed class LabelValueRow : ResNode {
@@ -22,11 +59,11 @@ public sealed class LabelValueRow : ResNode {
     public LabelValueRow() {
         Height = RowHeight;
 
-        labelNode = Native.Text(12, Native.ColorDefault);
+        labelNode = Native.Text(14, Native.ColorDefault);
         labelNode.Height = RowHeight;
         labelNode.AttachNode(this);
 
-        valueNode = Native.Text(12, Native.ColorWhite, AlignmentType.Right);
+        valueNode = Native.Text(14, Native.ColorWhite, AlignmentType.Right);
         valueNode.Height = RowHeight;
         valueNode.AttachNode(this);
     }
@@ -78,6 +115,7 @@ public sealed class FramedIcon : ResNode {
 /// </summary>
 public sealed class MeterRow : ResNode {
     public const float RowHeight = 40.0f;
+    private const float DetailWidth = 160.0f; // "rDPS 128.3k   DPS 127.5k"
 
     private readonly SimpleNineGridNode hoverNode;
     private readonly IconImageNode jobIcon;
@@ -107,7 +145,7 @@ public sealed class MeterRow : ResNode {
         jobIcon = new IconImageNode { Size = new Vector2(32.0f, 32.0f), Position = new Vector2(2.0f, 4.0f), FitTexture = true };
         jobIcon.AttachNode(this);
 
-        nameNode = Native.Text(12, Native.ColorDefault);
+        nameNode = Native.Text(14, Native.ColorDefault);
         nameNode.Position = new Vector2(42.0f, 2.0f);
         nameNode.Height = 18.0f;
         nameNode.AttachNode(this);
@@ -120,9 +158,9 @@ public sealed class MeterRow : ResNode {
         valueNode.Y = 0.0f;
         valueNode.AttachNode(this);
 
-        detailNode = Native.Text(11, Native.ColorGrey, AlignmentType.Right);
-        detailNode.Height = 16.0f;
-        detailNode.Y = 21.0f;
+        detailNode = Native.Text(14, Native.ColorGrey, AlignmentType.Right);
+        detailNode.Height = 18.0f;
+        detailNode.Y = 20.0f;
         detailNode.AttachNode(this);
 
         AddEvent(AtkEventType.MouseOver, () => hoverNode.IsVisible = Player is not null);
@@ -130,14 +168,8 @@ public sealed class MeterRow : ResNode {
         AddEvent(AtkEventType.MouseDown, () => {
             if (Player is not null) OnSelected?.Invoke(Player);
         });
-        unsafe { AddEvent(AtkEventType.MouseWheel, OnMouseWheel); }
+        this.AddWheel(direction => OnWheel?.Invoke(direction));
         AddDrawFlags(DrawFlags.ClickableCursor);
-    }
-
-    private unsafe void OnMouseWheel(AtkEventListener* listener, AtkEventType type, int param, AtkEvent* atkEvent, AtkEventData* data) {
-        if (data is null) return;
-        var direction = data->MouseData.WheelDirection;
-        if (direction != 0) OnWheel?.Invoke(direction > 0 ? 1 : -1);
     }
 
     // Enemy players (PvP) get a muted red name so the two teams read apart in the All view.
@@ -183,11 +215,11 @@ public sealed class MeterRow : ResNode {
         base.OnSizeChanged();
         hoverNode.Size = new Vector2(Width + 6.0f, RowHeight + 2.0f);
         nameNode.Width = Width - 150.0f;
-        gauge.Width = Width - 148.0f;
+        gauge.Width = Width - 38.0f - DetailWidth - 12.0f;
         valueNode.X = Width - 104.0f;
         valueNode.Width = 100.0f;
-        detailNode.X = Width - 134.0f;
-        detailNode.Width = 130.0f;
+        detailNode.X = Width - DetailWidth - 4.0f;
+        detailNode.Width = DetailWidth;
     }
 }
 
@@ -207,20 +239,20 @@ public sealed class ActionRow : ResNode {
         icon = new FramedIcon(22.0f) { Position = new Vector2(4.0f, 2.0f) };
         icon.AttachNode(this);
 
-        nameNode = Native.Text(12, Native.ColorDefault);
+        nameNode = Native.Text(14, Native.ColorDefault);
         nameNode.Position = new Vector2(36.0f, 0.0f);
         nameNode.Height = RowHeight;
         nameNode.AttachNode(this);
 
-        hitsNode = Native.Text(11, Native.ColorGrey, AlignmentType.Right);
+        hitsNode = Native.Text(14, Native.ColorGrey, AlignmentType.Right);
         hitsNode.Height = RowHeight;
         hitsNode.AttachNode(this);
 
-        totalNode = Native.Text(12, Native.ColorWhite, AlignmentType.Right);
+        totalNode = Native.Text(14, Native.ColorWhite, AlignmentType.Right);
         totalNode.Height = RowHeight;
         totalNode.AttachNode(this);
 
-        shareNode = Native.Text(12, Native.ColorLightGrey, AlignmentType.Right);
+        shareNode = Native.Text(14, Native.ColorLightGrey, AlignmentType.Right);
         shareNode.Height = RowHeight;
         shareNode.AttachNode(this);
     }
@@ -235,10 +267,10 @@ public sealed class ActionRow : ResNode {
 
     protected override void OnSizeChanged() {
         base.OnSizeChanged();
-        shareNode.X = Width - 52.0f; shareNode.Width = 48.0f;
-        totalNode.X = Width - 140.0f; totalNode.Width = 84.0f;
-        hitsNode.X = Width - 200.0f; hitsNode.Width = 56.0f;
-        nameNode.Width = Width - 236.0f;
+        shareNode.X = Width - 58.0f; shareNode.Width = 54.0f;
+        totalNode.X = Width - 154.0f; totalNode.Width = 92.0f;
+        hitsNode.X = Width - 232.0f; hitsNode.Width = 74.0f;
+        nameNode.Width = Width - 272.0f;
     }
 }
 
@@ -256,12 +288,12 @@ public sealed class BuffRow : ResNode {
         icon = new FramedIcon(18.0f) { Position = new Vector2(4.0f, 2.0f) };
         icon.AttachNode(this);
 
-        nameNode = Native.Text(12, Native.ColorDefault);
+        nameNode = Native.Text(14, Native.ColorDefault);
         nameNode.Position = new Vector2(28.0f, 0.0f);
         nameNode.Height = RowHeight;
         nameNode.AttachNode(this);
 
-        amountNode = Native.Text(12, Native.ColorWhite, AlignmentType.Right);
+        amountNode = Native.Text(14, Native.ColorWhite, AlignmentType.Right);
         amountNode.Height = RowHeight;
         amountNode.AttachNode(this);
     }
@@ -275,21 +307,24 @@ public sealed class BuffRow : ResNode {
 
     protected override void OnSizeChanged() {
         base.OnSizeChanged();
-        amountNode.X = Width - 64.0f; amountNode.Width = 60.0f;
-        nameNode.Width = Width - 96.0f;
+        amountNode.X = Width - 72.0f; amountNode.Width = 68.0f;
+        nameNode.Width = Width - 104.0f;
     }
 }
 
 /// <summary>
 /// One saved battle on the History page, Party Finder style: the duty's Duty Finder picture with its
-/// type icon on it, then the duty name and headline number, and the boss, result, length and date
-/// under them. Hover/click like the meter rows; the battle the window shows keeps the highlight.
+/// type icon on it, then the duty name and headline number, and the boss, result, length and time
+/// under them (the day is in the heading above), and a button that erases it. Hover/click like the meter
+/// rows; the battle the window shows keeps the highlight.
 /// </summary>
 public sealed class HistoryRow : ResNode {
-    public const float RowHeight = 44.0f;
+    public const float RowHeight = 46.0f;
     private const float PictureWidth = 96.0f;  // Duty Finder pictures are 376 x 120
     private const float PictureHeight = 31.0f;
     private const float TextX = PictureWidth + 10.0f;
+    private const float RightWidth = 100.0f;   // "Damage 13.09M"
+    private const float EraseSize = 24.0f;
 
     private readonly SimpleNineGridNode hoverNode;
     private readonly SimpleNineGridNode currentNode;
@@ -297,13 +332,15 @@ public sealed class HistoryRow : ResNode {
     private readonly IconImageNode bigIconNode;   // stands in for the picture when the duty has none (open world)
     private readonly IconImageNode typeIconNode;
     private readonly TextNode titleNode;
-    private readonly TextNode dateNode;
+    private readonly TextNode timeNode;
     private readonly TextNode infoNode;
     private readonly TextNode headlineNode;
+    private readonly CircleButtonNode eraseButton;
     private bool hovered;
 
     public HistoryEntry? Entry { get; private set; }
     public Action<HistoryEntry>? OnSelected { get; set; }
+    public Action<HistoryEntry>? OnErase { get; set; }
     public Action<int>? OnWheel { get; set; }
 
     public HistoryRow() {
@@ -346,42 +383,47 @@ public sealed class HistoryRow : ResNode {
         };
         typeIconNode.AttachNode(this);
 
-        titleNode = Native.Text(12, Native.ColorDefault);
+        titleNode = Native.Text(14, Native.ColorDefault);
         titleNode.Position = new Vector2(TextX, 3.0f);
         titleNode.Height = 18.0f;
         titleNode.AttachNode(this);
 
-        headlineNode = Native.Text(12, Native.ColorWhite, AlignmentType.Right);
+        headlineNode = Native.Text(14, Native.ColorWhite, AlignmentType.Right);
         headlineNode.Y = 3.0f;
         headlineNode.Height = 18.0f;
         headlineNode.AttachNode(this);
 
-        infoNode = Native.Text(11, Native.ColorGrey);
-        infoNode.Position = new Vector2(TextX, 23.0f);
-        infoNode.Height = 16.0f;
+        infoNode = Native.Text(14, Native.ColorGrey);
+        infoNode.Position = new Vector2(TextX, 24.0f);
+        infoNode.Height = 18.0f;
         infoNode.AttachNode(this);
 
-        dateNode = Native.Text(11, Native.ColorGrey, AlignmentType.Right);
-        dateNode.Y = 23.0f;
-        dateNode.Height = 16.0f;
-        dateNode.AttachNode(this);
+        timeNode = Native.Text(14, Native.ColorGrey, AlignmentType.Right);
+        timeNode.Y = 24.0f;
+        timeNode.Height = 18.0f;
+        timeNode.AttachNode(this);
 
         AddEvent(AtkEventType.MouseOver, () => hoverNode.IsVisible = hovered = Entry is not null);
         AddEvent(AtkEventType.MouseOut, () => hoverNode.IsVisible = hovered = false);
         AddEvent(AtkEventType.MouseDown, () => {
             if (Entry is not null) OnSelected?.Invoke(Entry);
         });
-        unsafe { AddEvent(AtkEventType.MouseWheel, OnMouseWheel); }
+        this.AddWheel(direction => OnWheel?.Invoke(direction));
         AddDrawFlags(DrawFlags.ClickableCursor);
+
+        eraseButton = new CircleButtonNode {
+            Size = new Vector2(EraseSize, EraseSize),
+            Y = (RowHeight - EraseSize) / 2.0f,
+            Icon = CircleButtonIcon.CrossSmall,
+            TextTooltip = "Erase this battle",
+            OnClick = () => {
+                if (Entry is not null) OnErase?.Invoke(Entry);
+            },
+        };
+        eraseButton.AttachNode(this);
     }
 
-    private unsafe void OnMouseWheel(AtkEventListener* listener, AtkEventType type, int param, AtkEvent* atkEvent, AtkEventData* data) {
-        if (data is null) return;
-        var direction = data->MouseData.WheelDirection;
-        if (direction != 0) OnWheel?.Invoke(direction > 0 ? 1 : -1);
-    }
-
-    public void Set(HistoryEntry entry, bool current, DateTime nowLocal) {
+    public void Set(HistoryEntry entry, bool current) {
         Entry = entry;
         currentNode.IsVisible = current;
         hoverNode.IsVisible = hovered;
@@ -397,31 +439,25 @@ public sealed class HistoryRow : ResNode {
 
         titleNode.SetFitted(entry.Title, titleNode.Width);
         headlineNode.SetFitted(entry.Headline, headlineNode.Width);
-        var seconds = (int)Math.Max(0, entry.DurationSeconds);
-        var length = $"{seconds / 60:00}:{seconds % 60:00}";
-        var parts = new[] { entry.Subtitle, entry.Result, length }.Where(p => !string.IsNullOrEmpty(p));
+        var parts = new[] { entry.Subtitle, entry.Result, Length(entry) }.Where(p => !string.IsNullOrEmpty(p));
         infoNode.SetFitted(string.Join("  ·  ", parts), infoNode.Width);
-        dateNode.String = When(entry.StartUtc.ToLocalTime(), nowLocal);
+        timeNode.String = $"{entry.StartUtc.ToLocalTime():HH:mm}";
     }
 
-    /// <summary>"Today 21:43", "Yesterday 21:43", "Dec 15  21:43", or with the year when it isn't this year.</summary>
-    public static string When(DateTime local, DateTime nowLocal) {
-        var day = local.Date;
-        if (day == nowLocal.Date) return $"Today  {local:HH:mm}";
-        if (day == nowLocal.Date.AddDays(-1)) return $"Yesterday  {local:HH:mm}";
-        return day.Year == nowLocal.Year ? $"{local:MMM d}  {local:HH:mm}" : $"{local:MMM d yyyy}  {local:HH:mm}";
+    /// <summary>"05:08": how long the battle lasted.</summary>
+    public static string Length(HistoryEntry entry) {
+        var seconds = (int)Math.Max(0, entry.DurationSeconds);
+        return $"{seconds / 60:00}:{seconds % 60:00}";
     }
 
     protected override void OnSizeChanged() {
         base.OnSizeChanged();
         hoverNode.Size = new Vector2(Width + 6.0f, RowHeight + 2.0f);
         currentNode.Size = hoverNode.Size;
-        titleNode.Width = Width - TextX - 102.0f;
-        headlineNode.X = Width - 100.0f;
-        headlineNode.Width = 96.0f;
-        infoNode.Width = Width - TextX - 104.0f;
-        dateNode.X = Width - 100.0f;
-        dateNode.Width = 96.0f;
+        eraseButton.X = Width - EraseSize - 2.0f;
+        headlineNode.X = timeNode.X = eraseButton.X - 8.0f - RightWidth;
+        headlineNode.Width = timeNode.Width = RightWidth;
+        titleNode.Width = infoNode.Width = headlineNode.X - 8.0f - TextX;
     }
 }
 
@@ -433,7 +469,7 @@ public sealed class HistoryRow : ResNode {
 public sealed class CategoryButton : ResNode {
     public const float IconWidth = 36.0f;
     public const float TextWidth = 70.0f;
-    public const float ButtonHeight = 51.0f;
+    public const float ButtonHeight = 54.0f;
     private const string PartyFinderTex = "ui/uld/PartyFinder.tex";
 
     private readonly NodeBase? iconNode;
@@ -466,9 +502,9 @@ public sealed class CategoryButton : ResNode {
             iconSelected = Part(0, 0, 36, 36, Vector2.Zero, new Vector2(36.0f, 36.0f));
             iconSelected.IsVisible = false;
             iconSelected.AttachNode(this);
-            countNode = Native.Text(12, Native.ColorDefault, AlignmentType.Center);
-            countNode.Position = new Vector2(1.0f, 34.0f);
-            countNode.Size = new Vector2(34.0f, 16.0f);
+            countNode = Native.Text(14, Native.ColorDefault, AlignmentType.Center);
+            countNode.Position = new Vector2(-10.0f, 35.0f);
+            countNode.Size = new Vector2(56.0f, 18.0f);
         } else {
             // Party Finder text button: nine-grid T12 B14 L15 R10, 66 x 36 at (2, 1); label 62 x 28 at (4, 4).
             textNormal = Part(38, 2, 32, 34, new Vector2(2.0f, 1.0f), new Vector2(66.0f, 36.0f), 12, 14, 15, 10);
@@ -476,15 +512,15 @@ public sealed class CategoryButton : ResNode {
             textSelected = Part(38, 38, 32, 34, new Vector2(2.0f, 1.0f), new Vector2(66.0f, 36.0f), 12, 14, 15, 10);
             textSelected.IsVisible = false;
             textSelected.AttachNode(this);
-            var text = Native.Text(12, 50, AlignmentType.Center);
+            var text = Native.Text(14, 50, AlignmentType.Center);
             text.Position = new Vector2(4.0f, 4.0f);
             text.Size = new Vector2(62.0f, 28.0f);
             text.String = label;
             text.AttachNode(this);
             labelNode = text;
-            countNode = Native.Text(12, Native.ColorDefault, AlignmentType.Center);
+            countNode = Native.Text(14, Native.ColorDefault, AlignmentType.Center);
             countNode.Position = new Vector2(0.0f, 35.0f);
-            countNode.Size = new Vector2(70.0f, 14.0f);
+            countNode.Size = new Vector2(70.0f, 18.0f);
         }
         countNode.AttachNode(this);
 
@@ -513,6 +549,6 @@ public sealed class CategoryButton : ResNode {
     }
 
     public int Count {
-        set => countNode.String = value.ToString("N0");
+        set => countNode.String = value.ToString();
     }
 }

@@ -94,7 +94,8 @@ public sealed class BattleDaysTests {
     [Fact]
     public void SteppingSkipsPeriodsWithoutSuchBattles() {
         var days = new BattleDays([At("2025-02-01T10:00:00", DutyCategory.Trials), At("2026-10-05T10:00:00"), At("2026-12-24T10:00:00")], TimeZoneInfo.Utc);
-        Period? Step(PeriodKind kind, string from, int direction, DutyCategory? category = null) => days.Beside(P(kind, from), direction, category, DayOfWeek.Sunday);
+        Period? Step(PeriodKind kind, string from, int direction, DutyCategory? category = null) =>
+            days.Beside(P(kind, from), direction, category) is { } day ? Period.Of(kind, day, DayOfWeek.Sunday) : null;
         Assert.Equal(P(PeriodKind.Day, "2026-10-05"), Step(PeriodKind.Day, "2026-12-24", -1));
         Assert.Equal(P(PeriodKind.Month, "2026-10-01"), Step(PeriodKind.Month, "2026-12-24", -1));
         Assert.Equal(P(PeriodKind.Year, "2025-01-01"), Step(PeriodKind.Year, "2026-12-24", -1));
