@@ -141,8 +141,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             Framework.Update -= OnFrameworkUpdate;
             Try("callouts", () => callouts?.Dispose());
             callouts = null;
-            Try("live meter", () => live?.Dispose());
-            Try("combat tracker", () => tracker?.Dispose());
+            Try("combat tracker", () => tracker?.Dispose()); // ends the fight that is running, and the meter still saves it
 
             Try("hotkey", () => {
                 if (hotkey is null) return;
@@ -154,6 +153,15 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             Try("info bar", () => dtrEntry?.Dispose());
             dtrEntry = null;
         });
+
+        if (live is not null) {
+            try {
+                await live.FinishAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            } catch (Exception ex) {
+                Log.Error(ex, "[NativeMeter] The last fight was not saved completely");
+            }
+            live.Dispose();
+        }
 
         if (partyListNumbers is not null) {
             try {
