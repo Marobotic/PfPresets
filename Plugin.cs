@@ -227,7 +227,8 @@ namespace PfPresets
             // other business with the game's condition flags.
             this.ratingService.InCombat = () => this.pfAutomation.IsInCombat();
 
-            this.meter = new MeterHost(pluginInterface, this.config, framework, commandManager, chatGui, pluginLog);
+            this.meter = new MeterHost(pluginInterface, this.config, framework, commandManager, chatGui, pluginLog,
+                () => this.objectTable.LocalPlayer != null);
             this.ui.Meter = this.meter;
 
             // Constructed always, and in the game only while it is switched on - see Tick.

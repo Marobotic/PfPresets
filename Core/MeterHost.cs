@@ -39,6 +39,7 @@ namespace PfPresets
         private readonly ICommandManager commandManager;
         private readonly IChatGui chatGui;
         private readonly IPluginLog log;
+        private readonly Func<bool> loggedIn;
 
         private readonly SemaphoreSlim gate = new(1, 1);
         private MeterModule? meter;
@@ -48,7 +49,7 @@ namespace PfPresets
         private volatile TaskCompletionSource? oldPluginLeaving;
 
         public MeterHost(IDalamudPluginInterface pluginInterface, Configuration config, IFramework framework,
-            ICommandManager commandManager, IChatGui chatGui, IPluginLog log)
+            ICommandManager commandManager, IChatGui chatGui, IPluginLog log, Func<bool> loggedIn)
         {
             this.pluginInterface = pluginInterface;
             this.config = config;
@@ -56,6 +57,7 @@ namespace PfPresets
             this.commandManager = commandManager;
             this.chatGui = chatGui;
             this.log = log;
+            this.loggedIn = loggedIn;
         }
 
         /// <summary>Whether the meter is up. Not the same as switched on: starting takes a moment, and can fail.</summary>
@@ -86,6 +88,7 @@ namespace PfPresets
         {
             disposed = true;
             pluginInterface.ActivePluginsChanged -= OnPluginsChanged;
+            framework.Update -= SayWhenLoggedIn;
             oldPluginLeaving?.TrySetResult();
             await Task.Run(ApplyAsync);
         }
@@ -243,14 +246,26 @@ namespace PfPresets
                 var leaving = oldPluginLeaving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 await framework.RunOnFrameworkThread(() =>
                 {
-                    chatGui.Print("[PF Analysis] The meter is part of PF Analysis now, so the separate NativeMeter "
-                        + "plugin is being turned off.");
+                    framework.Update -= SayWhenLoggedIn;
+                    framework.Update += SayWhenLoggedIn;
                     commandManager.ProcessCommand($"/xldisableplugin {OldPlugin}");
                 });
                 await Task.WhenAny(leaving.Task, Task.Delay(OldPluginPatience));
             }
 
             return !OldPluginLoaded();
+        }
+
+        /// <summary>Held until the player is logged in, as Extreme Clipping holds its own line: one printed at the title
+        /// screen is gone before anybody can read it.</summary>
+        private void SayWhenLoggedIn(IFramework _)
+        {
+            if (!loggedIn())
+                return;
+
+            framework.Update -= SayWhenLoggedIn;
+            chatGui.Print("[PF Analysis] The meter is part of PF Analysis now, so the separate NativeMeter plugin gets "
+                + "turned off.");
         }
 
         private void SaveHotkey(string hotkey)
