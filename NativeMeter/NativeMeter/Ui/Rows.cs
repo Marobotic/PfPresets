@@ -323,7 +323,7 @@ public sealed class HistoryRow : ResNode {
     private const float PictureWidth = 96.0f;  // Duty Finder pictures are 376 x 120
     private const float PictureHeight = 31.0f;
     private const float TextX = PictureWidth + 10.0f;
-    private const float RightWidth = 100.0f;   // "Damage 13.09M"
+    private const float RightWidth = 114.0f;   // "Damage 113.09M"
     private const float EraseSize = 24.0f;
 
     private readonly SimpleNineGridNode hoverNode;
