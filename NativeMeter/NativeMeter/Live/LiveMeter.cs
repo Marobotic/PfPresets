@@ -166,13 +166,9 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
         }
     }
 
-    /// <summary>One battle back or on, from one day into the next. The running fight comes after every saved one.</summary>
+    /// <summary>One battle back or on, from one day into the next. The running fight, and one that is not saved, come after every saved one.</summary>
     private void Step(int direction) {
-        if (ShownHistoryId is not { } from) {
-            if (direction < 0) Select(Days.Newest?.Id);
-            return;
-        }
-        var next = Days.Beside(from, direction);
+        var next = ShownHistoryId is { } from && Days.Find(from) is not null ? Days.Beside(from, direction) : direction < 0 ? Days.Newest : null;
         while (next is not null && store?.Has(next.Id) == false) next = Days.Beside(next.Id, direction); // erased by another client, say
         if (next is not null) Select(next.Id);
         else if (direction > 0) GoLive();
