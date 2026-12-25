@@ -58,7 +58,7 @@ namespace PfPresets
             using (UiRowNameFont.Push())
                 line = ImGui.GetTextLineHeight();
 
-            return MathF.Max(line, 22f) + 18f;
+            return MathF.Max(line, 22f) + 24f; // a name with its world under it, and air round them
         }
 
         /// <summary>

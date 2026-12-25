@@ -951,7 +951,7 @@ namespace PfPresets
                         ImGui.ColorConvertFloat4ToU32(titleColour), titleLines[i]);
 
             ty += nameLineH + 2f;
-            DrawPresetSubtitle(dl, preset, new Vector2(tx, ty), textRoom, subLineH);
+            DrawPresetSubtitle(dl, preset, new Vector2(tx, ty), textRoom + 8f, subLineH);
 
             // ── The chevron, when there is something folded away ──
             if (hasComment)

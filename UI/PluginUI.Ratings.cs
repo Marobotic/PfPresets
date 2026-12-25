@@ -533,7 +533,7 @@ namespace PfPresets
         /// The height of a row in the "everyone you have met" list: an ordinary row plus room to
         /// breathe, the size of a list you are meant to read rather than the size of a footnote.
         /// </summary>
-        private float RecentRowHeight() => HoverRowHeight() + 8f;
+        private float RecentRowHeight() => HoverRowHeight() + 2f;
 
         private void DrawRecentPlayerRow(PlayerSeen entry)
         {

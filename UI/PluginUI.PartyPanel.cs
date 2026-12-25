@@ -44,7 +44,7 @@ namespace PfPresets
         /// <summary>A party row's height - taller in the Dancing Mad layout, where the progress has a
         /// line of its own under the name.</summary>
         private float PartyRowHeight(string? dutyName, uint dutyRowId)
-            => HoverRowHeight() + (DmuLayout(dutyName, dutyRowId) ? 18f : 0f);
+            => HoverRowHeight() + (DmuLayout(dutyName, dutyRowId) ? 12f : 0f);
 
         /// <summary>
         /// While a listing is up - yours, or the one you joined - the seats nobody is in: each open
