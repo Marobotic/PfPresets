@@ -14,6 +14,7 @@ public sealed class WatchedLog(string path, bool keptOpen) : IDisposable {
 
     private bool? held;
     private LogLines? lines;
+    private LogLines.Reader? toReader;
 
     public string Path => path;
     public long Length { get; private set; } = -1;
@@ -64,8 +65,9 @@ public sealed class WatchedLog(string path, bool keptOpen) : IDisposable {
     public bool Follow(Func<ActLogReader> newReader) {
         lines ??= new LogLines(path);
         Reader ??= newReader();
+        toReader ??= (line, _) => Reader.Read(line);
         var actions = Reader.Actions;
-        if (!lines.ReadOn(Reader)) {
+        if (!lines.ReadOn(toReader)) {
             CaughtUp = true;
             return false;
         }

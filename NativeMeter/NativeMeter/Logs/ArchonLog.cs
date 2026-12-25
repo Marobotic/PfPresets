@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace NativeMeter.Logs;
+
+/// <summary>What Archon has written into its own log file lately.</summary>
+/// <param name="BeganUtc">When it last began an upload or a live log. It only ever does that for somebody who is signed in.</param>
+/// <param name="Site">Where that went, such as https://www.fflogs.com: Archon is for other games as well. Empty when it didn't say.</param>
+/// <param name="ReportUtc">When it last said which report on FFLogs it made.</param>
+/// <param name="Report">That report's code. Empty for none.</param>
+public sealed record ArchonNews(DateTime? BeganUtc, string Site, DateTime? ReportUtc, string Report) {
+    public static ArchonNews None { get; } = new(null, string.Empty, null, string.Empty);
+
+    public bool IsAnotherGame => Site.Length > 0 && !Site.Contains("fflogs.com", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The page of that report, or null.</summary>
+    public string? Link => Report.Length > 0 ? $"https://www.fflogs.com/reports/{Report}" : null;
+}
+
+/// <summary>
+/// Reads Archon's log file, which nobody has promised to keep as it is. The lines are the ones two other tools go by
+/// (github.com/Danpiel/cr-sidekick and github.com/tyujrtuy/archon-batch-upload, for Archon 9.7.90). When they are not
+/// there, nothing is said.
+/// </summary>
+public static partial class ArchonLog {
+    private const int Newest = 3; // a day's file, or the next part of it
+
+    [GeneratedRegex(@"^archon[\w-]*-\d{4}-\d\d-\d\d\.\d+\.log$", RegexOptions.IgnoreCase)]
+    private static partial Regex Name { get; }
+
+    [GeneratedRegex(@"^\[(\d{4}-\d\d-\d\d[T ][^\]]+)\] \[\w+\]")]
+    private static partial Regex Entry { get; }
+
+    [GeneratedRegex(@"baseUrl[""']?\s*:\s*[""']?(https?://[^""'\s,}]+)")]
+    private static partial Regex Site { get; }
+
+    [GeneratedRegex(@"Report code: ([A-Za-z0-9]+)")]
+    private static partial Regex Report { get; }
+
+    /// <param name="settings">Where programs keep their settings: AppData on Windows, .config on Linux.</param>
+    public static ArchonNews Read(string settings) {
+        if (!Directory.Exists(settings)) return ArchonNews.None;
+        var files = Directory.EnumerateDirectories(settings, "Archon*")
+            .Select(app => Path.Combine(app, "logs")).Where(Directory.Exists)
+            .SelectMany(logs => new DirectoryInfo(logs).EnumerateFiles("archon*.log"))
+            .Where(file => Name.IsMatch(file.Name))
+            .OrderByDescending(file => file.LastWriteTimeUtc).Take(Newest).Reverse();
+        return Read(files.SelectMany(LinesOf));
+    }
+
+    internal static ArchonNews Read(IEnumerable<string> lines) {
+        var news = ArchonNews.None;
+        DateTime at = default;
+        var beginning = false; // what an operation was begun with may go on over the next lines
+        foreach (var line in lines) {
+            if (Entry.Match(line) is { Success: true } entry) {
+                if (!DateTime.TryParse(entry.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out at)) continue;
+                beginning = line.Contains("Starting upload-a-log operation") || line.Contains("Starting live log operation");
+                if (beginning) news = news with { BeganUtc = at, Site = string.Empty };
+                if (!news.IsAnotherGame && Report.Match(line) is { Success: true } report) news = news with { ReportUtc = at, Report = report.Groups[1].Value };
+            }
+            if (beginning && news.Site.Length == 0 && Site.Match(line) is { Success: true } site) news = news with { Site = site.Groups[1].Value };
+        }
+        return news;
+    }
+
+    private static IEnumerable<string> LinesOf(FileInfo file) {
+        using var reader = new StreamReader(new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        while (reader.ReadLine() is { } line) yield return line;
+    }
+}

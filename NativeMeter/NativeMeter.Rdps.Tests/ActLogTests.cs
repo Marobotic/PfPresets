@@ -130,7 +130,7 @@ public sealed class ActLogTests : IDisposable {
 
     [Fact]
     public void ASingleBlowIsNoBattle() {
-        var import = Import(Pull(new FakeLog().Start().Hit(FakeLog.Me, FakeLog.Add, "3", "3E80000").After(40)).Wipe());
+        var import = Import(Pull(new FakeLog().Start().Combat(false).Hit(FakeLog.Me, FakeLog.Add, "3", "3E80000").After(40)).Wipe());
         Assert.Equal((1, 0), (import.Added, import.Known));
     }
 
@@ -261,7 +261,7 @@ public sealed class ActLogTests : IDisposable {
             writer.Write(whole, at, next);
             writer.Flush();
             at += next;
-            while (lines.ReadOn(reader)) { }
+            while (lines.ReadOn((line, _) => reader.Read(line))) { }
         }
         var expected = new List<CombatEvent>();
         var atOnce = new ActLogReader(Zone, Category, () => 0) { Emit = expected.Add };
@@ -276,7 +276,7 @@ public sealed class ActLogTests : IDisposable {
         File.WriteAllBytes(path, [.. new byte[3_000_000], .. "\n"u8, .. Encoding.UTF8.GetBytes(Pull().Wipe().ToString())]);
         var reader = new ActLogReader(Zone, Category, () => 0);
         using var lines = new LogLines(path);
-        while (lines.ReadOn(reader)) { }
+        while (lines.ReadOn((line, _) => reader.Read(line))) { }
         Assert.Equal(8, reader.Actions); // what comes after three megabytes without a line break still counts
     }
 }

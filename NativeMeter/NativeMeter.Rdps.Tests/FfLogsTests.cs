@@ -1,0 +1,191 @@
+using System.Security.Cryptography;
+using System.Text;
+using NativeMeter.Logs;
+using Xunit;
+
+namespace NativeMeter.Rdps.Tests;
+
+/// <summary>Which fights are in a log, and a file with some of its duties in which nothing but the rest is missing.</summary>
+public sealed class FfLogsTests : IDisposable {
+    private readonly string dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "nm-fflogs-" + Guid.NewGuid().ToString("N"))).FullName;
+
+    public void Dispose() => Directory.Delete(dir, recursive: true);
+
+    /// <summary>What a program writes when it starts: two lines about its settings, its version, what else will be in the log.</summary>
+    private static FakeLog Session(FakeLog log) => log
+        .Line(249, "Selected Language ID: English").Line(249, "Selected Process ID: 0")
+        .Line(253, "FFXIV_ACT_Plugin Version: 3.0.3.7 (0123456789ABCDEF)").Line(256, "260", "OverlayPlugin", "InCombat", "1").Line(250, "Detected Process ID: 1").Line(256, "261", "OverlayPlugin", "CombatantMemory", "1");
+
+    private static FakeLog Pull(FakeLog log, string boss = FakeLog.Boss, double seconds = 30) => log.After(5)
+        .Hit(FakeLog.Me, boss, "3", "3E80000").After(0.8).Combat(true).After(seconds - 0.8).Hit(FakeLog.Me, boss, "3", "3E80000");
+
+    /// <summary>Two sessions: a duty with two pulls, a city, another duty; and after ACT was started again the first one once more.</summary>
+    private static FakeLog Evening() {
+        var log = Session(new FakeLog()).Line(251, "something else before the first zone").Start("553");
+        Pull(log).Wipe();
+        Pull(log, seconds: 60).Director("40000003").Combat(false).After(20);
+        log.Start("81").After(300).Start("554").Line(249, "Parse Filter: Party");
+        Pull(log, FakeLog.Add, seconds: 45).Wipe();
+        Session(log.After(60)).Start("553");
+        return Pull(log, seconds: 90).Wipe();
+    }
+
+    private static bool IsRestart(string line) => line.StartsWith("01|") || line.StartsWith("253|");
+    private static string Hash(string text, int number) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text + number)))[..16];
+
+    /// <summary>The checksums ACT would have written, and the numbers in them.</summary>
+    private static string[] Signed(FakeLog log) {
+        var lines = log.ToString().Split("\r\n")[..^1];
+        for (var (i, number) = (0, 0); i < lines.Length; i++) {
+            var newProcess = lines[i].StartsWith("249|") && lines.ElementAtOrDefault(i + 2)?.StartsWith("253|") == true;
+            number = IsRestart(lines[i]) || newProcess ? 1 : number + 1;
+            var text = lines[i][..(lines[i].LastIndexOf('|') + 1)];
+            lines[i] = text + Hash(text, number);
+        }
+        return lines;
+    }
+
+    /// <summary>Not the code that wrote the file: the numbers are counted here from its first line on, as FFLogs has to.</summary>
+    private static void EveryChecksumHolds(string[] lines) {
+        for (var (i, number) = (0, 0); i < lines.Length; i++) {
+            number = IsRestart(lines[i]) ? 1 : number + 1;
+            var bar = lines[i].LastIndexOf('|') + 1;
+            Assert.True(lines[i][bar..] == Hash(lines[i][..bar], number), $"line {i + 1}: {lines[i]}");
+        }
+    }
+
+    private string Write(IEnumerable<string> lines) {
+        var path = Path.Combine(dir, "Network_30307_20261215.log");
+        File.WriteAllText(path, string.Concat(lines.Select(l => l + "\r\n")));
+        return path;
+    }
+
+    private static List<LogDuty> Find(string path, bool growing = false) => LogFights.Find(path, growing, _ => { }, default);
+
+    private string[]? Cut(string log, params LogDuty[] duties) {
+        var file = Path.Combine(dir, "cut.log");
+        if (!LogCut.Write(log, duties, file, default)) {
+            Assert.Equal([log], Directory.GetFiles(dir));
+            return null;
+        }
+        var text = File.ReadAllText(file);
+        Assert.EndsWith("\r\n", text);
+        return text.Split("\r\n")[..^1];
+    }
+
+    [Fact]
+    public void TheDutiesOfALogAndTheirFights() {
+        var duties = Find(Write(Signed(Evening())));
+        Assert.Equal(["Some Duty", "Some Duty", "Some Duty"], duties.Select(d => d.Name)); // the name is the log's own
+        Assert.Equal([("Striking Dummy", "Wiped", 30), ("Striking Dummy", "Cleared", 60)], duties[0].Fights.Select(f => (f.Boss, f.Result, (int)Math.Round(f.Seconds))));
+        Assert.Equal([("Little Dummy", "Wiped", 45)], duties[1].Fights.Select(f => (f.Boss, f.Result, (int)Math.Round(f.Seconds))));
+        Assert.Equal(new DateTime(2026, 12, 15, 20, 0, 5, DateTimeKind.Utc), duties[0].Fights[0].StartUtc);
+        Assert.Equal(duties[0].Header, duties[1].Header);
+        Assert.NotEqual(duties[0].Header, duties[2].Header);
+    }
+
+    [Fact]
+    public void AFightThatIsStillGoingOnAndASingleBlowAreNotListed() {
+        var log = Session(new FakeLog()).Start().Combat(false).Hit(FakeLog.Me, FakeLog.Add, "3", "3E80000").After(40);
+        var path = Write(Signed(Pull(Pull(log).Wipe())));
+        Assert.Single(Assert.Single(Find(path, growing: true)).Fights);
+        Assert.Equal(["Wiped", "Ended"], Assert.Single(Find(path)).Fights.Select(f => f.Result));
+    }
+
+    [Fact]
+    public void AFileWithOneDutyHasItsLinesAndTheHeaderExactlyAsTheyAre() {
+        var lines = Signed(Evening());
+        var path = Write(lines);
+        var duties = Find(path);
+
+        var zones = lines.Index().Where(l => l.Item.StartsWith("01|")).Select(l => l.Index).ToArray();
+        string[] header = lines[2..6];
+        Assert.StartsWith("253|", header[0]);
+        Assert.Equal([.. header, .. lines[zones[2]..(zones[3] - 6)]], Cut(path, duties[1])!);
+
+        foreach (var duty in duties) EveryChecksumHolds(Cut(path, duty)!);
+    }
+
+    [Fact]
+    public void SeveralDutiesGoIntoOneFileInTheirOrderEachWithItsSession() {
+        var path = Write(Signed(Evening()));
+        var duties = Find(path);
+        var both = Cut(path, duties[2], duties[0])!;
+        EveryChecksumHolds(both);
+        Assert.Equal(["253", "01", "253", "01"], both.Where(IsRestart).Select(l => l.Split('|')[0]));
+        Assert.Equal([.. Cut(path, duties[0])!, .. Cut(path, duties[2])!], both);
+        Assert.Equal(["253", "01", "01"], Cut(path, duties[0], duties[1])!.Where(IsRestart).Select(l => l.Split('|')[0])); // one session, one header
+        Assert.Equal(4, duties.Sum(d => d.Fights.Count));
+        Assert.Equal(4, Find(Path.Combine(dir, "cut.log")).Sum(d => d.Fights.Count) + 1);
+    }
+
+    [Fact]
+    public void ALogWhoseChecksumsDoNotAddUpIsLeftWhole() {
+        var lines = Signed(Evening());
+        var middle = Array.FindIndex(lines, l => l.StartsWith("21|"));
+
+        var duty = Find(Write(lines))[0];
+        Assert.NotNull(Cut(Write(lines), duty));
+        File.Delete(Path.Combine(dir, "cut.log"));
+        Assert.Null(Cut(Write([.. lines[..middle], lines[middle].Replace("3E80000", "FE80000"), .. lines[(middle + 1)..]]), duty)); // changed
+        var gap = Write([.. lines[..middle], .. lines[(middle + 1)..]]);
+        Assert.Null(Cut(gap, Find(gap)[0])); // a line is missing
+        var headless = Write(lines.SkipWhile(l => !l.StartsWith("01|")));
+        Assert.Null(Cut(headless, Find(headless)[0])); // nothing says what wrote it
+        Assert.NotNull(Cut(headless, Find(headless)[2])); // the second session does
+    }
+
+    [Fact]
+    public void ALineCutOffAtTheEndOfASessionIsLeftOut() {
+        var lines = Signed(Evening());
+        var crash = lines.Index().Last(l => l.Item.StartsWith("249|")).Index - 1; // the line before the second session
+        string[] torn = [.. lines[..(crash - 1)], lines[crash - 1][..40] + lines[crash], .. lines[(crash + 1)..]];
+        var path = Write(torn);
+        var cut = Cut(path, Find(path)[1])!;
+        EveryChecksumHolds(cut);
+        Assert.Equal(lines[crash - 2], cut[^1]);
+    }
+
+    // ------------------------------------------------------------- Archon's own log
+
+    [Fact]
+    public void ArchonsLogSaysWhenItBeganAndWhichReportCameOfIt() {
+        string[] log = [
+            "[2026-12-24T19:00:00.000Z] [info] Report code: OLDcode1",
+            "[2026-12-24T20:00:00.000Z] [info] [Uploader] Starting upload-a-log operation {",
+            "  parameters: {", "    baseUrl: 'https://www.fflogs.com',", @"    filePath: 'C:\\x.log'", "  }", "}",
+            "[2026-12-24T20:00:01.000Z] [info] [Uploader] Reading file: x.log (10 bytes)",
+            "[2026-12-24T20:00:05.000Z] [info] Report code: aBc123XY",
+        ];
+        var news = ArchonLog.Read(log);
+        Assert.Equal((new DateTime(2026, 12, 24, 20, 0, 0, DateTimeKind.Utc), false), (news.BeganUtc!.Value, news.IsAnotherGame));
+        Assert.Equal((new DateTime(2026, 12, 24, 20, 0, 5, DateTimeKind.Utc), "https://www.fflogs.com/reports/aBc123XY"), (news.ReportUtc!.Value, news.Link));
+        Assert.Equal(DateTimeKind.Utc, news.ReportUtc.Value.Kind);
+
+        // Somebody uploads a log of another game after that: its report is not one of FFLogs'.
+        news = ArchonLog.Read([.. log, """[2026-12-25T09:00:00.000Z] [info] [Uploader] Starting live log operation {"parameters":{"baseUrl":"https://www.warcraftlogs.com"}}""", "[2026-12-25T09:00:09.000Z] [info] Report code: other"]);
+        Assert.True(news.IsAnotherGame);
+        Assert.Equal("https://www.fflogs.com/reports/aBc123XY", news.Link);
+
+        news = ArchonLog.Read(["Hello", "", "[not a time] [info] Report code: x", "[2026-12-25T09:00:00.000Z] [info] Window opened"]);
+        Assert.Equal((null, null), (news.BeganUtc, news.Link));
+    }
+
+    [Fact]
+    public void ItIsTheNewestOfArchonsMainLogsThatCounts() {
+        Assert.Same(ArchonNews.None, ArchonLog.Read(Path.Combine(dir, "nowhere")));
+        Assert.Equal(ArchonNews.None, ArchonLog.Read(dir));
+        void Put(string app, string name, string code, int hour) {
+            var path = Path.Combine(Directory.CreateDirectory(Path.Combine(dir, app, "logs")).FullName, name);
+            File.WriteAllText(path, $"[2026-12-24T{hour}:00:00.000Z] [info] Report code: {code}\n");
+            File.SetLastWriteTimeUtc(path, new DateTime(2026, 12, 24, hour, 0, 0, DateTimeKind.Utc));
+        }
+        Put("Archon App", "archon-app-2026-12-24.000.log", "first", 10);
+        Put("Archon App", "archon-app-2026-12-24.001.log", "second", 12);
+        Put("Archon App", "archon-app-2026-12-24.secondary-190000-12.log", "helper", 14);
+        Put("Something", "archon-app-2026-12-24.000.log", "stranger", 15);
+        Assert.Equal("second", ArchonLog.Read(dir).Report);
+        Put("Archon App Lite", "archon-app-lite-2026-12-24.000.log", "lite", 13);
+        Assert.Equal("lite", ArchonLog.Read(dir).Report);
+    }
+}

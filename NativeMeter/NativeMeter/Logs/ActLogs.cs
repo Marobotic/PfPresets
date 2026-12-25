@@ -5,24 +5,17 @@ using System.Linq;
 using System.Threading;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
-using Dalamud.Utility;
 using NativeMeter.Combat;
 using NativeMeter.Data;
 using NativeMeter.Live;
 
 namespace NativeMeter.Logs;
 
-/// <summary>A log as the settings page lists it.</summary>
-public sealed record LogFile(string Path, long Length, DateTime WrittenUtc, bool Growing);
-
 /// <summary>
-/// ACT's and IINACT's logs: finds them, puts the battles of one into the history, and lets the one being written stand
-/// in for the meter's own capture. Files are only touched on threads of its own; the game's thread gets the events and
-/// a list that is replaced as a whole.
+/// What the meter does with ACT's and IINACT's logs: puts the battles of one into the history, and lets the one being
+/// written stand in for its own capture. Files are only touched on threads of its own; the game's thread gets the events.
 /// </summary>
 public sealed class ActLogs : IDisposable {
-    private const int Listed = 30;
-    private const int Watched = 5; // the newest; an older one isn't being written
     private static readonly TimeSpan FollowEvery = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(2);
 
@@ -39,10 +32,8 @@ public sealed class ActLogs : IDisposable {
     private readonly CancellationTokenSource stop = new();
     private Thread? watcher, importer;
     private volatile ActLogImport? import;
-    private DateTime pageSeen;
 
-    private readonly Dictionary<string, WatchedLog> watched = []; // the watcher's
-    private volatile IReadOnlyList<LogFile> files = [];
+    private readonly LogList list = new(); // the watcher's
     private volatile WatchedLog[] followed = []; // the ones read up to now, for the game's thread to choose from
     private readonly object reading = new(); // held while a followed log is read, and to change who hears of it
 
@@ -64,15 +55,6 @@ public sealed class ActLogs : IDisposable {
     }
 
     // ------------------------------------------------------------- the settings page
-
-    /// <summary>The newest logs, newest first. Asking for them keeps the list up to date; a moment after the last time, nobody looks any more.</summary>
-    public IReadOnlyList<LogFile> Files {
-        get {
-            pageSeen = DateTime.UtcNow;
-            KeepWatching();
-            return files;
-        }
-    }
 
     /// <summary>The log the numbers come from right now, or null while the meter reads the game itself.</summary>
     public string? InUse => source?.Path;
@@ -99,22 +81,6 @@ public sealed class ActLogs : IDisposable {
                 log.Error(ex, "[NativeMeter] Reading a log failed");
             }
         });
-    }
-
-    /// <summary>Has FFLogs' own uploader open a log or, if it is to go on <paramref name="live"/>, the folder of the one being written.</summary>
-    /// <returns>What the player has to choose there should it not do so by itself. For the clipboard.</returns>
-    public string Upload(LogFile file, bool live) {
-        var path = live ? Path.GetDirectoryName(file.Path)! : file.Path;
-        Result = string.Empty;
-        Background("starting Archon", () => {
-            try {
-                Result = Archon.Start(path, live, Util.GetHostPlatform(), Util.OpenLink);
-            } catch (Exception ex) {
-                Result = "Archon could not be started. /xllog says why.";
-                log.Error(ex, "[NativeMeter] Starting Archon failed");
-            }
-        });
-        return Util.IsWine() ? Archon.OutsideWine(path) : path;
     }
 
     private static string ResultOf(int added, int known) => (added, known) switch {
@@ -178,60 +144,34 @@ public sealed class ActLogs : IDisposable {
 
     private void Watch() {
         DateTime nextLook = default, nextErrorLog = default;
-        while (!stop.IsCancellationRequested && (config.UseLog || source is not null || DateTime.UtcNow - pageSeen < LookEvery * 2)) {
+        while (!stop.IsCancellationRequested && (config.UseLog || source is not null)) {
             var now = DateTime.UtcNow;
             try {
                 if (now >= nextLook) {
                     nextLook = now + LookEvery;
-                    Find(now);
+                    list.Look(now, config.LogFolder, pluginConfigs);
                 }
-                if (config.UseLog || source is not null) Follow();
-                else followed = []; // not read any more: what they say until somebody follows them again is in the past by then
+                Follow();
             } catch (Exception ex) { // whatever it is: uncaught on a thread of its own, it would take the game down
                 if (now >= nextErrorLog) log.Warning(ex, "[NativeMeter] A log could not be looked at");
                 nextErrorLog = now.AddMinutes(1);
             }
             stop.Token.WaitHandle.WaitOne(FollowEvery);
         }
-        followed = [];
-        foreach (var l in watched.Values) l.Dispose();
-        watched.Clear();
-    }
-
-    private void Find(DateTime now) {
-        foreach (var gone in watched.Values.Where(l => l.IsGone).ToList()) {
-            gone.Dispose();
-            watched.Remove(gone.Path);
-        }
-        var newest = LogFolders.All(config.LogFolder, pluginConfigs,
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
-            .SelectMany(f => new DirectoryInfo(f.Folder).EnumerateFiles("Network_*.log").Select(file => (File: file, f.KeptOpen)))
-            .OrderByDescending(f => f.File.LastWriteTimeUtc)
-            .Take(Listed)
-            .ToList();
-        foreach (var (file, keptOpen) in newest.Take(Watched)) {
-            if (!watched.TryGetValue(file.FullName, out var known)) watched[file.FullName] = known = new WatchedLog(file.FullName, keptOpen);
-            try {
-                known.Look(now);
-            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-                // One that can't be opened must not hide the others.
-            }
-        }
-        files = [.. newest.Select(f => watched.TryGetValue(f.File.FullName, out var w) && w is { IsGone: false, Length: >= 0 }
-            ? new LogFile(w.Path, w.Length, w.Grew > f.File.LastWriteTimeUtc ? w.Grew : f.File.LastWriteTimeUtc, w.IsGrowing(now))
-            : new LogFile(f.File.FullName, f.File.Length, f.File.LastWriteTimeUtc, false))];
+        followed = []; // nobody reads them any more: what they say from here on is in the past when somebody does
+        list.Dispose();
     }
 
     private void Follow() {
         var now = DateTime.UtcNow;
-        foreach (var growing in watched.Values.Where(l => l.IsGrowing(now))) {
+        foreach (var growing in list.Watching.Where(l => l.IsGrowing(now))) {
             growing.Look(now);
             bool more;
             do {
                 lock (reading) more = growing.Follow(() => new ActLogReader(tracker.ZoneFor, tracker.CategoryOf, tracker.NextSequence));
             } while (more && !stop.IsCancellationRequested);
         }
-        followed = [.. watched.Values.Where(l => l.CaughtUp)];
+        followed = [.. list.Watching.Where(l => l.CaughtUp)];
     }
 
     // Not with a lower priority: .NET collects garbage on the thread that asks for memory, and the game waits for that.

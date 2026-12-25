@@ -10,42 +10,62 @@ using Microsoft.Win32;
 namespace NativeMeter.Logs;
 
 /// <summary>
-/// FFLogs' own uploader, the Archon App or Archon App Lite. This starts it on a log and no more: the player signs in
-/// there, and it does the uploading. Nothing goes to FFLogs from here.
+/// FFLogs' own uploader, the Archon App or Archon App Lite. This starts it and no more: the player signs in there, and it
+/// does the uploading. Nothing goes to FFLogs from here.
 /// </summary>
 /// <remarks>
 /// RPGLogs doesn't document the launch options; other tools use them (github.com/Danpiel/cr-sidekick). They count when
-/// Archon starts and are ignored while it is open. So whoever presses the button also gets the path, to choose it there.
+/// Archon starts and are ignored while it is open. So whoever presses a button also gets the path, to choose it there.
+/// It has one more operation, splitALog, but nobody has written down what that takes, so it is not used.
 /// </remarks>
 public static class Archon {
     private const string DownloadPage = "https://github.com/RPGLogs/Uploaders-archon-lite/releases/latest";
 
-    /// <param name="path">The log to upload, or the folder to follow: Archon takes a folder for the log being written.</param>
+    /// <summary>Opens it for the sign-in, or the page to get it from.</summary>
     /// <param name="system">What runs the game: Windows, or the system around Wine. Archon is a program of that one.</param>
-    /// <returns>What came of it, for the player.</returns>
-    public static string Start(string path, bool live, OSPlatform system, Action<string> openPage) {
-        var linux = system == OSPlatform.Linux;
-        var there = $"choose {(live ? "Live Log" : "Upload a Log")} there and paste the path. It is copied";
+    /// <returns>What came of it, for the player. The same goes for the others.</returns>
+    public static string SignIn(OSPlatform system, Action<string> openPage) =>
+        Run(system, [], openPage, "Archon is opening. Choose Final Fantasy XIV at the top of it and sign in there.",
+            "Open Archon, choose Final Fantasy XIV at the top of it and sign in there.");
+
+    /// <summary>Has it upload a whole log, or follow the one being written.</summary>
+    /// <param name="path">The log, or for <paramref name="live"/> the folder it is in.</param>
+    public static string Upload(string path, bool live, OSPlatform system, Action<string> openPage) {
+        var byHand = $"choose {(live ? "Live Log" : "Upload a Log")} there and paste the path. It is copied.";
+        if (system == OSPlatform.Windows && Find(system) is { } program && IsOpen(program))
+            return $"Archon is open already, and only takes a log when it starts. {char.ToUpperInvariant(byHand[0])}{byHand[1..]}";
+        return Run(system, Options(system == OSPlatform.Linux ? OutsideWine(path) : path, live), openPage,
+            $"Archon is starting. If it doesn't begin by itself, {byHand}", $"Open Archon, {byHand}");
+    }
+
+    /// <summary>
+    /// Opens it without the log. Told about one when it starts it uploads every fight in it, and there is no option for only
+    /// some: that is a switch on its own page.
+    /// </summary>
+    public static string UploadSome(OSPlatform system, Action<string> openPage) {
+        const string byHand = "choose Upload a Log there, paste the path (it is copied), turn on selecting specific fights and press Go. It then asks which ones.";
+        return Run(system, [], openPage, $"You left out some fights of a duty, and only Archon can do that. So {byHand}", $"Open Archon, {byHand}");
+    }
+
+    /// <param name="done">What to say when it has been started.</param>
+    /// <param name="yourself">What to say when the player has to open it.</param>
+    private static string Run(OSPlatform system, string[] options, Action<string> openPage, string done, string yourself) {
         // shortcut: on a Mac the player opens it. Starting it from Wine would be the same as on Linux, once somebody can try it.
-        if (system == OSPlatform.OSX) return $"Open Archon, {there}.";
-
-        var program = linux ? FindOnLinux(Home()) : FindInstalled();
-        if (program is null) {
+        if (system == OSPlatform.OSX) return yourself;
+        if (Find(system) is not { } program) {
             openPage(DownloadPage);
-            return "FFLogs' own uploader, Archon App Lite, " + (linux
-                ? "is not in your Downloads or Applications folder. Its download page is open in your browser now: get the AppImage, allow it to run as a program, sign in there, then press this again."
-                : "is not installed. Its download page is open in your browser now: install it, sign in there, then press this again.");
+            return "The download page of Archon App Lite is open in your browser now. " + (system == OSPlatform.Linux
+                ? "Get the AppImage, allow it to run as a program and leave it in Downloads or Applications. Then sign in."
+                : "Install it, then sign in.");
         }
-        if (!linux && IsOpen(program)) return $"Archon is open already, and only takes a log when it starts. {char.ToUpperInvariant(there[0])}{there[1..]}.";
-
         var start = new ProcessStartInfo(program) { WorkingDirectory = Path.GetDirectoryName(program) };
-        foreach (var option in Options(linux ? OutsideWine(path) : path, live)) start.ArgumentList.Add(option);
+        foreach (var option in options) start.ArgumentList.Add(option);
         try {
             Process.Start(start)?.Dispose(); // null for a program outside Wine: it runs, but Wine has no process for it
+            return done;
         } catch (Win32Exception) {
-            return $"Archon could not be started from the game. Open it yourself, {there}.";
+            return $"Archon could not be started from the game. {yourself}";
         }
-        return $"Archon is starting. If it doesn't begin by itself, {there}.";
     }
 
     /// <summary>The path as the system outside Wine has it, for the clipboard and for programs there.</summary>
@@ -66,6 +86,15 @@ public static class Archon {
         : ["--operation-name", "uploadALog", "--file-path", path];
 
     // ------------------------------------------------------------- where it is
+
+    /// <summary>The program, or null when it isn't there or, on a Mac, can't be started from here.</summary>
+    public static string? Find(OSPlatform system) =>
+        system == OSPlatform.Linux ? FindOnLinux(Home()) : system == OSPlatform.Windows ? FindInstalled() : null;
+
+    /// <summary>Where it keeps its settings and its own log.</summary>
+    public static string SettingsFolder(OSPlatform system) => system == OSPlatform.Windows
+        ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+        : Path.Combine(Home(), ".config");
 
     private static string? FindInstalled() {
         foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine }) {

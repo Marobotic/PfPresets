@@ -36,7 +36,7 @@ public sealed class ActLogImport(HistoryStore store, IGameText text, Func<uint, 
         encounters.EncounterFinished += fight => Keep(fight, encounters.Combatants, reader);
 
         using var lines = new LogLines(path);
-        while (lines.ReadOn(reader)) {
+        while (lines.ReadOn((line, _) => reader.Read(line))) {
             stop.ThrowIfCancellationRequested();
             Progress = (double)lines.Position / lines.Length;
         }
