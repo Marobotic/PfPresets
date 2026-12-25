@@ -224,7 +224,7 @@ namespace PfPresets
 
                 ImGui.Dummy(new Vector2(0, 9f));
 
-                if (DrawAccentOutlineButton("Read the post \u2197##pollpost",
+                if (DrawAccentOutlineButton("Read the post##pollpost",
                         new Vector2(148, ButtonHeight)))
                     OpenServerLink(p.PostUrl);
 
@@ -268,8 +268,10 @@ namespace PfPresets
         {
             DrawListHeading("Community vote");
 
+            ImGui.PushTextWrapPos(ImGui.GetContentRegionMax().X - RowInset);
             using (UiHeadingFont.Push())
                 ImGui.TextColored(Ink, p.Question);
+            ImGui.PopTextWrapPos();
 
             ImGui.Dummy(new Vector2(0, 4));
 
@@ -353,7 +355,8 @@ namespace PfPresets
                 if (dateFits)
                 {
                     ImGui.SameLine(0, dateGap);
-                    ImGui.AlignTextToFramePadding();
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (ButtonHeight - ImGui.GetTextLineHeight()) * 0.5f
+                        - ImGui.GetStyle().FramePadding.Y); // SameLine adds the button's own text offset
                 }
                 else
                 {

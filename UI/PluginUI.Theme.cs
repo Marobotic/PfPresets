@@ -406,7 +406,7 @@ namespace PfPresets
         // is 26px there, slightly LARGER than the 24px name, which is not something a line height
         // would ever produce on its own.
         private const float PersonPx = 20f;
-        private const float CaptionPx = 14f;   // the small caps caption over it
+        private const float CaptionPx = 14f;   // the caption over it
         /// <summary>
         /// A PAGE TITLE. One number for every one of them.
         ///
@@ -1108,31 +1108,17 @@ namespace PfPresets
                 ImGuiInputTextFlags.EnterReturnsTrue, out _);
 
         /// <summary>
-        /// Uppercase text with letter-spacing, drawn a character at a time.
+        /// A caption over a section, drawn the way it is written.
         ///
-        /// ImGui has no tracking, so it is done by hand: each glyph is advanced by an extra fraction
-        /// of the font size. Weight used to be done by hand here too - the run was drawn twice,
-        /// 0.6px apart, because the bundled face had no bold. It does now (see FontWeight), and a
-        /// double-strike over a real semibold is a smear, so it is gone. Push a semibold handle
-        /// around the call if the heading wants weight.
+        /// It used to be capitals with letter-spacing, and small text is read by the shape of its
+        /// words, which capitals do not have. Push a semibold handle around the call if the heading
+        /// wants weight.
         /// </summary>
         /// <returns>The width the run occupied, so callers can lay out beside it.</returns>
-        private static float DrawTrackedCaps(ImDrawListPtr dl, Vector2 pos, string text,
-            Vector4 colour, float tracking = 0.1f)
+        private static float DrawCaption(ImDrawListPtr dl, Vector2 pos, string text, Vector4 colour)
         {
-            string shown = text.ToUpperInvariant();
-            uint col = ImGui.ColorConvertFloat4ToU32(colour);
-            float extra = ImGui.GetFontSize() * tracking;
-
-            float x = pos.X;
-            foreach (char c in shown)
-            {
-                string glyph = c.ToString();
-                dl.AddText(new Vector2(x, pos.Y), col, glyph);
-                x += ImGui.CalcTextSize(glyph).X + extra;
-            }
-
-            return x - pos.X;
+            dl.AddText(pos, ImGui.ColorConvertFloat4ToU32(colour), text);
+            return ImGui.CalcTextSize(text).X;
         }
 
         // ── Rules ─────────────────────────────────────────────────
@@ -1158,7 +1144,7 @@ namespace PfPresets
             => DrawRule(1f, RuleHair, padAbove, padBelow);
 
         /// <summary>
-        /// A section heading: a 2px rule, then the name in accent uppercase.
+        /// A section heading: a 2px rule, then the name in the accent.
         ///
         /// The rule comes first because the label belongs to what is under it, and a line above a
         /// heading is what makes a column of settings read as sections rather than as one list.
@@ -1166,11 +1152,11 @@ namespace PfPresets
         private void DrawSectionLabel(string label)
         {
             // NO RULE, like every other heading in the plugin. This one is a FIELD label - it names
-            // the input under it inside a form, which is why it keeps the accent and the small caps
-            // while a tab's heading is the quieter tracked caps of DrawListHeading. Two roles, two
-            // looks, and neither of them draws a line any more.
+            // the input under it inside a form, which is why it keeps the accent while a tab's
+            // heading is the quieter grey of DrawListHeading. Two roles, two looks, and neither of
+            // them draws a line any more.
             using (UiLabelFont.Push())
-                ImGui.TextColored(Accent, label.ToUpperInvariant());
+                ImGui.TextColored(Accent, label);
             ImGui.Dummy(new Vector2(0, 6));
         }
 
@@ -1185,7 +1171,7 @@ namespace PfPresets
         ///
         /// The Settings tab was the one surface still built the old way - accent labels over a 2px
         /// rule, rows on the bare ground - so it read as a different plugin from the three tabs
-        /// beside it. Grouped rounded cards under grey caps headings is what every other tab does
+        /// beside it. Grouped rounded cards under grey headings is what every other tab does
         /// here, and what the system this design is modelled on does with settings specifically.
         ///
         /// Imperative rather than a lambda because the sections are long, branch several times, and
@@ -1195,13 +1181,13 @@ namespace PfPresets
         /// </summary>
         private void BeginSettingsSection(string label)
         {
-            // The settings mockup's section heading: 11px, heavy, uppercase, widely tracked, in the
-            // system grey, a few pixels in from the card's edge and ten above it.
+            // The settings mockup's section heading: heavy, in the system grey, a few pixels in from
+            // the card's edge and ten above it.
             using (UiCaptionFont.Push())
             {
                 Vector2 hp = ImGui.GetCursorScreenPos();
-                float used = DrawTrackedCaps(ImGui.GetWindowDrawList(), hp + new Vector2(4f, 0f), label,
-                    ColorFromHex("#8e8e93"), tracking: 0.12f);
+                float used = DrawCaption(ImGui.GetWindowDrawList(), hp + new Vector2(4f, 0f), label,
+                    ColorFromHex("#8e8e93"));
                 ImGui.Dummy(new Vector2(used, ImGui.GetTextLineHeight()));
             }
             ImGui.Dummy(new Vector2(0, MathF.Max(0f, 10f - ImGui.GetStyle().ItemSpacing.Y)));
@@ -1463,12 +1449,12 @@ namespace PfPresets
             Vector2 p = ImGui.GetCursorScreenPos();
             float width = ImGui.GetContentRegionAvail().X;
 
-            // The dashboard mockup's section heading: text-xs, bold, uppercase, tracked, slate -
-            // a label over the block, a step below the page title in the header strip.
+            // The dashboard mockup's section heading: bold slate, a label over the block, a step
+            // below the page title in the header strip.
             using (UiCaptionFont.Push())
             {
                 float lineH = ImGui.GetTextLineHeight();
-                float used = DrawTrackedCaps(dl, p + new Vector2(4f, 0f), label, FbSlate400);
+                float used = DrawCaption(dl, p + new Vector2(4f, 0f), label, FbSlate400);
 
                 // A note on the right - "● Active listing", "4 presets saved".
                 if (note != null)
@@ -1564,7 +1550,7 @@ namespace PfPresets
 
             float lineHeight = ImGui.GetTextLineHeight();
             Vector2 origin = ImGui.GetCursorScreenPos();
-            float height = MathF.Max(trackH, lineHeight);
+            float height = MathF.Max(trackH + 4f, lineHeight); // so switches under each other do not touch
 
             ImGui.InvisibleButton($"##toggle{id}", new Vector2(trackW, height));
             bool clicked = ImGui.IsItemClicked();
@@ -1620,20 +1606,24 @@ namespace PfPresets
                 if (itemHeight > lineHeight)
                     ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (itemHeight - lineHeight) * 0.5f);
 
+                // A label longer than the column goes on to a second line instead of off its edge.
+                Vector2 at = ImGui.GetCursorScreenPos();
+                float room = ImGui.GetContentRegionAvail().X;
+                List<string> lines = WrapToWidth(shown, room);
+
                 // Clicking the words has to work as well as clicking the track - a 34px target is
                 // small, and the label is the part people aim at.
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0, 0, 0, 0));
-                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0, 0, 0, 0));
-                ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0, 0, 0, 0));
-                ImGui.PushStyleColor(ImGuiCol.Text, Ink);
-                ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, Vector2.Zero);
-                if (ImGui.Button($"{shown}##lbl{id}"))
+                if (ImGui.InvisibleButton($"##lbl{id}", new Vector2(
+                        MathF.Min(room, ImGui.CalcTextSize(shown).X), lines.Count * lineHeight)))
                 {
                     value = !value;
                     changed = true;
                 }
-                ImGui.PopStyleVar();
-                ImGui.PopStyleColor(4);
+
+                // GetColorU32 rather than a fixed colour: it dims with BeginDisabled.
+                for (int i = 0; i < lines.Count; i++)
+                    ImGui.GetWindowDrawList().AddText(new Vector2(at.X, at.Y + i * lineHeight),
+                        ImGui.GetColorU32(Ink), lines[i]);
             }
 
             return changed;

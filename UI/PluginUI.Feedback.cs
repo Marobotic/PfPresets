@@ -122,17 +122,17 @@ namespace PfPresets
 
             // 1 · What's it about
             ImGui.Dummy(new Vector2(0, FbSectionGap - 6f)); // mb-2 under the banner, then the form
-            FbHeading(dl, left, width, "WHAT'S IT ABOUT", null);
+            FbHeading(dl, left, width, "What's it about", null);
             DrawFbTopicRow(dl, left, width);
 
             // 2 · Your message
             ImGui.Dummy(new Vector2(0, FbSectionGap));
-            FbHeading(dl, left, width, "YOUR MESSAGE", $"{feedbackText.Length} / {MaxFeedback}");
+            FbHeading(dl, left, width, "Your message", $"{feedbackText.Length} / {MaxFeedback}");
             DrawFbMessage(dl, left, width);
 
             // 3 · How to reply
             ImGui.Dummy(new Vector2(0, FbSectionGap));
-            FbHeading(dl, left, width, "HOW TO REPLY", null);
+            FbHeading(dl, left, width, "How to reply", null);
             DrawFbReply(dl, left, width);
 
             ImGui.Dummy(new Vector2(0, FbHeadingGap + 2f)); // space-y-2, pt-1
@@ -156,7 +156,7 @@ namespace PfPresets
 
         // ── Section pieces ────────────────────────────────────────
 
-        /// <summary>text-xs uppercase tracking-wider slate-400, px-4; an optional counter on the right.</summary>
+        /// <summary>text-xs slate-400, px-4; an optional counter on the right.</summary>
         private void FbHeading(ImDrawListPtr dl, float left, float width, string label, string? counter)
         {
             Vector2 p = new(left + FbPad, ImGui.GetCursorScreenPos().Y);
@@ -164,7 +164,7 @@ namespace PfPresets
             using (UiHelpFont.Push())
             {
                 h = ImGui.GetTextLineHeight();
-                DrawTrackedCaps(dl, p, label, FbSlate400);
+                DrawCaption(dl, p, label, FbSlate400);
             }
 
             if (counter != null)

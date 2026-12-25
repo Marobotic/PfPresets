@@ -40,8 +40,17 @@ namespace PfPresets
         /// </summary>
         private const float PortraitHeaderHeight = 58f;
 
-        /// <summary>The row of tabs.</summary>
+#if PFP_RATINGS
+        /// <summary>The row of tabs: an icon over one or two lines of words.</summary>
+        private const float TabBarHeight = 76f;
+
+        /// <summary>Where every icon in it starts, so a tab with one word under it sits level with
+        /// one that has two.</summary>
+        private const float TabIconTop = 11f;
+#else
+        /// <summary>The row of tabs, which this build has none of.</summary>
         private const float TabBarHeight = 60f;
+#endif
 
         /// <summary>The strip under the tabs that holds the home indicator. Empty space with one
         /// capsule in it, and it is not decoration: without it the bottom row of tabs sits hard
@@ -258,12 +267,8 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// The tab bar: an icon over a word, five across, the active one in the accent.
-        ///
-        /// Every cell is the same width, and that is a decision the fixed screen pays for. A tab bar
-        /// that measured its labels and shared out the slack - which is what the old strip did -
-        /// moved every tab sideways whenever one of them appeared or went away, so the Settings tab
-        /// was in a different place depending on whether a poll happened to be running.
+        /// The tab bar: an icon over its words, the active one in the accent. See PortraitCells for
+        /// how the width is shared out.
         /// </summary>
 #if PFP_RATINGS
         private void DrawPortraitTabBar(List<(string Label, FontAwesomeIcon Icon, MainTab Tab)> tabs)
@@ -290,14 +295,14 @@ namespace PfPresets
             }
             else
             {
-                float cell = width / tabs.Count;
+                float[] edges = PortraitCells(p.X, width, tabs.ConvertAll(t => t.Label));
 
                 if (ChromeDiagnosticRequested)
-                    ReportChromeDiagnostic($"tab bar: {tabs.Count} tabs at {cell:F0}px each");
+                    ReportChromeDiagnostic($"tab bar: {tabs.Count} tabs across {width:F0}px");
 
                 for (int i = 0; i < tabs.Count; i++)
                     DrawPortraitTab(dl, tabs[i].Label, tabs[i].Icon, tabs[i].Tab,
-                        new Vector2(p.X + cell * i, p.Y), new Vector2(cell, TabBarHeight));
+                        new Vector2(edges[i], p.Y), new Vector2(edges[i + 1] - edges[i], TabBarHeight));
             }
 
             // The home indicator. Nothing happens if you press it - there is no home to go to - so
@@ -337,6 +342,49 @@ namespace PfPresets
 #endif
 
 #if PFP_RATINGS
+        /// <summary>
+        /// The left edge of every cell of a phone bar, and the right edge of the last one.
+        ///
+        /// WIDTHS FOLLOW THE WORDS, and what is left over is shared out evenly. In cells of one
+        /// width "Feedback" was wider than its own while "Vote" sat in the middle of a gap, and the
+        /// longer names ran into each other.
+        /// </summary>
+        private float[] PortraitCells(float left, float width, List<string> labels)
+        {
+            var edges = new float[labels.Count + 1];
+            float used = 0f;
+
+            using (UiLabelFont.Push())
+            {
+                for (int i = 0; i < labels.Count; i++)
+                {
+                    foreach (string word in labels[i].Split(' '))
+                        edges[i + 1] = MathF.Max(edges[i + 1], ImGui.CalcTextSize(word).X);
+                    used += edges[i + 1];
+                }
+            }
+
+            float slack = (width - used) / labels.Count;
+            edges[0] = left;
+            for (int i = 0; i < labels.Count; i++)
+                edges[i + 1] += edges[i] + slack;
+            return edges;
+        }
+
+        /// <summary>A tab's name under its icon, a word to a line: "Party Finder" side by side is
+        /// wider than any seven tabs have room for.</summary>
+        private void DrawTabWords(ImDrawListPtr dl, string label, float centreX, float y, uint colour)
+        {
+            using (UiLabelFont.Push())
+            {
+                foreach (string word in label.Split(' '))
+                {
+                    dl.AddText(new Vector2(centreX - ImGui.CalcTextSize(word).X * 0.5f, y), colour, word);
+                    y += ImGui.GetTextLineHeight() - 1f;
+                }
+            }
+        }
+
         /// <summary>One tab: icon over label, both in one colour, with the badge over the icon's
         /// corner where a phone puts it.</summary>
         private void DrawPortraitTab(ImDrawListPtr dl, string label, FontAwesomeIcon icon, MainTab tab,
@@ -361,8 +409,8 @@ namespace PfPresets
             // takes the accent; the rest are slate, going lighter under the cursor.
             if (active || hovered)
             {
-                var pillMin = pos + new Vector2(6f, 6f);
-                var pillMax = pos + size - new Vector2(6f, 6f);
+                var pillMin = pos + new Vector2(2f, 5f);
+                var pillMax = pos + size - new Vector2(2f, 5f);
                 dl.AddRectFilled(pillMin, pillMax, ImGui.ColorConvertFloat4ToU32(
                     active ? Accent with { W = 0.14f } : new Vector4(1, 1, 1, 0.04f)), Radius.Card);
             }
@@ -370,10 +418,7 @@ namespace PfPresets
             Vector4 colour = active ? new Vector4(1, 1, 1, 1) : hovered ? PfSlate300 : FbSlate500;
             uint col = ImGui.ColorConvertFloat4ToU32(colour);
 
-            // Laid out from the group's own height rather than from the cell's: the icon face and
-            // the label face are different sizes, and centring each on its own half leaves a gap
-            // that grows with the difference.
-            float iconH, labelH, iconW = 0f, labelW;
+            float iconH, iconW;
             string glyph = icon.ToIconString();
 
             using (pluginInterface.UiBuilder.IconFontHandle.Push())
@@ -383,15 +428,8 @@ namespace PfPresets
                 iconW = gs.X;
             }
 
-            using (UiLabelFont.Push())
-            {
-                Vector2 ts = ImGui.CalcTextSize(label);
-                labelH = ts.Y;
-                labelW = ts.X;
-            }
-
             const float gap = 4f;
-            float top = pos.Y + (size.Y - (iconH + gap + labelH)) * 0.5f;
+            float top = pos.Y + TabIconTop;
             float iconX = pos.X + (size.X - iconW) * 0.5f;
 
             if (LucideFor(tab) is not { } lucideName
@@ -401,9 +439,7 @@ namespace PfPresets
                     dl.AddText(new Vector2(iconX, top), col, glyph);
             }
 
-            using (UiLabelFont.Push())
-                dl.AddText(new Vector2(pos.X + (size.X - labelW) * 0.5f, top + iconH + gap),
-                    col, label);
+            DrawTabWords(dl, label, pos.X + size.X * 0.5f, top + iconH + gap, col);
 
             DrawCornerBadge(dl, TabBadgeFor(tab), new Vector2(iconX + iconW, top), size, pos);
 
@@ -416,13 +452,15 @@ namespace PfPresets
         private void DrawPortraitSettingsBar(ImDrawListPtr dl, Vector2 p, float width)
         {
             var pages = SettingsPages();
-            int cells = pages.Count + 1;
-            float cell = width / cells;
+            var labels = new List<string> { "Back" };
+            foreach (var page in pages)
+                labels.Add(page.Label.Split(' ')[0]);
+            float[] edges = PortraitCells(p.X, width, labels);
 
-            for (int i = 0; i < cells; i++)
+            for (int i = 0; i < labels.Count; i++)
             {
-                var pos = new Vector2(p.X + cell * i, p.Y);
-                var size = new Vector2(cell, TabBarHeight);
+                var pos = new Vector2(edges[i], p.Y);
+                var size = new Vector2(edges[i + 1] - edges[i], TabBarHeight);
                 bool back = i == 0;
                 bool active = !back && settingsPage == i - 1;
 
@@ -444,28 +482,20 @@ namespace PfPresets
                     ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
 
                 if (active || hot)
-                    dl.AddRectFilled(pos + new Vector2(6f), pos + size - new Vector2(6f), ImGui.ColorConvertFloat4ToU32(
+                    dl.AddRectFilled(pos + new Vector2(2f, 5f), pos + size - new Vector2(2f, 5f), ImGui.ColorConvertFloat4ToU32(
                         active ? Accent with { W = 0.14f } : new Vector4(1, 1, 1, 0.04f)), Radius.Card);
 
                 FontAwesomeIcon icon = back ? FontAwesomeIcon.ChevronLeft : pages[i - 1].Icon;
                 string lucideName = back ? "chevron-left" : pages[i - 1].Lucide;
-                string label = back ? "Back" : pages[i - 1].Label.Split(' ')[0];
                 Vector4 colour = active || hot ? new Vector4(1, 1, 1, 1) : FbSlate400;
 
                 const float glyph = 18f, gap = 4f;
-                float labelH;
-                using (UiLabelFont.Push())
-                    labelH = ImGui.GetTextLineHeight();
-                float top = pos.Y + (size.Y - (glyph + gap + labelH)) * 0.5f;
-                var gMin = new Vector2(pos.X + (cell - glyph) * 0.5f, top);
+                float top = pos.Y + TabIconTop;
+                var gMin = new Vector2(pos.X + (size.X - glyph) * 0.5f, top);
                 if (!DrawLucide(dl, lucideName, gMin, glyph, new Vector4(1, 1, 1, 1)))
                     DrawGlyphAtOn(dl, icon, gMin, glyph, new Vector4(1, 1, 1, 1), UiIconRow);
-                using (UiLabelFont.Push())
-                {
-                    Vector2 ts = ImGui.CalcTextSize(label);
-                    dl.AddText(new Vector2(pos.X + (cell - ts.X) * 0.5f, top + glyph + gap),
-                        ImGui.ColorConvertFloat4ToU32(colour), label);
-                }
+                DrawTabWords(dl, labels[i], pos.X + size.X * 0.5f, top + glyph + gap,
+                    ImGui.ColorConvertFloat4ToU32(colour));
             }
         }
 
@@ -488,9 +518,8 @@ namespace PfPresets
         /// <summary>
         /// The badge, over the top-right corner of an icon.
         ///
-        /// Overlaid rather than placed beside the label, which is what makes the cells able to be
-        /// equal widths: a badge that took space would make the tab it is on wider than its
-        /// neighbours, and the tab it is on is the one that keeps changing.
+        /// Overlaid rather than placed beside the label: a badge that took space would push every
+        /// tab along the bar each time one came or went.
         /// </summary>
         private void DrawCornerBadge(ImDrawListPtr dl, (TabBadge Kind, string Text) badge,
             Vector2 iconTopRight, Vector2 cellSize, Vector2 cellPos)
@@ -681,15 +710,17 @@ namespace PfPresets
             using (UiNameFont.Push())
                 nameW = ImGui.CalcTextSize("PF Analysis").X;
 
-            string version = VersionLabel.ToUpperInvariant();
+            string version = VersionLabel;
             DecorateVersionLabel(ref version);
 
             float versionW;
             using (UiLabelFont.Push())
                 versionW = ImGui.CalcTextSize(version).X;
 
-            return mark + 11f + MathF.Max(nameW, versionW);
+            return mark + 11f + MathF.Max(nameW, versionW + VersionPadX * 2f);
         }
+
+        private const float VersionPadX = 5f;
 
         /// <summary>The mark, the name, and the version underneath in the label face.</summary>
         private void DrawBrand()
@@ -715,25 +746,33 @@ namespace PfPresets
                     ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 1)), glyph);
             }
 
-            ImGui.SetCursorScreenPos(new Vector2(p.X + mark + 11f, p.Y - 1f));
+            // The name over the version's chip, the pair centred on the mark.
+            const float nameGap = 3f;
+            float nameH, chipH;
+            using (UiNameFont.Push())
+                nameH = ImGui.GetTextLineHeight();
+            using (UiLabelFont.Push())
+                chipH = ImGui.GetTextLineHeight() + 2f;
+            var nameAt = new Vector2(p.X + mark + 11f, p.Y + (mark - nameH - nameGap - chipH) * 0.5f);
+
+            ImGui.SetCursorScreenPos(nameAt);
             using (UiNameFont.Push())
                 ImGui.TextColored(Ink, "PF Analysis");
 
             // The label is decorated rather than rebuilt: an optional component may append to it -
             // see PluginUI.AdminHooks.cs - and in an ordinary build that call is erased and this is
             // exactly the string it always was.
-            string version = VersionLabel.ToUpperInvariant();
+            string version = VersionLabel;
             DecorateVersionLabel(ref version);
 
             // In a small chip, as the mockup sets it: white/5 fill and border, grey text.
-            ImGui.SetCursorScreenPos(new Vector2(p.X + mark + 15f, p.Y + 17f));
             using (UiLabelFont.Push())
             {
-                Vector2 vs = ImGui.CalcTextSize(version);
-                var vMin = new Vector2(p.X + mark + 11f, p.Y + 16f);
-                var vMax = vMin + new Vector2(vs.X + 8f, vs.Y + 2f);
+                var vMin = nameAt + new Vector2(0f, nameH + nameGap);
+                var vMax = vMin + new Vector2(ImGui.CalcTextSize(version).X + VersionPadX * 2f, chipH);
                 dl.AddRectFilled(vMin, vMax, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.05f)), 4f);
                 dl.AddRect(vMin, vMax, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.05f)), 4f, ImDrawFlags.None, 1f);
+                ImGui.SetCursorScreenPos(vMin + new Vector2(VersionPadX, 1f));
                 ImGui.TextColored(FbSlate400, version);
             }
 
@@ -987,25 +1026,23 @@ namespace PfPresets
                 Radius.ScreenWide, ImDrawFlags.RoundCornersTopRight);
 
             // The strip names what you are looking at, so it is a title, not a field label - at
-            // label size it read as a caption for the window rather than as its heading. Set in
-            // tracked caps at the secondary tone: it identifies the surface without competing with
-            // anything on it.
+            // label size it read as a caption for the window rather than as its heading.
             // THE TAB'S NAME IS THE BIGGER OF THE TWO HEADINGS.
             //
             // It was the smaller one - body size for the tab, heading size for the sections inside
-            // it - which is the hierarchy upside down: "YOUR RECRUITMENT" is a section of the
+            // it - which is the hierarchy upside down: "Your recruitment" is a section of the
             // Recruit tab, and it was announcing itself more loudly than the tab it sits in. The
             // two faces are simply swapped; nothing else about either heading changed.
             // THE PAGE'S OWN NAME, and the largest thing in the chrome.
             //
-            // It was heading size, which is what a section inside the page uses - so "MY PROFILE"
-            // and "YOUR PROFILE" beneath it were the same weight of statement, and the strip read
+            // It was heading size, which is what a section inside the page uses - so "My Profile"
+            // and "Your profile" beneath it were the same weight of statement, and the strip read
             // as one more heading rather than as the title of everything under it.
             using (UiTitleFont.Push())
             {
                 float lineH = ImGui.GetTextLineHeight();
-                DrawTrackedCaps(dl, new Vector2(p.X + 18f, p.Y + (HeaderStripHeight - lineH) * 0.5f),
-                    ActiveTabName, new Vector4(1, 1, 1, 1), tracking: 0.14f);
+                DrawCaption(dl, new Vector2(p.X + 18f, p.Y + (HeaderStripHeight - lineH) * 0.5f),
+                    ActiveTabName, new Vector4(1, 1, 1, 1));
             }
 
             const float btn = 28f;

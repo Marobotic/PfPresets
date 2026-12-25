@@ -19,7 +19,7 @@ namespace PfPresets
     /// </summary>
     public partial class PluginUI
     {
-        private const float ListingPanelWidth = 250f;
+        private const float ListingPanelWidth = 300f;
         private const float ListingPanelGap = 8f;
 
         private void DrawListingPanel()
@@ -326,8 +326,12 @@ namespace PfPresets
 
                 // The name is what gets cut when the panel is too narrow, never the number - a
                 // truncated name is still recognisable and a truncated percentage is a lie.
-                string label = Fit($"{DisplayName(person.Name)} @ {person.World}",
-                    width - progressWidth - 10f);
+                // The world goes under the name when the two do not fit beside the progress.
+                float room = width - progressWidth - 10f;
+                string name = DisplayName(person.Name), world = $"@ {person.World}";
+                string label = ImGui.CalcTextSize($"{name} {world}").X <= room
+                    ? $"{name} {world}"
+                    : $"{Fit(name, room)}\n{world}";
 
                 ImGui.TextColored(Ink, label);
 

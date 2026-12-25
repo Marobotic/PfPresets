@@ -343,7 +343,7 @@ namespace PfPresets
         /// </summary>
         private void DrawProfileIdentity(CharacterIdentity who)
         {
-            // The same tracked caps as every other heading in the plugin, with the three places
+            // The same caption as every other heading in the plugin, with the three places
             // this character can be read sitting opposite as their own marks.
             //
             // They used to be three full-width buttons under the score, which gave opening a web
@@ -516,7 +516,7 @@ namespace PfPresets
             using (UiCaptionFont.Push())
             {
                 float lineH = ImGui.GetTextLineHeight();
-                float used = DrawTrackedCaps(dl, headingPos, "Seen recently in", FbSlate400);
+                float used = DrawCaption(dl, headingPos, "Seen recently in", FbSlate400);
                 ImGui.Dummy(new Vector2(used, lineH));
             }
 

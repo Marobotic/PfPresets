@@ -210,7 +210,7 @@ namespace PfPresets
 
             string title = isNewPreset ? "New preset" : "Edit preset";
 
-            if (!BeginSheet("Editor", title, 700f))
+            if (!BeginSheet("Editor", title, 780f, 880f))
                 return;
 
             try
@@ -266,7 +266,7 @@ namespace PfPresets
             bool split = contentWidth >= EditorSplitMinWidth;
 
             // Preset Name
-            DrawSectionLabel("PRESET NAME");
+            DrawSectionLabel("Preset name");
             PushFramedInput();
             ImGui.SetNextItemWidth(contentWidth);
             ImGui.InputText("##PresetName", ref editorPresetName, 128);
@@ -280,12 +280,12 @@ namespace PfPresets
                 ImGui.BeginChild("EditorLeft", new Vector2(halfWidth, 0), false, ImGuiWindowFlags.None);
 
             // Duty (Category-based)
-            DrawSectionLabel("DUTY");
+            DrawSectionLabel("Duty");
             DrawDutyCategorySelector();
             ImGui.Dummy(new Vector2(0, 6));
 
             // Objective
-            DrawSectionLabel("OBJECTIVE");
+            DrawSectionLabel("Objective");
             PushFramedInput();
             string[] objectives = { "None", "Duty Completion", "Practice", "Loot" };
             ImGui.SetNextItemWidth(-1);
@@ -296,11 +296,12 @@ namespace PfPresets
             // game draws it - the sprout sits on the Objective row, not in the right-hand column.
             // Worded as the game words its own tooltip, so somebody comparing the two windows is
             // reading the same sentence twice rather than guessing they mean the same thing.
+            ImGui.Dummy(new Vector2(0, 2));
             DrawStyledCheckbox("Beginners/first-timers welcome", ref editorBeginnersWelcome);
             ImGui.Dummy(new Vector2(0, 6));
 
             // Comment (2 lines that wrap)
-            DrawSectionLabel("COMMENT");
+            DrawSectionLabel("Comment");
             PushFramedInput();
             ImGui.SetNextItemWidth(-1);
             float twoLineHeight = ImGui.GetTextLineHeight() * 2 + ImGui.GetStyle().FramePadding.Y * 2;
@@ -322,7 +323,7 @@ namespace PfPresets
             ImGui.Dummy(new Vector2(0, 6));
 
             // Roles
-            DrawSectionLabel("ROLES");
+            DrawSectionLabel("Roles");
             DrawRoleSlotEditor();
 
             if (split)
@@ -342,7 +343,7 @@ namespace PfPresets
             // ══ RIGHT COLUMN ══════════════════════════════════════
 
             // Search Area
-            DrawSectionLabel("SEARCH AREA");
+            DrawSectionLabel("Search area");
             // FATEs, treasure hunts and the hunt are on your own world or they are nowhere - see
             // DutyComposition.RequiresHomeWorld. The box is ticked and held rather than left to be
             // unticked into a listing that cannot work.
@@ -391,7 +392,7 @@ namespace PfPresets
             ImGui.Dummy(new Vector2(0, 8));
 
             // Conditions
-            DrawSectionLabel("CONDITIONS");
+            DrawSectionLabel("Conditions");
             DrawStyledCheckbox("Completion Status", ref editorCompletionStatus);
             if (editorCompletionStatus)
             {
@@ -409,7 +410,7 @@ namespace PfPresets
             {
                 ImGui.Indent(20);
                 PushFramedInput();
-                ImGui.SetNextItemWidth(100);
+                ImGui.SetNextItemWidth(160);
                 ImGui.InputInt("##AvgIL", ref editorAvgItemLv, 1, 10);
                 editorAvgItemLv = Math.Clamp(editorAvgItemLv, 1, 9999);
                 PopFramedInput();
@@ -418,14 +419,14 @@ namespace PfPresets
             ImGui.Dummy(new Vector2(0, 8));
 
             // Duty Finder Settings
-            DrawSectionLabel("DUTY FINDER SETTINGS");
+            DrawSectionLabel("Duty Finder settings");
             DrawStyledCheckbox("Unrestricted Party", ref editorUnrestrictedParty);
             DrawStyledCheckbox("Minimum IL", ref editorMinimumIL);
             DrawStyledCheckbox("Silence Echo", ref editorSilenceEcho);
             ImGui.Dummy(new Vector2(0, 8));
 
             // Loot Rules
-            DrawSectionLabel("LOOT RULES");
+            DrawSectionLabel("Loot rules");
             PushFramedInput();
             string[] lootOptions = { "Normal", "Greed Only", "Lootmaster" };
             ImGui.SetNextItemWidth(-1);
@@ -434,7 +435,7 @@ namespace PfPresets
             ImGui.Dummy(new Vector2(0, 8));
 
             // Language
-            DrawSectionLabel("LANGUAGE");
+            DrawSectionLabel("Language");
             DrawLanguageFlag("J", ref editorLangJapanese, ColorFromHex("#cc3333"));
             ImGui.SameLine(0, Space.Tight);
             DrawLanguageFlag("E", ref editorLangEnglish, ColorFromHex("#3366cc"));

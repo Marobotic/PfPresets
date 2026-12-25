@@ -33,7 +33,7 @@ namespace PfPresets
         private bool nudgeOpen;
         private bool nudgeSpent;
 
-        private const float NudgeWidth = 340f;
+        private const float NudgeWidth = 440f;
 
         /// <summary>
         /// Offers the nudge, if this is a moment worth offering it in.
@@ -109,7 +109,7 @@ namespace PfPresets
                 ImGui.SameLine(0, 10);
 
                 if (!string.IsNullOrWhiteSpace(p.PostUrl)
-                    && DrawAccentOutlineButton("Read the post ↗##nudgepost",
+                    && DrawAccentOutlineButton("Read the post##nudgepost",
                         new Vector2(150, ButtonHeight)))
                 {
                     OpenServerLink(p.PostUrl);
@@ -130,7 +130,8 @@ namespace PfPresets
                 }
 
                 ImGui.SameLine(0, 10);
-                ImGui.AlignTextToFramePadding();
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (ButtonHeight - ImGui.GetTextLineHeight()) * 0.5f
+                    - ImGui.GetStyle().FramePadding.Y); // SameLine adds the button's own text offset
 
                 using (UiHelpFont.Push())
                     ImGui.TextColored(Faint, "Closing this also stops it for now.");

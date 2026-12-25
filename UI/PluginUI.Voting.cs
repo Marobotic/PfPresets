@@ -58,7 +58,7 @@ namespace PfPresets
             using (UiRowNameFont.Push())
                 line = ImGui.GetTextLineHeight();
 
-            return MathF.Max(line, 22f) + 18f;
+            return MathF.Max(line, 22f) + 24f; // a name with its world under it, and air round them
         }
 
         /// <summary>
@@ -343,31 +343,22 @@ namespace PfPresets
             return clicked;
         }
 
-        /// <summary>Name plus world, clipped to whatever room is left before the given right edge.
-        /// Returns nothing - it draws and hovers for the full text if it had to shorten.</summary>
+        /// <summary>Job, name and world, in whatever room is left before the given right edge.</summary>
         private void DrawRowIdentity(uint jobId, string name, string world, float leftEdge, float rightEdge)
         {
             // The icon is sized off the name's own line height, not the window's, so the two stay
             // proportionate when the name face changes size.
             float iconSize;
+            float rowY = ImGui.GetCursorScreenPos().Y;
             using (UiRowNameFont.Push())
                 iconSize = ImGui.GetTextLineHeight() + 10f;
 
             DrawJobIconInline(jobId, iconSize);
             ImGui.SameLine(0, 9);
 
-            string shownName = DisplayName(name);
-            string label = string.IsNullOrEmpty(world) ? shownName : $"{shownName}  @{world}";
-            float room = rightEdge - (leftEdge + iconSize + 9f) - 8f;
-
             using (UiRowNameFont.Push())
-            {
-                ImGui.AlignTextToFramePadding();
-                string shown = Fit(label, room);
-                ImGui.TextColored(Ink, shown);
-                if (shown != label && ImGui.IsItemHovered())
-                    PaddedTooltip(label);
-            }
+                DrawPlayerLabel(DisplayName(name), world, string.Empty,
+                    rightEdge - (leftEdge + iconSize + 9f) - 8f, rowY + ImGui.GetFrameHeight() * 0.5f, Ink);
         }
 
         // ══════════════════════════════════════════════════════════

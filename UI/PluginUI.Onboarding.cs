@@ -672,42 +672,18 @@ namespace PfPresets
                 ImDrawFlags.None, 1f);
         }
 
-        /// <summary>
-        /// STEP n OF m, tracked out.
-        ///
-        /// ImGui has no letter-spacing, so it is drawn a character at a time with the advance added
-        /// by hand. Worth the loop for one string per page: at 11px, small caps with no tracking
-        /// read as a squashed word rather than as a label.
-        /// </summary>
+        /// <summary>"Step 2 of 7", over the title of every step.</summary>
         private float OnbStepLabel(ImDrawListPtr dl, Vector2 at)
         {
             var seq = OnboardingSequence;
             int index = Array.IndexOf(seq, onboardingStep);
-            string text = $"STEP {Math.Max(0, index) + 1} OF {seq.Length}";
+            string text = $"Step {Math.Max(0, index) + 1} of {seq.Length}";
 
             using (UiLabelFont.Push())
             {
-                OnbTracked(dl, text, at, Faint, 1.8f);
+                OnbText(dl, at, Faint, text);
                 return ImGui.GetTextLineHeight();
             }
-        }
-
-        /// <summary>Draws a run with extra space between the characters, and returns where it
-        /// ended.</summary>
-        private static float OnbTracked(ImDrawListPtr dl, string text, Vector2 at, Vector4 colour,
-            float tracking)
-        {
-            uint col = ImGui.ColorConvertFloat4ToU32(colour);
-            float x = at.X;
-
-            foreach (char ch in text)
-            {
-                string one = ch.ToString();
-                OnbText(dl, new Vector2(x, at.Y), col, one);
-                x += ImGui.CalcTextSize(one).X + tracking;
-            }
-
-            return x - tracking;
         }
 
         /// <summary>
