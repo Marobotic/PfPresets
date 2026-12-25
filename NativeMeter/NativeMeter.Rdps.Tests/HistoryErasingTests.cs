@@ -63,6 +63,7 @@ public sealed class HistoryErasingTests : IDisposable {
         var ids = Fill(new HistoryStore(dir), 3);
         var other = new HistoryStore(dir);
         new HistoryStore(dir).Erase(ids);
+        Assert.False(other.Has(ids[0])); // still listed, but the arrows know to skip it
         other.Refresh();
         Assert.Empty(other.Entries);
     }

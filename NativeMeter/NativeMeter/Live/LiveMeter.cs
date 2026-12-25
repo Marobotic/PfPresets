@@ -183,7 +183,9 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
             if (direction < 0) Select(Days.Newest?.Id);
             return;
         }
-        if (Days.Beside(from, direction) is { } next) Select(next.Id);
+        var next = Days.Beside(from, direction);
+        while (next is not null && store?.Has(next.Id) == false) next = Days.Beside(next.Id, direction); // erased by another client, say
+        if (next is not null) Select(next.Id);
         else if (direction > 0) GoLive();
     }
 

@@ -66,7 +66,10 @@ public sealed class HistoryPage : ResNode {
         this.openBattle = openBattle;
         Size = new Vector2(width, height);
 
-        Native.Button("Back", 96.0f, back).AttachNode(this);
+        Native.Button("Back", 96.0f, () => {
+            if (question!.IsVisible) CloseQuestion();
+            else back();
+        }).AttachNode(this);
         var title = Native.Text(16);
         title.Position = new Vector2(110.0f, 0.0f);
         title.Size = new Vector2(200.0f, Native.ButtonHeight);

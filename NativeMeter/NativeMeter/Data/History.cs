@@ -227,6 +227,9 @@ public sealed class HistoryStore {
         }
     }
 
+    /// <summary>Whether the battle can be opened. A listed one may have lost its record, or another client has just erased it.</summary>
+    public bool Has(string id) => File.Exists(RecordPath(id));
+
     /// <summary>The saved model for <paramref name="id"/>, or null when the record is missing or unreadable.</summary>
     public MeterSnapshot? Load(string id) {
         lock (cacheGate) {
