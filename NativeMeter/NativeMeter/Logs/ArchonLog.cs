@@ -15,7 +15,8 @@ namespace NativeMeter.Logs;
 /// <param name="FailedUtc">When it last gave up, and why.</param>
 /// <param name="SignedOutUtc">When it last looked who is signed in, if that was nobody. Null when it was somebody.</param>
 /// <param name="SignedInUtc">Since when somebody is signed in to FFLogs, and not to its site for another game. Null for nobody.</param>
-public sealed record ArchonNews(DateTime? BeganUtc, string Site, DateTime? ReportUtc, string Report, DateTime? FailedUtc = null, string Failure = "", DateTime? SignedOutUtc = null, DateTime? SignedInUtc = null) {
+/// <param name="Pulls">How many pulls of what it began last it has dealt with, and how far into the log the end of the last one is.</param>
+public sealed record ArchonNews(DateTime? BeganUtc, string Site, DateTime? ReportUtc, string Report, DateTime? FailedUtc = null, string Failure = "", DateTime? SignedOutUtc = null, DateTime? SignedInUtc = null, int Pulls = 0, TimeSpan Reached = default) {
     public static ArchonNews None { get; } = new(null, string.Empty, null, string.Empty);
 
     public bool IsAnotherGame => Site.Length > 0 && !Site.Contains("fflogs.com", StringComparison.OrdinalIgnoreCase);
@@ -55,6 +56,9 @@ public sealed partial class ArchonLog(string settings) {
     [GeneratedRegex(@"\[UserEventStream\] connect\(\) called .*""userId"":[^n].*""baseUrl"":""([^""]*)""")]
     private static partial Regex User { get; }
 
+    [GeneratedRegex(@"gameContentEndEncounter \{""timeOffset"":(\d{1,12})")]
+    private static partial Regex PullEnd { get; }
+
     private ArchonNews news = ArchonNews.None;
     private string seen = string.Empty;
 
@@ -82,12 +86,13 @@ public sealed partial class ArchonLog(string settings) {
             if (Entry.Match(line) is { Success: true } entry) {
                 if (!DateTime.TryParse(entry.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out at)) continue;
                 beginning = line.Contains("Starting upload-a-log operation") || line.Contains("Starting live log operation");
-                if (beginning) news = news with { BeganUtc = at, Site = string.Empty };
+                if (beginning) news = news with { BeganUtc = at, Site = string.Empty, Pulls = 0, Reached = default };
                 if (Nobody.IsMatch(line)) news = news with { SignedOutUtc = at, SignedInUtc = null };
                 if (User.Match(line) is { Success: true } user) {
                     news = user.Groups[1].Value.Contains("fflogs.com", StringComparison.OrdinalIgnoreCase)
                         ? news with { SignedOutUtc = null, SignedInUtc = news.SignedInUtc ?? at } : news with { SignedInUtc = null };
                 }
+                if (PullEnd.Match(line) is { Success: true } end) news = news with { Pulls = news.Pulls + 1, Reached = TimeSpan.FromMilliseconds(long.Parse(end.Groups[1].Value, CultureInfo.InvariantCulture)) };
                 if (Failed.Match(line) is { Success: true } failed) news = news with { FailedUtc = at, Failure = failed.Groups[1].Value.Trim() };
                 if (!news.IsAnotherGame && Report.Match(line) is { Success: true } report) news = news with { ReportUtc = at, Report = report.Groups[1].Value };
             }

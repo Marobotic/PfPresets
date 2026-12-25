@@ -14,7 +14,7 @@ using NativeMeter.Logs;
 namespace PfPresets
 {
     /// <summary>
-    /// The Fights tab: every run with the game's own picture of the duty, and a page for each with a bar per pull, who was
+    /// The Battle History tab: every run with the game's own picture of the duty, and a page for each with a bar per pull, who was
     /// there, and one button that sends it to FFLogs.
     ///
     /// AS FEW WORDS AS IT CAN DO WITH. Whether a run is up is a mark on its card, how a pull went is its bar. What there
@@ -96,7 +96,7 @@ namespace PfPresets
                 bool named = config.Device == DeviceLayout.Landscape;
                 ImGui.Dummy(new Vector2(0f, named ? 4f : 20f));
                 if (!named)
-                    FightText(UiLargeFont, "Fights", White);
+                    FightText(UiLargeFont, "Battle History", White);
 
                 if (fightRuns.Count == 0)
                 {
@@ -189,11 +189,22 @@ namespace PfPresets
             Shade(dl, new Vector2(min.X, min.Y + size.Y * 0.2f), max, Ground, 0.92f);
             dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, over ? 0.28f : 0.1f)), FightCardRadius);
 
+            // Along its foot, inside the round corners.
+            if (job is { Busy: true, Live: false } and not { Step: UploadStep.SignIn or UploadStep.Pick })
+            {
+                bool known = job.Progress > 0 && job.Step is UploadStep.Uploading or UploadStep.Preparing or UploadStep.Installing;
+                if (known)
+                    cardShown += ((float)job.Progress - cardShown) * MathF.Min(1f, MathF.Min(0.1f, ImGui.GetIO().DeltaTime) * 2.5f);
+                else
+                    cardShown = 0f;
+                DrawJobBar(dl, new Vector2(min.X + 16f, max.Y - 9f), size.X - 32f, 4f, known ? cardShown : null, Accent);
+            }
+
             if (run.Cleared)
                 DrawFightChip(dl, "Cleared", min + new Vector2(14f, 14f));
 
             float textW = size.X - 32f - (canUpload ? round + 12f : 0f);
-            string says = job?.Says ?? string.Empty;
+            string says = job is null ? string.Empty : CardSays(job);
             using (UiPlainFont.Push())
                 dl.AddText(new Vector2(min.X + 16f, max.Y - 34f), ImGui.ColorConvertFloat4ToU32(says.Length > 0 ? JobText(job!) : OnPicture),
                     Fit(says.Length > 0 ? says : FightSummary(run), textW));
@@ -207,12 +218,19 @@ namespace PfPresets
                 Vector2 centre = button + new Vector2(round * 0.5f);
                 dl.AddCircleFilled(centre, round * 0.5f, ImGui.ColorConvertFloat4ToU32(fill), 40);
                 if (busy && !hot)
-                    DrawTurning(dl, centre, 11f, White, job is { Step: UploadStep.Installing, Progress: > 0 and < 1 } ? (float)job.Progress : null);
+                    DrawTurning(dl, centre, 11f, White, job is { Step: UploadStep.Installing or UploadStep.Uploading, Live: false, Progress: > 0 and < 1 } ? (float)job.Progress : null);
                 else
                     DrawGlyphAtOn(dl, busy ? FontAwesomeIcon.Times : up ? FontAwesomeIcon.Check : FontAwesomeIcon.ArrowUp, button + new Vector2(12f), round - 24f,
                         up && !busy ? Positive : White, UiIconRow);
             }
         }
+
+        private float cardShown, pageShown;
+
+        /// <summary>While it goes up: how far, how much of how much, and how fast.</summary>
+        private static string CardSays(UploadJob job) => job is { Step: UploadStep.Uploading, Live: false, Total: > 0 }
+            ? $"{(int)(job.Progress * 100)}%, {Megabytes(job.Bytes)} of {Megabytes(job.Total)} MB{(job.Speed > 0 ? $", {Speed(job)}" : string.Empty)}"
+            : job.Says;
 
         /// <summary>The upload of this run, going on or just over.</summary>
         private static UploadJob? JobOf(FightRun run, FfLogs fflogs) =>
@@ -270,14 +288,15 @@ namespace PfPresets
             Vector2 all = ImGui.GetContentRegionAvail();
             SentRun? sent = fflogs.SentOf(run.StartUtc, run.EndUtc);
             UploadJob? job = JobOf(run, fflogs);
-            string result = job?.Says ?? string.Empty;
+            bool going = job is { Busy: true, Live: false } and not { Step: UploadStep.SignIn or UploadStep.Pick };
+            string result = going ? string.Empty : job?.Says ?? string.Empty;
             List<string> said = [];
             if (result.Length > 0)
                 using (UiPlainFont.Push())
                     said = WrapToWidth(result, MathF.Min(all.X, FightPageMax) - FightMargin * 2f);
             bool canUpload = fflogs.LogOf(run.StartUtc, run.EndUtc) != null;
             bool foot = canUpload || sent?.Link != null || Meter!.History != null;
-            float below = (foot ? footH : FightMargin) + (said.Count > 0 ? said.Count * 21f + 8f : 0f);
+            float below = (foot ? footH : FightMargin) + (said.Count > 0 ? said.Count * 21f + 8f : 0f) + (going ? 116f : 0f);
 
             // Without a scrollbar, so that the page and the buttons under it are one column.
             ImGui.BeginChild("##fight", new Vector2(all.X, all.Y - below), false, ImGuiWindowFlags.NoScrollbar);
@@ -327,6 +346,21 @@ namespace PfPresets
 
             float pageW = MathF.Min(all.X, FightPageMax) - FightMargin * 2f, pageL = page.X + (all.X - pageW) * 0.5f;
             float y = page.Y + all.Y - below + 8f;
+            if (going)
+            {
+                var dl = ImGui.GetWindowDrawList();
+                FightTextAt(dl, UiPersonFont, job!.Step == UploadStep.Uploading ? "Uploading" : "Getting ready", White, new Vector2(pageL, y + 6f));
+                DrawJobProgress(dl, job, new Vector2(pageL, y + 6f), pageW, ref pageShown);
+                if (job.Step == UploadStep.Uploading)
+                    FightTextAt(dl, UiPlainFont, job.Pulls > 0 ? $"Pull {Math.Min(job.Pull + 1, job.Pulls)} of {job.Pulls}" : string.Empty, Dim, new Vector2(pageL, y + 6f + 84f));
+                using (UiPlainFont.Push())
+                {
+                    string file = Fit(System.IO.Path.GetFileName(job.Path), pageW * 0.65f);
+                    dl.AddText(new Vector2(pageL + pageW - ImGui.CalcTextSize(file).X, y + 6f + 84f), ImGui.ColorConvertFloat4ToU32(Faint), file);
+                }
+            }
+            else
+                pageShown = 0f;
             foreach (string text in said)
             {
                 FightTextAt(ImGui.GetWindowDrawList(), UiPlainFont, text, JobText(job!), new Vector2(pageL, y));

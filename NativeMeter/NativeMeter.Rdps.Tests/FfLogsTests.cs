@@ -277,6 +277,26 @@ public sealed class FfLogsTests : IDisposable {
     }
 
     [Fact]
+    public void AnUploadSaysHowFarItIs() {
+        // From the first real one, 9.7.55.
+        const string begun = """[2026-12-25T15:38:57.766Z] [info]  [Uploader] Starting upload-a-log operation {"parameters":{"baseUrl":"https://www.fflogs.com","filePath":"/tmp/x.log"}}""";
+        static string End(int second, int offset) => $"[2026-12-25T15:39:{second:00}.000Z] [info]  [UploaderParser] gameContentEndEncounter {{\"timeOffset\":{offset},\"isSuccess\":false}}";
+        var start = new DateTime(2026, 12, 25, 2, 0, 0, DateTimeKind.Utc);
+        var job = new UploadJob(start, start.AddSeconds(1000), false, false, UploadStep.Uploading, Total: 50_000_000, Pulls: 3);
+        var now = new DateTime(2026, 12, 25, 15, 39, 0, DateTimeKind.Utc);
+        var pace = new Pace(over: 9);
+
+        var at = job.Reach(ArchonLog.Read([End(1, 900000), begun]), now, pace); // what an earlier one had is no part of this
+        Assert.Equal((0, 0L, 0, 0d, "Uploading 0%"), (at.Progress, at.Bytes, at.Pull, at.Speed, at.Says));
+        at = job.Reach(ArchonLog.Read([begun, End(1, 100000), End(5, 500000)]), now.AddSeconds(5), pace);
+        Assert.Equal((0.5, 25_000_000L, 2, 5_000_000d, "Uploading 50%"), (at.Progress, at.Bytes, at.Pull, at.Speed, at.Says));
+        Assert.Equal(5, at.Left!.Value.TotalSeconds, 3);
+        at = job.Reach(ArchonLog.Read([begun, End(1, 100000), End(5, 500000), End(8, 1000000), End(9, 1000500)]), now.AddSeconds(9), pace);
+        Assert.Equal((0.98, 3), (at.Progress, at.Pull)); // done is when it says so
+        Assert.Same(job with { Live = true } is var live ? live : null, live.Reach(ArchonNews.None, now, pace));
+    }
+
+    [Fact]
     public void ADownloadSaysHowFastItIsAndHowLongItTakes() {
         var start = new DateTime(2026, 12, 25, 9, 0, 0, DateTimeKind.Utc);
         var pace = new Pace();

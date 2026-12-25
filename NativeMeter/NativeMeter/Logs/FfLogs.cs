@@ -212,10 +212,13 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 Step(UploadStep.Preparing);
                 await MakeRoom();
                 Clean(ownFolder);
-                var duties = LogFights.Find(file.Path, file.Growing, _ => { }, stopping)
+                var duties = LogFights.Find(file.Path, file.Growing, done => job = job! with { Progress = done }, stopping)
                     .Where(d => d.Fights.Any(f => FightRuns.Overlap(f.StartUtc, f.StartUtc.AddSeconds(f.Seconds), from, to))).ToList();
                 if (duties.Count == 0) throw new ArchonException("There is no log of this run.");
                 if (!LogCut.Write(file.Path, duties, path, stopping)) throw new ArchonException("This log is damaged.");
+                size = new FileInfo(path).Length;
+                pulls = duties.Sum(d => d.Fights.Count(f => FightRuns.Overlap(f.StartUtc, f.StartUtc.AddSeconds(f.Seconds), from, to)));
+                pace = new Pace(over: 9); // it goes by whole pulls
                 try {
                     Open();
                     await Follow(stopping);
@@ -287,6 +290,9 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     private DateTime openedUtc;
 
     private bool alone;
+    private long size;
+    private int pulls;
+    private Pace pace = new();
 
     /// <summary>By then its buttons have been pressed, or they are not where they were.</summary>
     private static readonly TimeSpan AloneFor = TimeSpan.FromSeconds(45);
@@ -321,6 +327,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
             await app.Close();
             Open(outOfSight: false);
         } else {
+            if (next.Step == UploadStep.Uploading && !next.Live) next = (next with { Total = size, Pulls = pulls }).Reach(news, DateTime.UtcNow, pace);
             job = next;
         }
     }

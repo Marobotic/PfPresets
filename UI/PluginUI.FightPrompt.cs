@@ -142,7 +142,7 @@ namespace PfPresets
             FightTextAt(dl, UiPersonFont, failed ? "That didn't work" : installing ? "Setting up FFLogs" : "Set up FFLogs?", White, new Vector2(left, min.Y + 20f));
             if (installing)
             {
-                DrawSetupProgress(dl, job, new Vector2(left, min.Y + 20f), width);
+                DrawJobProgress(dl, job, new Vector2(left, min.Y + 20f), width, ref setupShown);
                 ImGui.SetCursorScreenPos(new Vector2(left, y));
                 if (BigButton("##setupstop", "Stop", null, new Vector2(width, buttonH), false))
                     fflogs.Cancel();
@@ -180,14 +180,15 @@ namespace PfPresets
 
         /// <summary>
         /// The percentage beside the title; under it how much of how much, how fast and how long still; and the bar, with a
-        /// light running along it. Installing has no numbers, so a piece of the bar goes back and forth.
+        /// light running along it. A step without numbers has a piece of the bar go back and forth.
         /// </summary>
-        private void DrawSetupProgress(ImDrawListPtr dl, UploadJob job, Vector2 min, float width)
+        /// <param name="shown">The bar's length on screen.</param>
+        private void DrawJobProgress(ImDrawListPtr dl, UploadJob job, Vector2 min, float width, ref float shown)
         {
-            const float barH = 10f;
-            float right = min.X + width, dt = MathF.Min(0.1f, ImGui.GetIO().DeltaTime), time = (float)ImGui.GetTime();
-            setupShown += ((float)job.Progress - setupShown) * MathF.Min(1f, dt * 7f);
-            bool downloading = job.Progress < 1 || setupShown < 0.995f;
+            float right = min.X + width;
+            bool installing = job.Step == UploadStep.Installing;
+            shown += ((float)job.Progress - shown) * MathF.Min(1f, MathF.Min(0.1f, ImGui.GetIO().DeltaTime) * (installing ? 7f : 2.5f));
+            bool counting = job.Total > 0 && (!installing || job.Progress < 1 || shown < 0.995f);
 
             void Right(IFontHandle font, string text, Vector4 colour, float y)
             {
@@ -195,42 +196,53 @@ namespace PfPresets
                     dl.AddText(new Vector2(right - ImGui.CalcTextSize(text).X, y), ImGui.ColorConvertFloat4ToU32(colour), text);
             }
 
-            string size = $"{Megabytes(job.Bytes)} of {Megabytes(job.Total)} MB";
-            if (job.Total == 0)
-                FightTextAt(dl, UiPlainFont, "Finding the newest version", OnPicture, min + new Vector2(0f, 32f));
-            else if (downloading)
+            float line = min.Y + 32f;
+            if (counting)
             {
-                Right(UiPersonFont, $"{(int)(setupShown * 100f)}%", White, min.Y);
-                FightTextAt(dl, UiPlainFont, job.Speed > 0 ? $"{size},  {(job.Speed / (1 << 20)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s" : size, OnPicture, min + new Vector2(0f, 32f));
+                string size = $"{Megabytes((long)(job.Total * (double)shown))} of {Megabytes(job.Total)} MB";
+                Right(UiPersonFont, $"{(int)(shown * 100f)}%", White, min.Y);
+                FightTextAt(dl, UiPlainFont, job.Speed > 0 ? $"{size},  {Speed(job)}" : size, OnPicture, new Vector2(min.X, line));
                 if (job.Left is { } wait)
-                    Right(UiPlainFont, TimeLeft(wait), Dim, min.Y + 32f);
+                    Right(UiPlainFont, TimeLeft(wait), Dim, line);
+            }
+            else if (installing)
+            {
+                FightTextAt(dl, UiPlainFont, job.Total == 0 ? "Finding the newest version" : "Installing", OnPicture, new Vector2(min.X, line));
+                if (job.Total > 0)
+                    Right(UiPlainFont, $"{Megabytes(job.Total)} MB", Dim, line);
             }
             else
-            {
-                FightTextAt(dl, UiPlainFont, "Installing", OnPicture, min + new Vector2(0f, 32f));
-                Right(UiPlainFont, $"{Megabytes(job.Total)} MB", Dim, min.Y + 32f);
-            }
+                FightTextAt(dl, UiPlainFont, job.Says, OnPicture, new Vector2(min.X, line));
 
-            Vector2 bar = min + new Vector2(0f, 68f), barEnd = bar + new Vector2(width, barH);
-            dl.AddRectFilled(bar, barEnd, ImGui.ColorConvertFloat4ToU32(RuleStrong), barH * 0.5f);
-            float from = 0f, to = MathF.Max(barH, width * setupShown);
-            if (job.Total == 0 || !downloading)
+            DrawJobBar(dl, new Vector2(min.X, min.Y + 68f), width, 10f, counting || job.Step == UploadStep.Preparing && job.Progress > 0 ? shown : null, Accent);
+        }
+
+        /// <param name="done">0 to 1, or null when nobody knows: then a piece of it goes back and forth.</param>
+        private static void DrawJobBar(ImDrawListPtr dl, Vector2 min, float width, float height, float? done, Vector4 colour)
+        {
+            float time = (float)ImGui.GetTime(), round = height * 0.5f;
+            dl.AddRectFilled(min, min + new Vector2(width, height), ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.18f)), round);
+            float from = 0f, to = MathF.Max(height, width * (done ?? 0f));
+            if (done == null)
             {
-                float piece = width * 0.32f, t = 0.5f - 0.5f * MathF.Cos(time * 2.4f);
-                from = (width - piece) * t;
+                float piece = width * 0.32f;
+                from = (width - piece) * (0.5f - 0.5f * MathF.Cos(time * 2.4f));
                 to = from + piece;
             }
-            Vector2 fillMin = bar + new Vector2(from, 0f), fillMax = new(bar.X + to, barEnd.Y);
-            dl.AddRectFilled(fillMin, fillMax, ImGui.ColorConvertFloat4ToU32(Accent), barH * 0.5f);
+            Vector2 fillMin = min + new Vector2(from, 0f), fillMax = min + new Vector2(to, height);
+            dl.AddRectFilled(fillMin, fillMax, ImGui.ColorConvertFloat4ToU32(colour), round);
 
             // The light. Kept off the round ends, where a straight gradient would stick out.
-            float lightW = 70f, run = time * 0.55f % 1f, lightX = fillMin.X - lightW + (fillMax.X - fillMin.X + lightW * 2f) * run;
-            dl.PushClipRect(fillMin + new Vector2(barH * 0.5f, 0f), fillMax - new Vector2(barH * 0.5f, 0f), true);
+            const float light = 70f;
+            float x = fillMin.X - light + (to - from + light * 2f) * (time * 0.55f % 1f), middle = x + light * 0.5f;
+            dl.PushClipRect(fillMin + new Vector2(round, 0f), fillMax - new Vector2(round, 0f), true);
             uint none = ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0f)), lit = ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.45f));
-            dl.AddRectFilledMultiColor(new Vector2(lightX, bar.Y), new Vector2(lightX + lightW * 0.5f, barEnd.Y), none, lit, lit, none);
-            dl.AddRectFilledMultiColor(new Vector2(lightX + lightW * 0.5f, bar.Y), new Vector2(lightX + lightW, barEnd.Y), lit, none, none, lit);
+            dl.AddRectFilledMultiColor(new Vector2(x, min.Y), new Vector2(middle, fillMax.Y), none, lit, lit, none);
+            dl.AddRectFilledMultiColor(new Vector2(middle, min.Y), new Vector2(x + light, fillMax.Y), lit, none, none, lit);
             dl.PopClipRect();
         }
+
+        private static string Speed(UploadJob job) => $"{(job.Speed / (1 << 20)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s";
 
         private static string Megabytes(long bytes) => (bytes / (double)(1 << 20)).ToString("0", CultureInfo.InvariantCulture);
 
