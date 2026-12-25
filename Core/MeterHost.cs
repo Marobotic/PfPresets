@@ -217,7 +217,8 @@ namespace PfPresets
 
         private string? CopyOldData()
         {
-            OldPluginData.Copy(OldFolder, pluginInterface.GetPluginConfigDirectory(), MeterModule.WindowName);
+            OldPluginData.Copy(OldFolder, pluginInterface.GetPluginConfigDirectory(), MeterModule.WindowName,
+                (file, ex) => log.Warning(ex, $"[Meter] Left out {file}"));
             log.Information("[Meter] Brought over the settings and history of the separate NativeMeter plugin.");
             return OldPluginData.Hotkey(OldConfigFile);
         }
