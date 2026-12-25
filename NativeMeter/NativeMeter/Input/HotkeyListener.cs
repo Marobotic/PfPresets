@@ -1,4 +1,5 @@
 using System;
+using Dalamud.Game.ClientState.Keys;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI;
 
@@ -14,6 +15,7 @@ public sealed class HotkeyListener : IDisposable {
     private readonly IFramework framework;
     private readonly IKeyState keyState;
     private bool wasDown;
+    private long heldAskedAt; // when the settings page last asked for a new hotkey; none fires while it does
 
     public Hotkey? Binding { get; set; }
 
@@ -38,7 +40,19 @@ public sealed class HotkeyListener : IDisposable {
         var rising = down && !wasDown;
         wasDown = down;
 
-        if (rising && !IsTextInputActive()) Pressed?.Invoke();
+        if (rising && !IsTextInputActive() && Environment.TickCount64 - heldAskedAt > 250) Pressed?.Invoke();
+    }
+
+    /// <summary>
+    /// The keys being pressed now, for picking a new hotkey: null until one that isn't a modifier is down.
+    /// </summary>
+    public Hotkey? Held() {
+        heldAskedAt = Environment.TickCount64;
+        foreach (var key in keyState.GetValidVirtualKeys()) {
+            if (!keyState[key] || Hotkey.IsModifier(key)) continue;
+            return new Hotkey(key, keyState[VirtualKey.CONTROL], keyState[VirtualKey.SHIFT], keyState[VirtualKey.MENU]);
+        }
+        return null;
     }
 
     private bool IsDown(Hotkey hotkey)

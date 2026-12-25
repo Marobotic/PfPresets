@@ -62,8 +62,19 @@
     <Compile Remove="PartyComposition.Tests\**\*.cs" />
     <Content Remove="PartyComposition.Tests\**\*" />
     <None Include="PartyComposition.Tests\**\*" />
-    <!-- The meter builds into its own DLLs. -->
+    <!-- The meter builds into its own DLLs, below. -->
     <Compile Remove="NativeMeter\**" />
+  </ItemGroup>
+
+  <!--
+    The damage meter, run by Core/MeterHost.cs. Not in the no-ratings build.
+
+    ITS OWN DLL, AND IT HAS TO STAY ONE. Before it loads a plugin, Dalamud reads every type in the plugin's own DLL and
+    gives up on all of it if one cannot be read. The meter's windows derive from KamiToolKit's, so the first game patch
+    to break KamiToolKit would take the whole of PF Analysis down with it. In a DLL of its own only the meter stops.
+  -->
+  <ItemGroup Condition="'$(EnableRatings)' == 'true'">
+    <ProjectReference Include="NativeMeter\NativeMeter\NativeMeter.csproj" />
   </ItemGroup>
 
   <ItemGroup>

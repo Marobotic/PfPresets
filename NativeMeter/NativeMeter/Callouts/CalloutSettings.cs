@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 namespace NativeMeter.Callouts;
 
 /// <summary>
-/// Saved in pluginConfigs/NativeMeter/callouts.json. <see cref="Cactbot"/> has the same shape as cactbot's
+/// Saved in pluginConfigs/PfPresets/callouts.json. <see cref="Cactbot"/> has the same shape as cactbot's
 /// own raidboss options, so strategies and custom texts carry over unchanged.
 /// </summary>
 internal sealed class CalloutSettings {

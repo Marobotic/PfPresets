@@ -229,7 +229,7 @@ public sealed class BattleRecordAddon : NativeAddon {
         Render();
 
         var elapsed = Stopwatch.GetElapsedTime(started);
-        if (elapsed.TotalMilliseconds >= 16.0) Plugin.Log.Information($"[NativeMeter] Battle Record setup took {elapsed.TotalMilliseconds:0.0} ms");
+        if (elapsed.TotalMilliseconds >= 16.0) MeterModule.Log.Information($"[NativeMeter] Battle Record setup took {elapsed.TotalMilliseconds:0.0} ms");
     }
 
     /// <summary>Row count a list-page height (without the group switch) corresponds to, or -1 if it is not a list size.</summary>

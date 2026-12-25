@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game.ClientState.Keys;
 using Dalamud.Game.Command;
 using Dalamud.IoC;
 using Dalamud.Plugin;
@@ -18,7 +19,17 @@ namespace NativeMeter;
 /// fed by live combat capture (CombatTracker) and the rDPS engine (NativeMeter.Rdps).
 /// The window opens from /nmeter, the info bar entry and a configurable hotkey.
 /// </summary>
-public sealed class Plugin : IAsyncDalamudPlugin {
+/// <remarks>
+/// Was a plugin of its own; PF Analysis runs it now (Core/MeterHost.cs). Load and dispose it off the framework
+/// thread: closing the window waits for frames that thread has to draw. One object is one run.
+/// </remarks>
+public sealed class MeterModule(Configuration config) : IAsyncDisposable {
+    /// <summary>
+    /// The window's name inside the game. Not the old plugin's: closing a window waits until no window has its
+    /// name, so with one name for both, closing either would wait on the other.
+    /// </summary>
+    public const string WindowName = "PfPresetsBattleRecord";
+
     private const string Command = "/nmeter";
     private const string MoveCommand = "/nmove";
 
@@ -38,7 +49,6 @@ public sealed class Plugin : IAsyncDalamudPlugin {
     [PluginService] internal static ISigScanner SigScanner { get; set; } = null!;
     [PluginService] internal static IPluginLog Log { get; set; } = null!;
 
-    private Configuration config = null!;
     private CombatTracker? tracker;
     private LiveMeter? live;
     private BattleRecordAddon? battleRecord;
@@ -49,9 +59,7 @@ public sealed class Plugin : IAsyncDalamudPlugin {
     private readonly CancellationTokenSource warmupCancel = new();
     private Task? warmup;
 
-    public async Task LoadAsync(CancellationToken cancellationToken) {
-        config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
-
+    public async Task LoadAsync() {
         await KamiToolKitLibrary.InitializeAsync(PluginInterface, "NativeMeter");
 
         // Capture + rDPS first, on the framework thread (hooks and game data).
@@ -70,7 +78,7 @@ public sealed class Plugin : IAsyncDalamudPlugin {
         });
 
         battleRecord = new BattleRecordAddon {
-            InternalName = "NativeMeterBattleRecord",
+            InternalName = WindowName,
             Title = "Battle Record",
             Subtitle = string.Empty,
             Size = BattleRecordAddon.ListSize,
@@ -86,17 +94,7 @@ public sealed class Plugin : IAsyncDalamudPlugin {
             hotkey.Pressed += ToggleWindow;
         });
 
-        CommandManager.AddHandler(Command, new CommandInfo(OnCommand) {
-            HelpMessage = "Open or close the Battle Record window.\n"
-                + "/nmeter dump → write the shown/current/last encounter (events + rDPS) as JSON to the plugin config folder\n"
-                + "/nmeter live → jump back to the live/latest encounter\n"
-                + "/nmeter callouts → Dancing Mad (Ultimate) text callouts: on, off, test, move, import\n"
-                + "/nmeter key → show the hotkey · /nmeter key <combo> → set it (e.g. ctrl+shift+b, alt+m) · /nmeter key off → disable it",
-        });
-        CommandManager.AddHandler(MoveCommand, new CommandInfo((_, _) => OnCommand(Command, "callouts move")) {
-            HelpMessage = "Move the Dancing Mad callouts; type it again to lock them.",
-        });
-        PluginInterface.UiBuilder.OpenMainUi += ToggleWindow;
+        AddCommands();
 
         // Compile the window's code off the main thread now, so the first open doesn't hitch.
         var token = warmupCancel.Token;
@@ -110,8 +108,21 @@ public sealed class Plugin : IAsyncDalamudPlugin {
         }, token);
     }
 
+    /// <summary>Adds the chat commands nobody holds. Called again once the old plugin, which has the same ones, is gone.</summary>
+    public void AddCommands() {
+        if (!CommandManager.Commands.ContainsKey(Command)) CommandManager.AddHandler(Command, new CommandInfo(OnCommand) {
+            HelpMessage = "Open or close the Battle Record window.\n"
+                + "/nmeter dump → write the shown/current/last encounter (events + rDPS) as JSON to the plugin config folder\n"
+                + "/nmeter live → jump back to the live/latest encounter\n"
+                + "/nmeter callouts → Dancing Mad (Ultimate) text callouts: on, off, test, move, import\n"
+                + "/nmeter key → show the hotkey · /nmeter key <combo> → set it (e.g. ctrl+shift+b, alt+m) · /nmeter key off → disable it",
+        });
+        if (!CommandManager.Commands.ContainsKey(MoveCommand)) CommandManager.AddHandler(MoveCommand, new CommandInfo((_, _) => OnCommand(Command, "callouts move")) {
+            HelpMessage = "Move the Dancing Mad callouts; type it again to lock them.",
+        });
+    }
+
     public async ValueTask DisposeAsync() {
-        PluginInterface.UiBuilder.OpenMainUi -= ToggleWindow;
         CommandManager.RemoveHandler(Command);
         CommandManager.RemoveHandler(MoveCommand);
 
@@ -274,7 +285,20 @@ public sealed class Plugin : IAsyncDalamudPlugin {
         });
     }
 
-    private void ToggleWindow() {
+    public bool IsWindowOpen => battleRecord?.IsOpen == true;
+
+    /// <summary>
+    /// For the settings page, each frame while it waits for a new hotkey: takes the keys being pressed. Escape keeps
+    /// the current hotkey, Delete turns it off. True once that has happened.
+    /// </summary>
+    public bool CaptureHotkey() {
+        if (hotkey?.Held() is not { } held) return false;
+        if (held.Key == VirtualKey.DELETE) ApplyBinding(null);
+        else if (held.Key != VirtualKey.ESCAPE) ApplyBinding(held);
+        return true;
+    }
+
+    public void ToggleWindow() {
         // NativeAddon.Open/Close must run on the game's main thread. RunOnTick queues it for the start
         // of the next frame instead of running it inline inside the caller (the hotkey's or the info
         // bar's update handler), so building the window never stalls those handlers.

@@ -88,7 +88,7 @@ public readonly record struct Hotkey(VirtualKey Key, bool Ctrl, bool Shift, bool
         return false;
     }
 
-    private static bool IsModifier(VirtualKey key) => key is VirtualKey.CONTROL or VirtualKey.LCONTROL or VirtualKey.RCONTROL
+    internal static bool IsModifier(VirtualKey key) => key is VirtualKey.CONTROL or VirtualKey.LCONTROL or VirtualKey.RCONTROL
         or VirtualKey.SHIFT or VirtualKey.LSHIFT or VirtualKey.RSHIFT or VirtualKey.MENU or VirtualKey.LMENU or VirtualKey.RMENU;
 
     private static string Display(VirtualKey key) => key switch {

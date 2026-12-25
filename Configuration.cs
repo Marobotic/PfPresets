@@ -563,6 +563,20 @@ namespace PfPresets
         /// own, and is authoritative if the two disagree.
         /// </summary>
         public Dictionary<string, DateTime> ReportCooldowns { get; set; } = new();
+
+        /// <summary>
+        /// Whether the damage meter runs - see <see cref="MeterHost"/>.
+        ///
+        /// Off by default: most people here never asked for a meter. The first start turns it on for somebody who used
+        /// the separate NativeMeter plugin, which this one replaces.
+        /// </summary>
+        public bool MeterEnabled { get; set; }
+
+        /// <summary>Whether that first start has been, so the old plugin's data is brought over once.</summary>
+        public bool MeterImported { get; set; }
+
+        /// <summary>The keys that open the Battle Record, such as "Ctrl+Shift+B". Empty for none.</summary>
+        public string MeterHotkey { get; set; } = "Ctrl+Shift+B";
 #endif
 
         /// <summary>

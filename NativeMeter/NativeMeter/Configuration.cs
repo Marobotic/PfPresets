@@ -1,13 +1,14 @@
-using Dalamud.Configuration;
+using System;
 
 namespace NativeMeter;
 
-/// <summary>Saved settings (pluginConfigs/NativeMeter.json).</summary>
-public sealed class Configuration : IPluginConfiguration {
-    public int Version { get; set; } = 1;
-
+/// <summary>
+/// The meter's one saved setting. PF Analysis keeps it in its own config file. This must never be an
+/// IPluginConfiguration again: Dalamud would save it over that file.
+/// </summary>
+public sealed class Configuration(string toggleHotkey, Action<string> save) {
     /// <summary>Hotkey that toggles the Battle Record window, e.g. "Ctrl+Shift+B". Empty = off.</summary>
-    public string ToggleHotkey { get; set; } = Hotkey.Default.ToString();
+    public string ToggleHotkey { get; set; } = toggleHotkey;
 
-    public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
+    public void Save() => save(ToggleHotkey);
 }

@@ -13,7 +13,11 @@ namespace NativeMeter;
 /// toggle). Create and dispose on the framework thread.
 /// </summary>
 public sealed class BattleRecordDtr : IDisposable {
-    private const string EntryTitle = "NativeMeter";
+    /// <summary>
+    /// The name in Dalamud's info bar list. Not the old plugin's: a name can be taken only once, and an old plugin
+    /// that found it taken would stop halfway through loading and never be cleaned up.
+    /// </summary>
+    private const string EntryTitle = "PF Analysis: Battle Record";
     private const string Label = "Battle Record";
 
     private readonly IFramework framework;
