@@ -57,6 +57,7 @@ namespace PfPresets.Clipping
         private readonly int[] intervalPackets = new int[5]; // Record the last 50 ms of packets
         private bool enableAnticheat = false;
         private bool saveConfig = false;
+        private bool errorShown = false;
         private readonly Dictionary<ushort, float> appliedAnimationLocks = new();
 
         public bool IsDryRunEnabled
@@ -130,7 +131,7 @@ namespace PfPresets.Clipping
 
                 if (newLock != header->AnimationLock)
                 {
-                    PrintError("Mismatched animation lock offset! This can be caused by another plugin affecting the animation lock.");
+                    PrintErrorOnce("Mismatched animation lock offset! This can be caused by another plugin affecting the animation lock.");
                     return;
                 }
 
@@ -200,7 +201,21 @@ namespace PfPresets.Clipping
 
                 PrintLog(sb.ToString());
             }
-            catch { PrintError("Error in AnimationLock Module"); }
+            catch (Exception e)
+            {
+                DalamudApi.LogDebug($"Animation lock: {e}");
+                PrintErrorOnce("Error in AnimationLock Module");
+            }
+        }
+
+        /// <summary>Another plugin on the same lock would otherwise print one with every other action.
+        /// Shown again after the feature has been switched off and on.</summary>
+        private void PrintErrorOnce(string message)
+        {
+            if (errorShown)
+                return;
+            errorShown = true;
+            PrintError(message);
         }
 
         private void NetworkMessage()
@@ -227,6 +242,11 @@ namespace PfPresets.Clipping
 
         public override unsafe void Enable()
         {
+            // Nothing from before counts: a cast that was running when this went off has long ended.
+            isCasting = false;
+            appliedAnimationLocks.Clear();
+            errorShown = false;
+
             Game.Initialize();
             Game.OnUseActionLocation += UseActionLocation;
             Game.OnCastBegin += CastBegin;

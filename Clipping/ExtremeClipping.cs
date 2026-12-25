@@ -19,6 +19,10 @@ namespace PfPresets.Clipping
     {
         public bool LogToChat = false;
         public XivChatType LogChatType = XivChatType.None;
+
+        /// <summary>These came from the standalone plugin, which may have learned more since. Until it
+        /// has been turned off once, its numbers are taken over again.</summary>
+        public bool FromStandalone = false;
     }
 
     /// <summary>
@@ -66,7 +70,6 @@ namespace PfPresets.Clipping
         private readonly ConcurrentQueue<string> left = new();
         private volatile bool pluginsChanged = true;
 
-        private bool imported;
         private bool wasOn;
         private long nextLook;
 
@@ -82,13 +85,16 @@ namespace PfPresets.Clipping
             pluginInterface.Create<DalamudApi>();
             save = config.Save;
 
-            // On for somebody whose standalone plugin was on. Off for everybody else: nearly all of them
-            // never asked for a lag compensator.
+            // On for somebody whose standalone plugin is installed and was on. Off for everybody else:
+            // nearly all of them never asked for a lag compensator, and somebody who removed the plugin
+            // but still has its file has said they are done with one.
             if (config.ExtremeClipping == null)
             {
-                var standalone = ReadStandalone();
-                imported = standalone != null;
-                config.ExtremeClipping = standalone ?? new ClippingSettings { EnableAnimLockComp = false };
+                var settings = ReadStandalone() ?? new ClippingSettings { EnableAnimLockComp = false };
+                settings.EnableAnimLockComp &= pluginInterface.InstalledPlugins.Any(p => p.InternalName == Standalone);
+                if (settings.EnableAnimLockComp)
+                    notices.Enqueue("Extreme Clipping is part of PF Analysis now, and is on with the settings you had. /xclip opens them.");
+                config.ExtremeClipping = settings;
                 try
                 {
                     config.Save();
@@ -119,7 +125,10 @@ namespace PfPresets.Clipping
             var file = Path.Combine(pluginInterface.ConfigFile.DirectoryName!, Standalone + ".json");
             try
             {
-                return File.Exists(file) ? JsonConvert.DeserializeObject<ClippingSettings>(File.ReadAllText(file)) : null;
+                var settings = File.Exists(file) ? JsonConvert.DeserializeObject<ClippingSettings>(File.ReadAllText(file)) : null;
+                if (settings != null)
+                    settings.FromStandalone = true;
+                return settings;
             }
             catch (Exception e)
             {
@@ -143,6 +152,9 @@ namespace PfPresets.Clipping
         /// page, and with every hook out of the game: a patch can break this, and must not break the rest.</summary>
         public void Tick()
         {
+            if (notices.Count > 0 && DalamudApi.ObjectTable.LocalPlayer != null)
+                PrintEcho(notices.Dequeue());
+
             if (broken)
                 return;
 
@@ -151,14 +163,12 @@ namespace PfPresets.Clipping
                 Settle();
                 Modules.CheckModules();
                 Game.Update();
-
-                if (notices.Count > 0 && DalamudApi.ObjectTable.LocalPlayer != null)
-                    PrintEcho(notices.Dequeue());
             }
             catch (Exception e)
             {
                 broken = true;
                 DalamudApi.LogError($"Stopped: {e}");
+                notices.Enqueue(Problem);
                 Modules.Dispose();
             }
         }
@@ -204,13 +214,14 @@ namespace PfPresets.Clipping
             priority.Left(plugin);
 
             // It saves as it unloads, so only now does its file have everything it learned.
-            if (plugin == Standalone && imported && ReadStandalone() is { AnimationLocks: not null } last)
+            if (plugin == Standalone && Config.FromStandalone && ReadStandalone() is { AnimationLocks: not null } last
+                && last.TotalActionsReduced >= Config.TotalActionsReduced)
             {
                 Config.AnimationLocks = last.AnimationLocks;
                 Config.TotalActionsReduced = last.TotalActionsReduced;
                 Config.TotalAnimationLockReduction = last.TotalAnimationLockReduction;
+                Config.FromStandalone = false;
                 Save();
-                imported = false;
             }
         }
 
@@ -238,7 +249,7 @@ namespace PfPresets.Clipping
                 case "t" when !Config.EnableAnimLockComp:
                     Config.EnableAnimLockComp = true;
                     Save();
-                    PrintEcho("Enabled animation lock compensation!");
+                    PrintEcho(broken ? Problem : "Enabled animation lock compensation!");
                     break;
                 case "off":
                 case "toggle" when Config.EnableAnimLockComp:
