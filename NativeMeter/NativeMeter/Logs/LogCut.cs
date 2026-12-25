@@ -34,7 +34,7 @@ public static class LogCut {
         return fits;
     }
 
-    private static bool Copy(string log, (long From, long To) part, Stream to, CancellationToken stop) {
+    internal static bool Copy(string log, (long From, long To) part, Stream to, CancellationToken stop) {
         if (part.From < 0 || part.To <= part.From) return false; // no header: FFLogs wants to know what wrote the log
         using var lines = new LogLines(log, part.From);
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -51,14 +51,18 @@ public static class LogCut {
             } else if (!Fits(line, ++number, sha)) {
                 torn = true; // fine for the very last one, cut off when the game or ACT went down
             } else {
-                to.Write(line);
-                to.WriteByte((byte)'\n');
+                Put(line, to);
             }
         }
     }
 
+    internal static void Put(ReadOnlySpan<byte> line, Stream to) {
+        to.Write(line);
+        to.WriteByte((byte)'\n');
+    }
+
     /// <summary>The checksum is the beginning of a SHA-256 over the line, with its number where the checksum is.</summary>
-    private static bool Fits(ReadOnlySpan<byte> line, int number, IncrementalHash sha) {
+    internal static bool Fits(ReadOnlySpan<byte> line, int number, IncrementalHash sha) {
         line = line.TrimEnd((byte)'\r');
         var text = line[..(line.LastIndexOf((byte)'|') + 1)];
         Span<byte> digits = stackalloc byte[11], digest = stackalloc byte[SHA256.HashSizeInBytes], hex = stackalloc byte[16];

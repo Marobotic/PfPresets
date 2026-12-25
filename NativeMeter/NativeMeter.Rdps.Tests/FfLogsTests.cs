@@ -169,6 +169,58 @@ public sealed class FfLogsTests : IDisposable {
         Assert.Equal(lines[crash - 2], cut[^1]);
     }
 
+    // ------------------------------------------------------------- live, one duty only
+
+    /// <summary>Writes a log bit by bit, as ACT does, and gives what the file for Archon has in the end.</summary>
+    private string[] Relayed(string[] lines, int there, uint territory, out bool over) {
+        var path = Write(lines[..there]);
+        var file = Path.Combine(dir, "live.log");
+        using (var relay = LogRelay.Start(path, territory, file, default)!) {
+            for (var i = there; i < lines.Length; i++) {
+                File.AppendAllText(path, lines[i][..10]);
+                relay.Pump();
+                File.AppendAllText(path, lines[i][10..] + "\r\n");
+                relay.Pump();
+            }
+            over = relay.IsOver;
+        }
+        return File.ReadAllLines(file);
+    }
+
+    [Fact]
+    public void LiveHasTheDutyTheLogIsInAndNothingBeforeOrAfterIt() {
+        var lines = Signed(Evening());
+        var zones = lines.Index().Where(l => l.Item.StartsWith("01|")).Select(l => l.Index).ToArray();
+        string[] whole = [.. lines[2..6], .. lines[zones[0]..zones[1]]];
+
+        // Said yes after the zone was in the log, before it was, and in the middle of a pull.
+        foreach (var there in new[] { zones[0] + 1, zones[0], zones[0] + 6 }) {
+            var live = Relayed(lines, there, 0x553, out var over);
+            Assert.Equal(whole, live);
+            Assert.True(over);
+            EveryChecksumHolds(live);
+        }
+
+        // The second one: the first is in the log too and stays out of it.
+        var second = Relayed(lines, zones[2] + 1, 0x554, out _);
+        EveryChecksumHolds(second);
+        Assert.Equal(lines[zones[2]], second[4]);
+        Assert.Equal(["253", "01"], second.Where(IsRestart).Select(l => l.Split('|')[0]));
+    }
+
+    [Fact]
+    public void LiveWaitsForItsDutyAndEndsWhenActIsStartedAgain() {
+        var lines = Signed(Evening());
+        var zones = lines.Index().Where(l => l.Item.StartsWith("01|")).Select(l => l.Index).ToArray();
+        var none = Relayed(lines[..zones[2]], zones[1] + 1, 0x554, out var over);
+        Assert.Equal(lines[2..6], none); // still in the city
+        Assert.False(over);
+
+        Relayed(lines, zones[2] + 1, 0x554, out over);
+        Assert.True(over);
+        Assert.Null(LogRelay.Start(Write(lines[zones[0]..zones[1]]), 0x553, Path.Combine(dir, "x.log"), default)); // nothing says what wrote it
+    }
+
     // ------------------------------------------------------------- Archon's own log
 
     [Fact]

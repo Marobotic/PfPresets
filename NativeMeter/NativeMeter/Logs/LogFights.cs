@@ -15,7 +15,7 @@ public sealed record LogFight(DateTime StartUtc, double Seconds, string Boss, st
 /// One stay in a duty, with everything the log says from going in to going somewhere else. Where that is, is given in
 /// bytes. The header is the start of the session it belongs to: which program wrote the log.
 /// </summary>
-public sealed record LogDuty(string Name, (long From, long To) Header, (long From, long To) Lines, IReadOnlyList<LogFight> Fights);
+public sealed record LogDuty(string Name, uint Territory, (long From, long To) Header, (long From, long To) Lines, IReadOnlyList<LogFight> Fights);
 
 /// <summary>Finds the duties in a log and the fights in them, by the meter's own rules for when a fight starts and ends.</summary>
 public static class LogFights {
@@ -24,7 +24,9 @@ public static class LogFights {
     public static List<LogDuty> Find(string path, bool growing, Action<double> progress, CancellationToken stop) {
         var duties = new List<LogDuty>();
         var fights = new List<LogFight>();
-        long sequence = 0, header = -1, headerEnd = -1, start = -1, settings = -1, end = 0;
+        long sequence = 0, start = -1, settings = -1, end = 0;
+        var session = new LogSession();
+        uint territory = 0, enteredTerritory = 0;
         string name = string.Empty;
         string? entered = null;
 
@@ -38,7 +40,7 @@ public static class LogFights {
             Emit = e => {
                 encounters.Tick(e.TimeUtc);
                 encounters.Process(e);
-                if (e is TerritoryChanged zone) entered = zone.DutyName;
+                if (e is TerritoryChanged zone) (entered, enteredTerritory) = (zone.DutyName, zone.TerritoryId);
             },
         };
 
@@ -59,21 +61,19 @@ public static class LogFights {
             if (type == 253) {
                 encounters.EndCurrent(EncounterEndReason.OutOfCombat, reader.Time);
                 Leave(settings >= 0 ? settings : at);
-                (header, headerEnd) = (at, -1);
-            } else if (header >= 0 && headerEnd < 0 && type is < 249 or > 256) { // its settings, debug lines and own line types
-                headerEnd = at;
             }
+            session.See(type, at);
             settings = type != 249 ? -1 : settings >= 0 ? settings : at;
 
             reader.Read(line);
             end = at + line.Length + 1;
             if (entered is null) return;
             Leave(at); // after the line is read: it ends the fight that was going on there
-            (start, name, entered) = (at, entered, null);
+            (start, name, territory, entered) = (at, entered, enteredTerritory, null);
         }
 
         void Leave(long to) {
-            if (start >= 0 && fights.Count > 0) duties.Add(new LogDuty(name, (header, headerEnd), (start, to), [.. fights]));
+            if (start >= 0 && fights.Count > 0) duties.Add(new LogDuty(name, territory, session.Header, (start, to), [.. fights]));
             fights.Clear();
             start = -1;
         }

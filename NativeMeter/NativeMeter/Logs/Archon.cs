@@ -25,17 +25,16 @@ public static class Archon {
     /// <param name="system">What runs the game: Windows, or the system around Wine. Archon is a program of that one.</param>
     /// <returns>What came of it, for the player. The same goes for the others.</returns>
     public static string SignIn(OSPlatform system, Action<string> openPage) =>
-        Run(system, [], openPage, "Archon is opening. Choose Final Fantasy XIV at the top of it and sign in there.",
-            "Open Archon, choose Final Fantasy XIV at the top of it and sign in there.");
+        Run(system, [], openPage, "Choose Final Fantasy XIV in Archon and sign in.", "Open Archon, choose Final Fantasy XIV and sign in.");
 
     /// <summary>Has it upload a whole log, or follow the one being written.</summary>
     /// <param name="path">The log, or for <paramref name="live"/> the folder it is in.</param>
     public static string Upload(string path, bool live, OSPlatform system, Action<string> openPage) {
-        var byHand = $"choose {(live ? "Live Log" : "Upload a Log")} there and paste the path. It is copied.";
+        var byHand = $"press {(live ? "Live Log" : "Upload a Log")} there and paste the path, it is copied.";
         if (system == OSPlatform.Windows && Find(system) is { } program && IsOpen(program))
-            return $"Archon is open already, and only takes a log when it starts. {char.ToUpperInvariant(byHand[0])}{byHand[1..]}";
+            return $"Archon is open already: {byHand}";
         return Run(system, Options(system == OSPlatform.Linux ? OutsideWine(path) : path, live), openPage,
-            $"Archon is starting. If it doesn't begin by itself, {byHand}", $"Open Archon, {byHand}");
+            $"Archon is opening. If nothing happens, {byHand}", $"Open Archon, {byHand}");
     }
 
     /// <summary>
@@ -43,8 +42,8 @@ public static class Archon {
     /// some: that is a switch on its own page.
     /// </summary>
     public static string UploadSome(OSPlatform system, Action<string> openPage) {
-        const string byHand = "choose Upload a Log there, paste the path (it is copied), turn on selecting specific fights and press Go. It then asks which ones.";
-        return Run(system, [], openPage, $"You left out some fights of a duty, and only Archon can do that. So {byHand}", $"Open Archon, {byHand}");
+        const string byHand = "press Upload a Log, paste the path (it is copied) and choose to select fights.";
+        return Run(system, [], openPage, $"In Archon, {byHand}", $"Open Archon, {byHand}");
     }
 
     /// <param name="done">What to say when it has been started.</param>
@@ -54,9 +53,9 @@ public static class Archon {
         if (system == OSPlatform.OSX) return yourself;
         if (Find(system) is not { } program) {
             openPage(DownloadPage);
-            return "The download page of Archon App Lite is open in your browser now. " + (system == OSPlatform.Linux
-                ? "Get the AppImage, allow it to run as a program and leave it in Downloads or Applications. Then sign in."
-                : "Install it, then sign in.");
+            return system == OSPlatform.Linux
+                ? "Get the Archon AppImage from the page that opened, leave it in Downloads and allow it to run."
+                : "Get the Archon App from the page that opened, then sign in.";
         }
         var start = new ProcessStartInfo(program) { WorkingDirectory = Path.GetDirectoryName(program) };
         foreach (var option in options) start.ArgumentList.Add(option);
@@ -132,6 +131,9 @@ public static class Archon {
         { Length: > 4 } home => @"\\?\" + home[4..],
         _ => @"Z:\",
     };
+
+    /// <summary>Whether it is open. On Linux that can't be seen from inside Wine; starting it again there only brings it to the front.</summary>
+    public static bool IsRunning(OSPlatform system) => system == OSPlatform.Windows && Find(system) is { } program && IsOpen(program);
 
     private static bool IsOpen(string program) {
         var running = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(program));

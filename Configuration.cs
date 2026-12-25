@@ -584,6 +584,12 @@ namespace PfPresets
         /// </summary>
         public bool MeterUseLog { get; set; }
 
+        /// <summary>Whether the small window asks, on going into a raid or trial while a log is being written, to send it to FFLogs live.</summary>
+        public bool FightsAskLive { get; set; } = true;
+
+        /// <summary>Whether it asks, on coming out of one that wasn't live, to upload it.</summary>
+        public bool FightsAskUpload { get; set; } = true;
+
         /// <summary>A folder with such logs besides the ones ACT and IINACT use themselves. Empty for none.</summary>
         public string MeterLogFolder { get; set; } = string.Empty;
 

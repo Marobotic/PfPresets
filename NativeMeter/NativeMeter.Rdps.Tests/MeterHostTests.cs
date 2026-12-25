@@ -187,6 +187,8 @@ namespace NativeMeter {
         public string Hotkey => config.ToggleHotkey;
         public Configuration Config => config;
         public Logs.ActLogs? Logs => null;
+        public Data.HistoryStore? History => null;
+        public void ShowBattle(string id) { }
         public Task LoadAsync() => Task.CompletedTask;
         public void AddCommands() { }
         public void ToggleWindow() { }

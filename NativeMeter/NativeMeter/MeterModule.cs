@@ -65,7 +65,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         await KamiToolKitLibrary.InitializeAsync(PluginInterface, "NativeMeter");
 
         // Every finished battle is kept on disk (history/), across sessions. Read before the game's thread is needed.
-        var history = new Data.HistoryStore(System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history"));
+        var history = History = new Data.HistoryStore(System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history"));
 
         // Capture + rDPS first, on the framework thread (hooks and game data).
         await Framework.RunOnFrameworkThread(() => {
@@ -311,6 +311,15 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
 
     /// <summary>ACT's logs. Null before <see cref="LoadAsync"/>.</summary>
     public ActLogs? Logs => logs;
+
+    /// <summary>Every saved battle. Null before <see cref="LoadAsync"/>.</summary>
+    public Data.HistoryStore? History { get; private set; }
+
+    /// <summary>Opens the Battle Record on a saved battle.</summary>
+    public void ShowBattle(string id) {
+        live?.ShowHistory(id);
+        if (!IsWindowOpen) ToggleWindow();
+    }
 
     /// <summary>
     /// For the settings page, each frame while it waits for a new hotkey: takes the keys being pressed. Escape keeps

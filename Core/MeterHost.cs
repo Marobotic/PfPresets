@@ -78,7 +78,13 @@ namespace PfPresets
         /// <summary>What the meter does with ACT's logs, for the settings page. Null while the meter is not up.</summary>
         public ActLogs? Logs => meter?.Logs;
 
-        /// <summary>Getting a log to FFLogs. Has nothing to do with the meter, on or off: only its page does.</summary>
+        /// <summary>Every saved battle. Null while the meter is not up.</summary>
+        public HistoryStore? History => meter?.History;
+
+        /// <summary>Opens the Battle Record on a saved battle.</summary>
+        public void ShowBattle(string id) => meter?.ShowBattle(id);
+
+        /// <summary>Getting a run to FFLogs. Has nothing to do with the meter, on or off: only its page does.</summary>
         public FfLogs FfLogs => ffLogs ??= new FfLogs(() => config.MeterLogFolder, ConfigRoot,
             Path.Combine(pluginInterface.GetPluginConfigDirectory(), "fflogs"), log);
         private FfLogs? ffLogs;
