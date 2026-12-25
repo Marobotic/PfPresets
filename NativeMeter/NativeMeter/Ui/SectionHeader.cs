@@ -8,7 +8,7 @@ namespace NativeMeter.Ui;
 
 /// <summary>
 /// "Attributes" / "Offensive Properties" header from the Character window:
-/// 24 px icon, grey Axis 12 label at (21,4), WindowA_Line underline at (6,17).
+/// 24 px icon, grey Axis label beside it, WindowA_Line underline. A little larger than the game's own.
 /// </summary>
 public sealed class SectionHeader : ResNode {
     public const float HeaderHeight = 24.0f;
@@ -21,12 +21,12 @@ public sealed class SectionHeader : ResNode {
         Height = HeaderHeight;
 
         // ULD order is icon, text, line (top-most first), so attach line, text, icon.
-        lineNode = new SimpleNineGridNode { Position = new Vector2(6.0f, 17.0f), Height = 4.0f, LeftOffset = 12, RightOffset = 12 };
-        lineNode.LoadUldPart(Native.CharacterStatusUld, 0, Native.LinePartSet);
+        lineNode = Native.Line();
+        lineNode.Position = new Vector2(6.0f, 19.0f);
         lineNode.AttachNode(this);
 
-        labelNode = Native.Text(12, Native.ColorGrey);
-        labelNode.Position = new Vector2(21.0f, 4.0f);
+        labelNode = Native.Text(14, Native.ColorGrey);
+        labelNode.Position = new Vector2(23.0f, 2.0f);
         labelNode.Height = 18.0f;
         labelNode.String = label;
         labelNode.AttachNode(this);

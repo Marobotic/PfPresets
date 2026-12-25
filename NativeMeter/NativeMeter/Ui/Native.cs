@@ -1,7 +1,12 @@
+using System;
+using System.Linq;
 using System.Numerics;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using KamiToolKit.Core.Primitives;
 using KamiToolKit.UI;
 using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.Components;
+using KamiToolKit.UI.Nodes.Simplified;
 using NativeMeter.Data;
 
 namespace NativeMeter.Ui;
@@ -47,8 +52,37 @@ public static class Native {
         _ => new Vector3(0.86f, 0.33f, 0.33f),
     };
 
+    /// <summary>Every text in the window is at least this large.</summary>
+    public const uint SmallestText = 14;
+    public const float ButtonHeight = 28.0f; // what the game's button texture is drawn for
+    public const float TabHeight = 26.0f;
+
+    /// <summary>The game's text button, at a size that can be read.</summary>
+    public static TextButtonNode Button(string label, float width, Action onClick) =>
+        new() { Size = new Vector2(width, ButtonHeight), String = label, FontSize = SmallestText, OnClick = onClick };
+
+    /// <summary>Adds a tab at a size that can be read: a tab bar gives its labels 12 px.</summary>
+    public static void AddLabel(this TabBarNode bar, string label, Action onClick) {
+        bar.AddTab(label, onClick);
+        ((TabBarRadioButtonNode)bar.NavigationChildren.Last()).FontSize = SmallestText;
+    }
+
+    /// <summary>The Character window's line under a heading. Give it a width.</summary>
+    public static SimpleNineGridNode Line() {
+        var line = new SimpleNineGridNode { Height = 4.0f, LeftOffset = 12, RightOffset = 12 };
+        line.LoadUldPart(CharacterStatusUld, 0, LinePartSet);
+        return line;
+    }
+
+    /// <summary>Mouse wheel over a node: +1 up, -1 down.</summary>
+    public static unsafe void AddWheel(this NodeBase node, Action<int> onWheel) =>
+        node.AddEvent(AtkEventType.MouseWheel, (_, _, _, _, data) => {
+            var direction = data is null ? 0 : (int)data->MouseData.WheelDirection;
+            if (direction != 0) onWheel(direction > 0 ? 1 : -1);
+        });
+
     /// <summary>Axis text in a theme UIColor, as the label/value rows of the Character window use.</summary>
-    public static TextNode Text(uint fontSize = 12, uint color = ColorDefault, AlignmentType align = AlignmentType.Left)
+    public static TextNode Text(uint fontSize = SmallestText, uint color = ColorDefault, AlignmentType align = AlignmentType.Left)
         => new() {
             FontType = FontType.Axis,
             FontSize = fontSize,
@@ -78,7 +112,7 @@ public static class Native {
     private static string Cut(string text, int length) => text[..length].TrimEnd(' ', ',', '·', ':', '-') + "…";
 
     /// <summary>MiedingerMed numbers, the HP/MP font of the party list and Character window.</summary>
-    public static TextNode Number(uint fontSize = 12, uint color = ColorWhite, AlignmentType align = AlignmentType.Right)
+    public static TextNode Number(uint fontSize = SmallestText, uint color = ColorWhite, AlignmentType align = AlignmentType.Right)
         => new() {
             FontType = FontType.MiedingerMed,
             FontSize = fontSize,

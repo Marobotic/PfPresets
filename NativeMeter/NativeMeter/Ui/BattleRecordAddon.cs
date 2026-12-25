@@ -18,21 +18,23 @@ namespace NativeMeter.Ui;
 /// Character window's Attributes tab. The list is built in OnSetup (rows only as needed, window sized to them);
 /// the detail page is built the first time a player is opened. Pages are swapped by visibility.
 /// Content comes from an <see cref="IMeterSource"/> and is redrawn when its snapshot changes.
-/// The header has a previous/next picker over past encounters.
+/// The header has a previous/next picker over past encounters, a day at a time, and the way to <see cref="HistoryPage"/>.
 /// Alliance raids and PvP matches add a group switch under the tabs (My Party / Party 2 / Party 3 / All,
 /// My Team / Enemies / All); a list longer than 8 rows scrolls (mouse wheel or the scroll bar).
 /// </summary>
 public sealed class BattleRecordAddon : NativeAddon {
     /// <summary>List page size with all <see cref="MaxRows"/> rows.</summary>
-    public static readonly Vector2 ListSize = new(440.0f, 500.0f + HeaderGrowth);
-    public static readonly Vector2 DetailSize = new(440.0f, 620.0f + HeaderGrowth);
+    public static readonly Vector2 ListSize = new(480.0f, 474.0f + HeaderHeight);
+    public static readonly Vector2 DetailSize = new(480.0f, 594.0f + HeaderHeight);
 
-    /// <summary>Header height: duty + timer on the first line, boss + encounter picker on the second.</summary>
-    private const float HeaderHeight = 44.0f;
-    private const float HeaderGrowth = HeaderHeight - 26.0f; // the header was one 26 px line
+    /// <summary>Header: duty and timer on the first line, the boss on the second, then History and the picker with room around them.</summary>
+    private const float ButtonRowTop = 52.0f;
+    private const float HeaderHeight = ButtonRowTop + Native.ButtonHeight + 12.0f;
+    private const float TimerWidth = 92.0f;
+    private const float PickerWidth = 326.0f; // fits "Dec 24, 2025  ·  1234 / 5678"
 
     /// <summary>The group switch (alliance parties / PvP teams) under the tabs, when there is one.</summary>
-    private const float GroupBarHeight = 28.0f;
+    private const float GroupBarHeight = 30.0f;
 
     /// <summary>Rows the list shows at once; more players scroll.</summary>
     public const int MaxRows = 8;
@@ -52,23 +54,7 @@ public sealed class BattleRecordAddon : NativeAddon {
     private const int MaxBuffRows = 4;
     // Buff section under the actions (header, rows, totals): PvP has no raid buffs, so the detail page drops it.
     private const float BuffSectionHeight = 24.0f + MaxBuffRows * BuffRow.RowHeight + 2.0f + LabelValueRow.RowHeight + 8.0f;
-    // ButtonA's nine-grid has 16 px caps and the label sits 16 px in: 34 px is the narrowest button that
-    // draws its frame whole and centres a one-character label.
-    private const float PickerButtonWidth = 34.0f;
-    private const float PickerLabelWidth = 52.0f; // fits "51 / 51" (50 saved pulls + the running one)
-    private const float TimerWidth = 72.0f;
     private const float ScrollBarWidth = 10.0f;
-
-    // History page: Back + title row, filter tabs, then the saved battles (newest first), 9 at a time.
-    private const int HistoryRowsShown = 8;
-    // Back/title row, then the Party Finder-style category bar (icons with counts), then the battles.
-    private const float CategoryBarTop = 32.0f;
-    private const float HistoryTop = CategoryBarTop + CategoryButton.ButtonHeight + 6.0f;
-    private const float HistoryButtonWidth = 76.0f;
-    private static readonly Vector2 HistorySize = ListSizeFor(MaxRows, groupBar: true) + new Vector2(0.0f, 16.0f);
-    // Party Finder-style categories: All, then one icon tab per duty category (tooltip names it).
-    private static readonly DutyCategory?[] HistoryFilters =
-        [null, DutyCategory.Dungeons, DutyCategory.Trials, DutyCategory.Raids, DutyCategory.Alliance, DutyCategory.Pvp, DutyCategory.Other];
 
     private MeterTab currentTab = MeterTab.Damage;
     private MeterSnapshot shown = MeterSnapshot.Empty;
@@ -88,26 +74,15 @@ public sealed class BattleRecordAddon : NativeAddon {
     public IMeterSource? Source { get; set; }
 
     // Built in OnSetup, cleared in OnFinalize. The game frees the nodes with the addon.
+    private ResNode? header;
     private TextNode? dutyText;
     private TextNode? subtitleText;
     private TextNode? timerText;
-    private TextNode? pickerLabel;
-    private TextButtonNode? previousButton;
-    private TextButtonNode? nextButton;
-    private TextButtonNode? historyButton;
-    private ResNode? historyPage;
-    private bool historyBuilt;
-    private readonly List<HistoryRow> historyRows = [];
-    private readonly List<CategoryButton> categoryButtons = [];
-    private ScrollBarNode? historyScrollBar;
-    private TextNode? historyCount;
-    private TextNode? historyTitle;
-    private TextNode? historyEmpty;
-    private int historyFilter;
-    private int historyScroll;
-    private int historyListCount;
-    private long historyShownVersion = -1;
+    private Stepper? picker;
+    private HistoryPage? history;   // built the first time it is opened
     private bool historyFromDetail; // Back returns to the player page it was opened from
+    private bool historyKeepsPlace; // a battle was opened from it: it comes back where it was left
+    private Vector2 frame;          // what the window adds around its content
     // Direct children of the window and where they belong; see ResizeWindow.
     private readonly List<(NodeBase Node, Vector2 Position)> pinned = [];
     private ResNode? listPage;
@@ -143,57 +118,36 @@ public sealed class BattleRecordAddon : NativeAddon {
         var origin = ContentStartPosition;
         var width = ContentSize.X;
 
-        // Line 1: duty name left, timer right (MiedingerMed, like HP/MP numbers).
-        // Line 2: boss name left, encounter picker  [<] Last [>]  right-aligned under the timer.
-        // Both names are cut to their width (SetFitted), so a long duty never runs under the picker.
-        var nextX = width - PickerButtonWidth;
-        var labelX = nextX - PickerLabelWidth;
-        var previousX = labelX - PickerButtonWidth;
+        frame = Size - ContentSize;
 
-        dutyText = Native.Text(14, Native.ColorDefault);
-        dutyText.Position = origin;
-        dutyText.Size = new Vector2(width - TimerWidth - 10.0f, 22.0f);
-        dutyText.AttachNode(this);
+        // Every part has its own place: long names are cut to their line (SetFitted) and can't run under anything.
+        header = new ResNode { Position = origin, Size = new Vector2(width, HeaderHeight) };
+        header.AttachNode(this);
 
-        timerText = Native.Number(14, Native.ColorWhite);
-        timerText.Position = origin + new Vector2(width - TimerWidth, 0.0f);
-        timerText.Size = new Vector2(TimerWidth, 22.0f);
-        timerText.AttachNode(this);
+        dutyText = Native.Text(16);
+        dutyText.Size = new Vector2(width - TimerWidth - 12.0f, 24.0f);
+        dutyText.AttachNode(header);
 
-        subtitleText = Native.Text(12, Native.ColorGrey);
-        subtitleText.Position = origin + new Vector2(0.0f, 21.0f);
-        subtitleText.Size = new Vector2(previousX - HistoryButtonWidth - 16.0f, 20.0f);
-        subtitleText.AttachNode(this);
+        timerText = Native.Number(16); // MiedingerMed, like HP/MP numbers
+        timerText.X = width - TimerWidth;
+        timerText.Size = new Vector2(TimerWidth, 24.0f);
+        timerText.AttachNode(header);
 
-        // Every saved battle, any session and any content (see the History page).
-        historyButton = new TextButtonNode {
-            Position = origin + new Vector2(previousX - HistoryButtonWidth - 6.0f, 18.0f),
-            Size = new Vector2(HistoryButtonWidth, 24.0f),
-            String = "History",
-            OnClick = OpenHistory,
+        subtitleText = Native.Text(14, Native.ColorGrey);
+        subtitleText.Y = 24.0f;
+        subtitleText.Size = new Vector2(width, 20.0f);
+        subtitleText.AttachNode(header);
+
+        // Every saved battle, any session and any content.
+        var historyButton = Native.Button("History", 100.0f, OpenHistory);
+        historyButton.Y = ButtonRowTop;
+        historyButton.AttachNode(header);
+
+        picker = new Stepper(() => Source?.Previous(), () => Source?.Next()) {
+            Position = new Vector2(width - PickerWidth, ButtonRowTop),
+            Size = new Vector2(PickerWidth, Native.ButtonHeight),
         };
-        historyButton.AttachNode(this);
-
-        previousButton = new TextButtonNode {
-            Position = origin + new Vector2(previousX, 18.0f),
-            Size = new Vector2(PickerButtonWidth, 24.0f),
-            String = "<",
-            OnClick = () => Source?.Previous(),
-        };
-        previousButton.AttachNode(this);
-
-        pickerLabel = Native.Text(12, Native.ColorGrey, AlignmentType.Center);
-        pickerLabel.Position = origin + new Vector2(labelX, 21.0f);
-        pickerLabel.Size = new Vector2(PickerLabelWidth, 20.0f);
-        pickerLabel.AttachNode(this);
-
-        nextButton = new TextButtonNode {
-            Position = origin + new Vector2(nextX, 18.0f),
-            Size = new Vector2(PickerButtonWidth, 24.0f),
-            String = ">",
-            OnClick = () => Source?.Next(),
-        };
-        nextButton.AttachNode(this);
+        picker.AttachNode(header);
 
         var started = Stopwatch.GetTimestamp();
         contentWidth = width;
@@ -208,13 +162,8 @@ public sealed class BattleRecordAddon : NativeAddon {
         detailPage.AttachNode(this);
         detailBuilt = false;
 
-        // Built the first time it is opened.
-        historyPage = new ResNode { Position = origin + new Vector2(0.0f, HeaderHeight), Size = new Vector2(width, 520.0f), IsVisible = false };
-        historyPage.AttachNode(this);
-        historyBuilt = false;
-
         pinned.Clear();
-        foreach (NodeBase node in new NodeBase[] { dutyText!, timerText!, subtitleText!, previousButton!, pickerLabel!, nextButton!, historyButton!, listPage, detailPage, historyPage }) {
+        foreach (NodeBase node in new NodeBase[] { header, listPage, detailPage }) {
             pinned.Add((node, node.Position));
         }
 
@@ -241,6 +190,7 @@ public sealed class BattleRecordAddon : NativeAddon {
     protected override unsafe void OnUpdate(AtkUnitBase* addon) {
         base.OnUpdate(addon);
         try {
+            if (history is { IsVisible: true }) history.Update();
             var snapshot = Source?.Current ?? MeterSnapshot.Empty;
             if (snapshot.Version != shownVersion || !ReferenceEquals(snapshot, shown)) Render();
         } catch (Exception) {
@@ -249,24 +199,15 @@ public sealed class BattleRecordAddon : NativeAddon {
     }
 
     protected override unsafe void OnFinalize(AtkUnitBase* addon) {
+        header = null;
         dutyText = null;
         subtitleText = null;
         timerText = null;
-        pickerLabel = null;
-        previousButton = null;
-        nextButton = null;
+        picker = null;
+        history = null;
+        historyKeepsPlace = false;
         listPage = null;
         detailPage = null;
-        historyButton = null;
-        historyPage = null;
-        historyBuilt = false;
-        historyRows.Clear();
-        categoryButtons.Clear();
-        historyScrollBar = null;
-        historyCount = null;
-        historyTitle = null;
-        historyEmpty = null;
-        historyShownVersion = -1;
         pinned.Clear();
         meterRows.Clear();
         detailBuilt = false;
@@ -295,22 +236,22 @@ public sealed class BattleRecordAddon : NativeAddon {
 
     private void BuildListPage(ResNode page, float width) {
         // Two tab sets, swapped when the shown encounter changes between PvE and PvP (built once, not relabelled).
-        pveTabs = new TabBarNode { Position = Vector2.Zero, Size = new Vector2(width, 24.0f) };
+        pveTabs = new TabBarNode { Position = Vector2.Zero, Size = new Vector2(width, Native.TabHeight) };
         pveTabs.AttachNode(page);
-        pveTabs.AddTab("Damage", () => OnTabClicked(MeterTab.Damage));
-        pveTabs.AddTab("Healing", () => OnTabClicked(MeterTab.Healing));
-        pveTabs.AddTab("Taken", () => OnTabClicked(MeterTab.Taken));
-        pveTabs.AddTab("Contribution", () => OnTabClicked(MeterTab.Contribution));
+        pveTabs.AddLabel("Damage", () => OnTabClicked(MeterTab.Damage));
+        pveTabs.AddLabel("Healing", () => OnTabClicked(MeterTab.Healing));
+        pveTabs.AddLabel("Taken", () => OnTabClicked(MeterTab.Taken));
+        pveTabs.AddLabel("Contribution", () => OnTabClicked(MeterTab.Contribution));
 
-        pvpTabs = new TabBarNode { Position = Vector2.Zero, Size = new Vector2(width, 24.0f), IsVisible = false };
+        pvpTabs = new TabBarNode { Position = Vector2.Zero, Size = new Vector2(width, Native.TabHeight), IsVisible = false };
         pvpTabs.AttachNode(page);
-        pvpTabs.AddTab("Damage", () => OnTabClicked(MeterTab.Damage));
-        pvpTabs.AddTab("Healing", () => OnTabClicked(MeterTab.Healing));
-        pvpTabs.AddTab("Taken", () => OnTabClicked(MeterTab.Taken));
-        pvpTabs.AddTab("KOs", () => OnTabClicked(MeterTab.Kos));
+        pvpTabs.AddLabel("Damage", () => OnTabClicked(MeterTab.Damage));
+        pvpTabs.AddLabel("Healing", () => OnTabClicked(MeterTab.Healing));
+        pvpTabs.AddLabel("Taken", () => OnTabClicked(MeterTab.Taken));
+        pvpTabs.AddLabel("KOs", () => OnTabClicked(MeterTab.Kos));
 
         // Group switch: its entries are (re)built from the snapshot's views (UpdateGroupBar).
-        groupBar = new TabBarNode { Position = new Vector2(0.0f, GroupBarHeight), Size = new Vector2(width, 24.0f), IsVisible = false };
+        groupBar = new TabBarNode { Position = new Vector2(0.0f, GroupBarHeight), Size = new Vector2(width, Native.TabHeight), IsVisible = false };
         groupBar.AttachNode(page);
 
         listHeader = new SectionHeader(Native.IconAttributes, "Party Members") { Position = new Vector2(0.0f, 32.0f), Width = width };
@@ -318,7 +259,7 @@ public sealed class BattleRecordAddon : NativeAddon {
 
         // Meter rows are created on demand by EnsureRows (only as many as there are players, at most MaxRows).
 
-        emptyText = Native.Text(12, Native.ColorGrey);
+        emptyText = Native.Text(14, Native.ColorGrey);
         emptyText.Position = new Vector2(10.0f, 62.0f);
         emptyText.Size = new Vector2(width - 20.0f, 40.0f);
         emptyText.AddTextFlags(TextFlags.MultiLine); // without it the \n is ignored and the line runs out of the window
@@ -384,17 +325,14 @@ public sealed class BattleRecordAddon : NativeAddon {
         detailName.Size = new Vector2(width - 160.0f, 22.0f);
         detailName.AttachNode(page);
 
-        detailJob = Native.Text(12, Native.ColorGrey);
+        detailJob = Native.Text(14, Native.ColorGrey);
         detailJob.Position = new Vector2(50.0f, 21.0f);
         detailJob.Size = new Vector2(width - 160.0f, 18.0f);
         detailJob.AttachNode(page);
 
-        new TextButtonNode {
-            Position = new Vector2(width - 96.0f, 6.0f),
-            Size = new Vector2(96.0f, 28.0f),
-            String = "Back",
-            OnClick = ShowList,
-        }.AttachNode(page);
+        var back = Native.Button("Back", 96.0f, ShowList);
+        back.Position = new Vector2(width - 96.0f, 6.0f);
+        back.AttachNode(page);
 
         // Summary: two columns of label/value pairs, indented 10 px under the header like the Character window.
         new SectionHeader(Native.IconAttributes, "Summary") { Position = new Vector2(0.0f, 48.0f), Width = width }.AttachNode(page);
@@ -437,7 +375,7 @@ public sealed class BattleRecordAddon : NativeAddon {
             receivedRows.Add(received);
         }
 
-        givenEmpty = Native.Text(12, Native.ColorGrey);
+        givenEmpty = Native.Text(14, Native.ColorGrey);
         givenEmpty.Position = new Vector2(10.0f, buffTop + 24.0f);
         givenEmpty.Size = new Vector2(half - 10.0f, BuffRow.RowHeight);
         givenEmpty.String = "No raid buffs";
@@ -459,21 +397,13 @@ public sealed class BattleRecordAddon : NativeAddon {
         dutyText!.SetFitted(shown.Title, dutyText!.Width);
         subtitleText!.SetFitted(shown.Subtitle, subtitleText!.Width);
         timerText!.String = shown.Timer;
-        pickerLabel!.String = shown.PickerLabel;
-        // No picker before the first pull (no label, nothing to page through).
-        var hasPicker = shown.PickerLabel.Length > 0;
-        previousButton!.IsVisible = hasPicker;
-        nextButton!.IsVisible = hasPicker;
-        previousButton.Alpha = shown.CanGoPrevious ? 1.0f : 0.4f;
-        nextButton.Alpha = shown.CanGoNext ? 1.0f : 0.4f;
+        picker!.Set($"{shown.PickerDay}  ·  {shown.PickerLabel}", shown.CanGoPrevious, shown.CanGoNext);
+        picker.IsVisible = shown.PickerLabel.Length > 0; // nothing to page through before the first pull
 
         UpdateMode();
         UpdateGroupBar();
 
-        if (historyPage is { IsVisible: true }) {
-            RefreshHistory(force: false);
-            return;
-        }
+        if (history is { IsVisible: true }) return;
 
         if (detailPage.IsVisible) {
             var player = selected is { } key ? Find(shown, key) : null;
@@ -528,7 +458,7 @@ public sealed class BattleRecordAddon : NativeAddon {
             groupBar.Clear();
             for (var i = 0; i < views.Count && views.Count > 1; i++) {
                 var index = i;
-                groupBar.AddTab(views[i].Label, () => OnViewClicked(index));
+                groupBar.AddLabel(views[i].Label, () => OnViewClicked(index));
             }
             groupBar.IsVisible = views.Count > 1;
             if (views.Count > 1) groupBar.SelectTab(views[currentView].Label);
@@ -674,7 +604,7 @@ public sealed class BattleRecordAddon : NativeAddon {
         FillDetail(player);
 
         listPage.IsVisible = false;
-        if (historyPage is not null) historyPage.IsVisible = false;
+        LeaveHistory();
         detailPage.IsVisible = true;
         listRows = -1; // back on the list, ShowTab re-fits the window to its rows
         ResizeWindow(shown.IsPvP ? DetailSize with { Y = DetailSize.Y - BuffSectionHeight } : DetailSize);
@@ -743,7 +673,7 @@ public sealed class BattleRecordAddon : NativeAddon {
         if (listPage is null || detailPage is null) return;
         listRows = -1; // ShowTab sizes the window to the list rows
         detailPage.IsVisible = false;
-        if (historyPage is not null) historyPage.IsVisible = false;
+        LeaveHistory();
         listPage.IsVisible = true;
         ShowTab(currentTab);
     }
@@ -752,182 +682,36 @@ public sealed class BattleRecordAddon : NativeAddon {
 
     /// <summary>Opens the History page over the whole window (Back returns to where you were).</summary>
     private void OpenHistory() {
-        if (historyPage is null || listPage is null || detailPage is null || historyPage.IsVisible) return;
-        if (!historyBuilt) {
-            BuildHistoryPage(historyPage, contentWidth);
-            historyBuilt = true;
+        if (header is null || listPage is null || detailPage is null || Source is null || history is { IsVisible: true }) return;
+        if (history is null) {
+            var size = HistoryPage.WindowSize - frame;
+            history = new HistoryPage(Source, size.X, size.Y, CloseHistory, OpenSavedBattle) { Position = header.Position };
+            history.AttachNode(this);
+            pinned.Add((history, history.Position));
         }
         historyFromDetail = detailPage.IsVisible;
-        listPage.IsVisible = false;
-        detailPage.IsVisible = false;
-        historyPage.IsVisible = true;
+        header.IsVisible = listPage.IsVisible = detailPage.IsVisible = false;
+        history.IsVisible = true;
         listRows = -1;
-        historyScroll = 0;
-        ResizeWindow(HistorySize);
-        RefreshHistory(force: true);
+        ResizeWindow(HistoryPage.WindowSize);
+        history.Open(historyKeepsPlace);
     }
 
     private void CloseHistory() {
-        if (historyPage is null || detailPage is null) return;
-        historyPage.IsVisible = false;
-        if (historyFromDetail && selected is { } key && Find(shown, key) is { } player) {
-            ShowDetail(player);
-            return;
-        }
-        ShowList();
+        historyKeepsPlace = false;
+        if (historyFromDetail && selected is { } key && Find(shown, key) is { } player) ShowDetail(player);
+        else ShowList();
     }
 
-    private void BuildHistoryPage(ResNode page, float width) {
-        new TextButtonNode {
-            Position = new Vector2(0.0f, 0.0f),
-            Size = new Vector2(96.0f, 28.0f),
-            String = "Back",
-            OnClick = CloseHistory,
-        }.AttachNode(page);
-
-        historyTitle = Native.Text(14, Native.ColorDefault);
-        historyTitle.Position = new Vector2(106.0f, 3.0f);
-        historyTitle.Size = new Vector2(width - 106.0f - 120.0f, 22.0f);
-        historyTitle.String = "Battle History";
-        historyTitle.AttachNode(page);
-
-        historyCount = Native.Text(12, Native.ColorGrey, AlignmentType.Right);
-        historyCount.Position = new Vector2(width - 116.0f, 5.0f);
-        historyCount.Size = new Vector2(116.0f, 20.0f);
-        historyCount.AttachNode(page);
-
-        // Category bar like the Party Finder's: All (text), one icon per duty category, Other (text); counts under them.
-        categoryButtons.Clear();
-        var iconCount = HistoryFilters.Length - 2;
-        var iconsLeft = CategoryButton.TextWidth + 10.0f;
-        var iconsWidth = width - 2.0f * (CategoryButton.TextWidth + 10.0f);
-        var iconStep = iconsWidth / iconCount;
-        for (var i = 0; i < HistoryFilters.Length; i++) {
-            var index = i;
-            var category = HistoryFilters[i];
-            var isText = category is null or DutyCategory.Other;
-            var button = new CategoryButton(
-                isText ? 0u : DutyCategories.Icon(category!.Value),
-                category is null ? "All" : "Other",
-                category is null ? "Every battle" : DutyCategories.Label(category.Value)) {
-                OnClick = () => {
-                    historyFilter = index;
-                    historyScroll = 0;
-                    RefreshHistory(force: true);
-                },
-            };
-            button.Position = category switch {
-                null => new Vector2(0.0f, CategoryBarTop),
-                DutyCategory.Other => new Vector2(width - CategoryButton.TextWidth, CategoryBarTop),
-                _ => new Vector2(iconsLeft + (i - 1) * iconStep + (iconStep - CategoryButton.IconWidth) / 2.0f, CategoryBarTop),
-            };
-            button.AttachNode(page);
-            categoryButtons.Add(button);
-        }
-
-        for (var i = 0; i < HistoryRowsShown; i++) {
-            var row = new HistoryRow {
-                Position = new Vector2(6.0f, HistoryTop + i * HistoryRow.RowHeight),
-                Width = width - 10.0f,
-                OnSelected = OpenSavedBattle,
-                OnWheel = direction => HistoryScrollTo(historyScroll - direction, fromBar: false),
-                IsVisible = false,
-            };
-            row.AttachNode(page);
-            historyRows.Add(row);
-        }
-
-        historyEmpty = Native.Text(12, Native.ColorGrey);
-        historyEmpty.Position = new Vector2(10.0f, HistoryTop + 6.0f);
-        historyEmpty.Size = new Vector2(width - 20.0f, 40.0f);
-        historyEmpty.AddTextFlags(TextFlags.MultiLine);
-        historyEmpty.IsVisible = false;
-        historyEmpty.AttachNode(page);
-
-        historyScrollBar = new ScrollBarNode {
-            Position = new Vector2(width - ScrollBarWidth, HistoryTop),
-            Size = new Vector2(ScrollBarWidth, HistoryRowsShown * HistoryRow.RowHeight),
-            IsVisible = false,
-            OnScrollChanged = position => HistoryScrollTo((int)MathF.Round(position / HistoryRow.RowHeight), fromBar: true),
-        };
-        historyScrollBar.AttachNode(page);
-    }
-
-    /// <summary>The saved battles for the current filter, newest first.</summary>
-    private List<HistoryEntry> FilteredHistory() {
-        var all = Source?.History ?? [];
-        var category = HistoryFilters[Math.Clamp(historyFilter, 0, HistoryFilters.Length - 1)];
-        var list = new List<HistoryEntry>(all.Count);
-        for (var i = all.Count - 1; i >= 0; i--) {
-            if (category is null || all[i].EffectiveCategory == category) list.Add(all[i]);
-        }
-        return list;
-    }
-
-    private void RefreshHistory(bool force) {
-        if (historyCount is null || historyEmpty is null) return;
-        var version = Source?.HistoryVersion ?? 0;
-        if (!force && version == historyShownVersion) return;
-        historyShownVersion = version;
-
-        var all = Source?.History ?? [];
-        var list = FilteredHistory();
-        for (var i = 0; i < categoryButtons.Count && i < HistoryFilters.Length; i++) {
-            var category = HistoryFilters[i];
-            categoryButtons[i].Count = category is null ? all.Count : all.Count(e => e.EffectiveCategory == category);
-            categoryButtons[i].Selected = i == historyFilter;
-        }
-        historyListCount = list.Count;
-        historyScroll = Math.Clamp(historyScroll, 0, Math.Max(0, list.Count - HistoryRowsShown));
-        var filter = HistoryFilters[Math.Clamp(historyFilter, 0, HistoryFilters.Length - 1)];
-        historyTitle?.SetFitted(filter is null ? "Battle History" : $"Battle History  ·  {DutyCategories.Label(filter.Value)}", historyTitle.Width);
-        historyCount.String = list.Count == 1 ? "1 battle" : $"{list.Count:N0} battles";
-
-        // Text first: setting a TextNode's string shows it again, so visibility goes last.
-        historyEmpty.String = all.Count == 0
-            ? "No battles saved yet.\nEvery fight is saved here when it ends."
-            : filter is null ? "No battles saved yet." : $"No {DutyCategories.Label(filter.Value)} battles saved yet.";
-        historyEmpty.IsVisible = list.Count == 0;
-
-        var scrolls = list.Count > HistoryRowsShown;
-        var rowWidth = contentWidth - 10.0f - (scrolls ? ScrollBarWidth + 4.0f : 0.0f);
-        var current = Source?.ShownHistoryId;
-        var now = DateTime.Now;
-        for (var i = 0; i < historyRows.Count; i++) {
-            var row = historyRows[i];
-            var index = historyScroll + i;
-            row.IsVisible = index < list.Count;
-            if (!row.IsVisible) continue;
-            if (Math.Abs(row.Width - rowWidth) > 0.5f) row.Width = rowWidth;
-            row.Set(list[index], list[index].Id == current, now);
-        }
-
-        if (historyScrollBar is not null) {
-            historyScrollBar.IsVisible = scrolls;
-            if (scrolls) {
-                updatingControls = true;
-                try {
-                    historyScrollBar.UpdateScrollParams(HistoryRowsShown * HistoryRow.RowHeight, list.Count * HistoryRow.RowHeight);
-                    historyScrollBar.ScrollPosition = historyScroll * HistoryRow.RowHeight;
-                } finally {
-                    updatingControls = false;
-                }
-            }
-        }
-    }
-
-    private void HistoryScrollTo(int offset, bool fromBar) {
-        if (fromBar && updatingControls) return;
-        var clamped = Math.Clamp(offset, 0, Math.Max(0, historyListCount - HistoryRowsShown));
-        if (clamped == historyScroll) return;
-        historyScroll = clamped;
-        RefreshHistory(force: true);
+    private void LeaveHistory() {
+        if (history is not null) history.IsVisible = false;
+        if (header is not null) header.IsVisible = true;
     }
 
     /// <summary>Opens a saved battle: the window switches to its layout (party, alliance or PvP) on the list page.</summary>
     private void OpenSavedBattle(HistoryEntry entry) {
         Source?.ShowHistory(entry.Id);
-        historyFromDetail = false;
+        historyKeepsPlace = true;
         selected = null;
         currentView = 0;
         viewKey = string.Empty; // rebuild the group switch so its highlight follows

@@ -22,6 +22,7 @@
     <Compile Include="../NativeMeter/Combat/AutoHitTable.cs" Link="Linked/AutoHitTable.cs" />
     <Compile Include="../NativeMeter/Data/MeterModel.cs" Link="Linked/MeterModel.cs" />
     <Compile Include="../NativeMeter/Data/History.cs" Link="Linked/History.cs" />
+    <Compile Include="../NativeMeter/Data/BattleDays.cs" Link="Linked/BattleDays.cs" />
     <Compile Include="../NativeMeter/Data/OldPluginData.cs" Link="Linked/OldPluginData.cs" />
     <!-- From the events to the rows the window shows. -->
     <Compile Include="../NativeMeter/Live/RdpsAdapter.cs" Link="Linked/RdpsAdapter.cs" />

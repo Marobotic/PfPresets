@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 
 namespace NativeMeter.Data;
 
@@ -94,6 +97,8 @@ public sealed record HistoryRecord(HistoryEntry Entry, MeterSnapshot Snapshot);
 /// <c>records/&lt;id&gt;.json</c> holds each one's final view model. Saving the same id again replaces it
 /// (the rDPS result lands a moment after the fight ends). Thread-safe; file writes are atomic (temp + move).
 /// Two game clients may share the folder: neither drops the other's battles.
+/// <c>erased.txt</c> keeps the ids of erased battles, because a battle can turn up again long after: in another
+/// client's list, in the old plugin's folder when that is imported again, or in a save that was still under way.
 /// </summary>
 public sealed class HistoryStore {
     private static readonly JsonSerializerOptions Json = new() {
@@ -105,29 +110,39 @@ public sealed class HistoryStore {
     private readonly string directory;
     private readonly string recordsDirectory;
     private readonly string indexPath;
-    private readonly object gate = new();
+    private readonly string erasedPath;
+    private readonly object gate = new(); // held while files are written, so the game's thread must not wait for it
     private readonly List<HistoryEntry> entries = [];
+    private volatile IReadOnlyList<HistoryEntry> published = []; // what the outside sees of them
+    private volatile BattleDays days = BattleDays.Empty;
+    private readonly object cacheGate = new();
     private readonly Dictionary<string, MeterSnapshot> cache = [];
     private readonly Queue<string> cacheOrder = new();
     private const int CacheSize = 16;
     private readonly string tempSuffix = $".{Guid.NewGuid().ToString("N")[..8]}.tmp"; // our own: another client may be writing too
     private readonly HashSet<string> savedHere = []; // ids
     private DateTime indexTime; // of the index.json we last read or wrote; a different one is another client's
+    private readonly HashSet<string> erased = []; // ids
+    private readonly List<DateTime> erasedStarts = [];
+    private long erasedRead; // how much of erased.txt is in the two above; it only ever grows
 
     public HistoryStore(string directory) {
         this.directory = directory;
         recordsDirectory = Path.Combine(directory, "records");
         indexPath = Path.Combine(directory, "index.json");
+        erasedPath = Path.Combine(directory, "erased.txt");
         LoadIndex();
     }
 
-    /// <summary>Changes whenever a record is added or replaced.</summary>
-    public long Version { get; private set; }
+    /// <summary>Changes whenever a record is added, replaced or erased.</summary>
+    public long Version => Interlocked.Read(ref version);
+    private long version;
 
-    /// <summary>All saved battles, oldest first (a copy).</summary>
-    public IReadOnlyList<HistoryEntry> Entries {
-        get { lock (gate) return [.. entries]; }
-    }
+    /// <summary>All saved battles, oldest first. The same list until <see cref="Version"/> changes.</summary>
+    public IReadOnlyList<HistoryEntry> Entries => published;
+
+    /// <summary>The same battles by the player's own days. Sorted here, on the thread that saves: with thousands of battles that takes a while.</summary>
+    public BattleDays Days => days;
 
     public static BattleKind KindOf(MeterSnapshot s) =>
         s.IsPvP ? BattleKind.Pvp : s.Players.Any(p => p.Group >= 2) ? BattleKind.Alliance : BattleKind.Party;
@@ -157,6 +172,8 @@ public sealed class HistoryStore {
         };
 
         lock (gate) {
+            ReadErased();
+            if (erased.Contains(id)) return entry; // erased while its rDPS was still being worked out
             Directory.CreateDirectory(recordsDirectory);
             WriteAtomic(RecordPath(id), JsonSerializer.Serialize(new HistoryRecord(entry, stored), Json));
             var at = entries.FindIndex(e => e.Id == id);
@@ -165,15 +182,61 @@ public sealed class HistoryStore {
             savedHere.Add(id);
             entries.Sort((a, b) => a.StartUtc.CompareTo(b.StartUtc));
             WriteIndex();
-            Remember(id, stored);
-            Version++;
+            lock (cacheGate) Remember(id, stored);
+            Publish();
         }
         return entry;
     }
 
+    /// <summary>
+    /// Erases these battles for good: their records, their place in the list, and any way back. Whatever is not named
+    /// stays, also a battle that is being saved right now. Throws an IOException, with nothing erased, when erased.txt
+    /// cannot be written. Call it off the game's thread: every record is a file.
+    /// </summary>
+    public void Erase(IReadOnlyCollection<string> ids) {
+        lock (gate) {
+            Directory.CreateDirectory(directory);
+            AppendErased(ids); // first, so that a crash after it cannot bring them back
+            ReadErased();
+            WriteIndex();
+            Publish();
+        }
+        lock (cacheGate) foreach (var id in ids) cache.Remove(id);
+        foreach (var id in ids) DeleteRecord(id);
+    }
+
+    /// <summary>Whether a battle that started at this time (within 5 seconds) was erased. For a battle that comes from elsewhere, under another id.</summary>
+    public bool IsErased(DateTime startUtc) {
+        lock (gate) {
+            ReadErased();
+            return erasedStarts.Any(start => (start - startUtc).Duration() <= TimeSpan.FromSeconds(5));
+        }
+    }
+
+    /// <summary>Takes over what another client saved or erased since. Reads files, so call it off the game's thread.</summary>
+    public void Refresh() {
+        lock (gate) {
+            try {
+                var before = entries.Count;
+                ReadErased();
+                var changed = entries.Count != before;
+                if (File.Exists(indexPath) && File.GetLastWriteTimeUtc(indexPath) != indexTime) {
+                    ReadIndex();
+                    changed = true;
+                }
+                if (changed) Publish();
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) {
+                // next time
+            }
+        }
+    }
+
+    /// <summary>Whether the battle can be opened. A listed one may have lost its record, or another client has just erased it.</summary>
+    public bool Has(string id) => File.Exists(RecordPath(id));
+
     /// <summary>The saved model for <paramref name="id"/>, or null when the record is missing or unreadable.</summary>
     public MeterSnapshot? Load(string id) {
-        lock (gate) {
+        lock (cacheGate) {
             if (cache.TryGetValue(id, out var hit)) return hit;
             try {
                 var path = RecordPath(id);
@@ -208,14 +271,21 @@ public sealed class HistoryStore {
         while (cacheOrder.Count > CacheSize) cache.Remove(cacheOrder.Dequeue());
     }
 
+    private void Publish() {
+        published = [.. entries];
+        days = new BattleDays(published, TimeZoneInfo.Local);
+        Interlocked.Increment(ref version);
+    }
+
     private void LoadIndex() {
+        ReadErased();
         try {
             if (File.Exists(indexPath)) ReadIndex();
         } catch (Exception) {
             // Damaged or locked: everything is added from the record files below.
         }
         AddUnlisted();
-        if (entries.Count > 0) Version++;
+        if (entries.Count > 0) Publish();
     }
 
     /// <summary>Takes over what index.json lists. Of a battle saved here ours is the newer entry, of any other that one.</summary>
@@ -226,7 +296,57 @@ public sealed class HistoryStore {
         var listed = JsonSerializer.Deserialize<List<HistoryEntry>>(text, Json) ?? [];
         List<HistoryEntry> merged = [.. entries.Where(e => savedHere.Contains(e.Id)).UnionBy(listed, e => e.Id).UnionBy(entries, e => e.Id)];
         entries.Clear();
-        entries.AddRange(merged.OrderBy(e => e.StartUtc));
+        entries.AddRange(merged.Where(e => !erased.Contains(e.Id)).OrderBy(e => e.StartUtc));
+    }
+
+    /// <summary>
+    /// Adds the ids to erased.txt, one per line. Added to the end by one writer at a time, never rewritten: so two
+    /// clients erasing at once lose nothing of each other. The line break in front ends a line a crash cut short.
+    /// </summary>
+    private void AppendErased(IReadOnlyCollection<string> ids) {
+        var lines = Encoding.UTF8.GetBytes("\n" + string.Join('\n', ids) + "\n");
+        for (var attempt = 1; ; attempt++) {
+            try {
+                using var file = new FileStream(erasedPath, FileMode.Append, FileAccess.Write, FileShare.Read);
+                file.Write(lines);
+                return;
+            } catch (IOException) when (attempt < 20) {
+                Thread.Sleep(50); // another client is writing
+            }
+        }
+    }
+
+    /// <summary>Reads what is new in erased.txt and drops those battles from the list.</summary>
+    private void ReadErased() {
+        try {
+            if (!File.Exists(erasedPath)) return;
+            using var file = new FileStream(erasedPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (file.Length <= erasedRead) return;
+            file.Position = erasedRead;
+            var bytes = new byte[file.Length - erasedRead];
+            file.ReadExactly(bytes);
+            var end = Array.LastIndexOf(bytes, (byte)'\n') + 1; // the last line may still be being written
+            erasedRead += end;
+            var fresh = Encoding.UTF8.GetString(bytes, 0, end).Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(erased.Add).ToList();
+            foreach (var id in fresh) if (StartOf(id) is { } start) erasedStarts.Add(start);
+            if (fresh.Count > 0) entries.RemoveAll(e => erased.Contains(e.Id));
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            // next time
+        }
+    }
+
+    /// <summary>The start time at the front of an id (see <see cref="NewId"/>).</summary>
+    private static DateTime? StartOf(string id) =>
+        id.Length >= 15 && DateTime.TryParseExact(id.AsSpan(0, 15), "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var start) ? start : null;
+
+    /// <summary>One that cannot be deleted now is no longer listed all the same, and goes the next time the history opens.</summary>
+    private void DeleteRecord(string id) {
+        try {
+            File.Delete(RecordPath(id));
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            // next time
+        }
     }
 
     /// <summary>
@@ -238,7 +358,12 @@ public sealed class HistoryStore {
         var known = entries.Select(e => e.Id).ToHashSet();
         var listed = entries.Count;
         foreach (var path in Directory.EnumerateFiles(recordsDirectory, "*.json")) {
-            if (known.Contains(Path.GetFileNameWithoutExtension(path))) continue;
+            var id = Path.GetFileNameWithoutExtension(path);
+            if (known.Contains(id)) continue;
+            if (erased.Contains(id)) {
+                DeleteRecord(id); // copied here again from the old plugin, or it could not be deleted before
+                continue;
+            }
             try {
                 var record = JsonSerializer.Deserialize<HistoryRecord>(File.ReadAllText(path), Json);
                 if (record?.Entry is { } e && known.Add(e.Id)) entries.Add(e);

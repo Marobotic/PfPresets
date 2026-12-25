@@ -41,7 +41,8 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
     // Session encounter -> its history record (saved when it ends, replaced when its rDPS lands).
     private readonly ConcurrentDictionary<int, string> recordIdByEncounter = new();
     private readonly object saveGate = new();
-    private Task lastSave = Task.CompletedTask;
+    private readonly ConcurrentDictionary<string, bool> saved = new(); // the ids among them that have been in the history
+    private Task lastSave = Task.CompletedTask, lastErase = Task.CompletedTask;
     private DateTime nextRecompute, nextModel;
     private long version;
     private bool showLatest; // an encounter started since the last zone change
@@ -74,7 +75,7 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
     /// Whether the info bar and party list show <see cref="BarSnapshot"/>: while a fight
     /// runs, and after it until the next pull replaces it or the zone changes.
     /// </summary>
-    public bool ShowBar => tracker.Encounters.IsActive || showLatest;
+    public bool ShowBar => tracker.Encounters.IsActive || (showLatest && LatestEncounter()?.Id == tracker.Encounters.History[^1].Id);
 
     /// <summary>True once anything (live or past) has been shown since the last zone change.</summary>
     public bool HasData => tracker.Encounters.IsActive || tracker.Encounters.History.Count > 0;
@@ -82,34 +83,49 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
 
     // ------------------------------------------------------------- history
 
-    /// <summary>Every saved battle (all sessions), oldest first.</summary>
-    public IReadOnlyList<HistoryEntry> History => store?.Entries ?? [];
-
     public long HistoryVersion => store?.Version ?? 0;
 
-    /// <summary>The saved battle the window shows: the picked one, or the newest when showing the latest (null while live).</summary>
-    public string? ShownHistoryId {
-        get {
-            if (selectedRecordId is not null) return selectedRecordId;
-            if (tracker.Encounters.IsActive) return null;
-            var entries = History;
-            return entries.Count > 0 ? entries[^1].Id : null;
-        }
-    }
+    /// <summary>Every saved battle (all sessions), by local day.</summary>
+    public BattleDays Days => store?.Days ?? BattleDays.Empty;
+
+    /// <summary>The saved battle the window shows: the picked one, or the latest (null while live).</summary>
+    public string? ShownHistoryId => selectedRecordId ?? (tracker.Encounters.IsActive ? null : LatestId());
 
     /// <summary>Shows a saved battle in the window (its own layout: party, alliance or PvP).</summary>
-    public void ShowHistory(string id) {
-        var entries = History;
-        // The newest one while nothing runs is the same battle as "latest": keep following new fights.
-        selectedRecordId = !tracker.Encounters.IsActive && entries.Count > 0 && entries[^1].Id == id ? null : id;
+    public void ShowHistory(string id) => Select(id);
+
+    public void RefreshHistory() => Task.Run(() => store?.Refresh());
+
+    public Task Erase(IReadOnlyCollection<string> ids) => lastErase = Task.Run(() => {
+        store?.Erase(ids);
+        nextModel = DateTime.MinValue;
+    });
+
+    /// <summary>The last fight of this session, unless it was erased (here or in another game client): then the one before it.</summary>
+    private EncounterSummary? LatestEncounter() {
+        var history = tracker.Encounters.History;
+        for (var i = history.Count - 1; i >= 0; i--) {
+            var id = recordIdByEncounter.GetValueOrDefault(history[i].Id, string.Empty);
+            if (!saved.ContainsKey(id) || Days.Find(id) is not null) return history[i];
+        }
+        return null;
+    }
+
+    /// <summary>The saved battle that "latest" stands for while no fight runs.</summary>
+    private string? LatestId() => LatestEncounter() is { } e && recordIdByEncounter.TryGetValue(e.Id, out var id) ? id : Days.Newest?.Id;
+
+    /// <summary>The latest one while nothing runs is not picked but followed: the next fight then shows by itself.</summary>
+    private void Select(string? id) {
+        selectedRecordId = !tracker.Encounters.IsActive && id == LatestId() ? null : id;
         nextModel = DateTime.MinValue;
     }
 
     /// <summary>Last live-run timings, for diagnostics.</summary>
     public (TimeSpan Adapter, TimeSpan Engine, int Hits, int Buffs)? LastTimings { get; private set; }
 
-    /// <summary>Waits until the last fight is worked out and on disk. For stopping in the middle of one, before <see cref="Dispose"/>.</summary>
+    /// <summary>Waits until the last fight is worked out and on disk, and what was erased is gone. For stopping in the middle of it, before <see cref="Dispose"/>.</summary>
     public async Task FinishAsync() {
+        await lastErase.ContinueWith(_ => { }); // the window has said so if it failed
         await lastSave;
         await Task.WhenAll(pendingFinal.Values);
     }
@@ -150,22 +166,12 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
         }
     }
 
+    /// <summary>One battle back or on, from one day into the next. The running fight, and one that is not saved, come after every saved one.</summary>
     private void Step(int direction) {
-        var entries = History;
-        var active = tracker.Encounters.IsActive;
-        // Positions: 0..N-1 = saved battles (oldest first); N = the running fight (only while one runs).
-        var last = active ? entries.Count : entries.Count - 1;
-        if (last < 0) return;
-        var pos = selectedRecordId is { } id ? IndexOfRecord(entries, id) : last;
-        if (pos < 0) pos = last;
-        pos = Math.Clamp(pos + direction, 0, last);
-        selectedRecordId = pos == last ? null : entries[pos].Id;
-        nextModel = DateTime.MinValue;
-    }
-
-    private static int IndexOfRecord(IReadOnlyList<HistoryEntry> entries, string id) {
-        for (var i = 0; i < entries.Count; i++) if (entries[i].Id == id) return i;
-        return -1;
+        var next = ShownHistoryId is { } from && Days.Find(from) is not null ? Days.Beside(from, direction) : direction < 0 ? Days.Newest : null;
+        while (next is not null && store?.Has(next.Id) == false) next = Days.Beside(next.Id, direction); // erased by another client, say
+        if (next is not null) Select(next.Id);
+        else if (direction > 0) GoLive();
     }
 
     private static int IndexOf(IReadOnlyList<EncounterSummary> history, int id) {
@@ -186,9 +192,9 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
 
         if (nowUtc < nextModel) return;
         nextModel = nowUtc + ModelInterval;
-        Current = selectedRecordId is { } picked ? BuildStored(picked) ?? BuildModel(nowUtc, null) : BuildModel(nowUtc, null);
+        Current = selectedRecordId is { } picked ? BuildStored(picked) ?? BuildModel(nowUtc) : BuildModel(nowUtc);
         // The bar always follows the live/latest encounter, even while the window browses history.
-        BarSnapshot = selectedRecordId is null ? Current : BuildModel(nowUtc, null);
+        BarSnapshot = selectedRecordId is null ? Current : BuildModel(nowUtc);
     }
 
     private void StartLiveRun(DateTime nowUtc) {
@@ -244,6 +250,7 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
                 };
                 var duty = text.Duty(summary.ContentFinderConditionId);
                 lock (saveGate) store.Save(id, model, summary.StartUtc, result, characterByEncounter.GetValueOrDefault(summary.Id, string.Empty), duty);
+                saved[id] = true;
                 nextModel = DateTime.MinValue;
             } catch (Exception ex) {
                 log.Error(ex, $"[NativeMeter] Saving encounter {summary.Id} to the history failed");
@@ -281,56 +288,54 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
     private Dictionary<uint, CombatantSeen> CopyCombatants() => new(tracker.Encounters.Combatants);
 
     /// <summary>
-    /// Builds the model for history entry <paramref name="encounterId"/>, or for null the live
-    /// encounter while one runs, else the latest finished one. If the window's selected entry has
-    /// dropped out of history, the selection falls back to live/latest.
-    /// </summary>
-    /// <summary>
     /// The live encounter while one runs, else the latest finished one of this session, else the newest saved
-    /// battle (so the window still has the last fight after a restart). The picker counts every saved battle.
+    /// battle (so the window still has the last fight after a restart).
     /// </summary>
-    private MeterSnapshot BuildModel(DateTime nowUtc, int? encounterId) {
+    private MeterSnapshot BuildModel(DateTime nowUtc) {
         var encounters = tracker.Encounters;
-        var history = encounters.History;
-        var saved = History.Count;
 
         EncounterSummary? shown;
         RdpsRun? run;
         if (encounters.IsActive) {
             shown = encounters.SnapshotCurrent(nowUtc);
             run = liveRun is { } lr && lr.EncounterId == shown?.Id ? lr : null;
-        } else if (history.Count > 0) {
-            shown = history[^1];
+        } else if (LatestEncounter() is { } latest) {
+            shown = latest;
             run = FinalRunFor(shown);
         } else {
-            return saved > 0 && BuildStored(History[^1].Id) is { } newest ? newest : MeterSnapshot.Empty with { Version = ++version };
+            return Days.Newest is { } newest && BuildStored(newest.Id) is { } stored ? stored : MeterSnapshot.Empty with { Version = ++version };
         }
 
         if (shown is null) return MeterSnapshot.Empty with { Version = ++version };
 
-        // Latest position: after every saved battle while live, else the newest saved one (this fight, once saved).
-        var total = encounters.IsActive ? saved + 1 : Math.Max(saved, 1);
-        var picker = $"{total} / {total}";
-        return MeterModelBuilder.Build(shown, run, encounters.Combatants, text, picker,
-            canGoPrevious: total > 1, canGoNext: false, version: ++version);
+        var model = MeterModelBuilder.Build(shown, run, encounters.Combatants, text, string.Empty, canGoPrevious: false, canGoNext: false, version: ++version);
+        return Placed(model, encounters.IsActive ? null : recordIdByEncounter.GetValueOrDefault(shown.Id), shown.StartUtc);
     }
 
-    /// <summary>A saved battle as the window shows it, with its place in the history; null if it can't be read.</summary>
-    private MeterSnapshot? BuildStored(string id) {
-        var entries = History;
-        var index = IndexOfRecord(entries, id);
-        var snapshot = index < 0 ? null : store?.Load(id);
-        if (snapshot is null) {
-            if (selectedRecordId == id) selectedRecordId = null;
-            return null;
+    /// <summary>
+    /// Adds the picker: the battle's day, its place among that day's battles, and whether one comes before and after it.
+    /// The running fight, and one that is not saved yet, come after every saved one.
+    /// </summary>
+    private MeterSnapshot Placed(MeterSnapshot model, string? id, DateTime startUtc) {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        if (id is not null && Days.Find(id) is var (day, place)) {
+            return model with {
+                PickerDay = BattleDays.ShortName(day.Date, today),
+                PickerLabel = $"{place + 1} / {day.Battles.Count}",
+                CanGoPrevious = Days.Beside(id, -1) is not null,
+                CanGoNext = Days.Beside(id, +1) is not null || tracker.Encounters.IsActive,
+            };
         }
-        var total = entries.Count + (tracker.Encounters.IsActive ? 1 : 0);
-        return snapshot with {
-            PickerLabel = $"{index + 1} / {total}",
-            CanGoPrevious = index > 0,
-            CanGoNext = index < total - 1,
-            Version = ++version,
-        };
+        var date = BattleDays.DayOf(startUtc, TimeZoneInfo.Local);
+        var count = 1 + (Days.Days.LastOrDefault(d => d.Date == date)?.Battles.Count ?? 0);
+        return model with { PickerDay = BattleDays.ShortName(date, today), PickerLabel = $"{count} / {count}", CanGoPrevious = Days.Count > 0, CanGoNext = false };
+    }
+
+    /// <summary>A saved battle as the window shows it; null if it can't be read, and then it is not the picked one any more.</summary>
+    private MeterSnapshot? BuildStored(string id) {
+        if (Days.Find(id) is var (day, place) && store?.Load(id) is { } snapshot) return Placed(snapshot with { Version = ++version }, id, day.Battles[place].StartUtc);
+        if (selectedRecordId == id) selectedRecordId = null;
+        return null;
     }
 
     private RdpsRun? FinalRunFor(EncounterSummary summary) {
@@ -359,7 +364,7 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
         }
         else if (selectedRecordId is not null) return Task.FromException<string>(new InvalidOperationException("That battle is from an earlier session; only its results were kept, not the raw events."));
         else if (encounters.IsActive) summary = encounters.SnapshotCurrent(now, includeEvents: true);
-        else if (encounters.History.Count > 0) summary = encounters.History[^1];
+        else summary = LatestEncounter();
 
         if (summary is null) return Task.FromException<string>(new InvalidOperationException("No encounter recorded yet."));
 
