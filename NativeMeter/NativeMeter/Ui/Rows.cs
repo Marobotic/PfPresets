@@ -323,7 +323,7 @@ public sealed class HistoryRow : ResNode {
     private const float PictureWidth = 96.0f;  // Duty Finder pictures are 376 x 120
     private const float PictureHeight = 31.0f;
     private const float TextX = PictureWidth + 10.0f;
-    private const float RightWidth = 114.0f;   // "Damage 113.09M"
+    private const float TimeWidth = 52.0f;     // "21:43" and some space before it
     private const float EraseSize = 24.0f;
 
     private readonly SimpleNineGridNode hoverNode;
@@ -439,10 +439,11 @@ public sealed class HistoryRow : ResNode {
         typeIconNode.IconId = icon;
         typeIconNode.IsVisible = hasPicture; // without a picture the big icon already says it
 
-        titleNode.SetFitted(entry.Title, titleNode.Width);
-        headlineNode.SetFitted(entry.Headline, headlineNode.Width);
+        // The names get all the room that the numbers beside them leave.
+        headlineNode.String = entry.Headline;
+        titleNode.SetFitted(entry.Title, titleNode.Width - headlineNode.GetTextDrawSize(entry.Headline, false).X - 12.0f);
         var parts = new[] { entry.Subtitle, entry.Result, Length(entry) }.Where(p => !string.IsNullOrEmpty(p));
-        infoNode.SetFitted(string.Join("  ·  ", parts), infoNode.Width);
+        infoNode.SetFitted(string.Join("  ·  ", parts), infoNode.Width - TimeWidth);
         timeNode.String = $"{entry.StartUtc.ToLocalTime():HH:mm}";
     }
 
@@ -457,9 +458,8 @@ public sealed class HistoryRow : ResNode {
         hoverNode.Size = new Vector2(Width + 6.0f, RowHeight + 2.0f);
         currentNode.Size = hoverNode.Size;
         eraseButton.X = Width - EraseSize - 2.0f;
-        headlineNode.X = timeNode.X = eraseButton.X - 8.0f - RightWidth;
-        headlineNode.Width = timeNode.Width = RightWidth;
-        titleNode.Width = infoNode.Width = headlineNode.X - 8.0f - TextX;
+        titleNode.Width = infoNode.Width = headlineNode.Width = timeNode.Width = eraseButton.X - 8.0f - TextX;
+        headlineNode.X = timeNode.X = TextX;
     }
 }
 

@@ -288,9 +288,8 @@ public sealed class HistoryPage : ResNode {
         var top = 0.0f;
         int row = 0, heading = 0, day = -1;
         for (var i = scroll; i < battles.Count; i++) {
-            var isNewDay = battles[i].Day != day;
-            if (top + (isNewDay ? DayHeading.HeadingHeight : 0.0f) + HistoryRow.RowHeight > list.Height) break;
-            if (isNewDay) {
+            if (battles[i].Day != day) {
+                if (top + DayHeading.HeadingHeight > list.Height) break; // the heading alone may end the list: it shows that there is more
                 day = battles[i].Day;
                 var line = Reuse(headings, heading++);
                 line.Position = new Vector2(2.0f, top);
@@ -298,6 +297,7 @@ public sealed class HistoryPage : ResNode {
                 line.Set(BattleDays.LongName(days[day].Date, today), Battles(days[day].Battles.Count));
                 top += DayHeading.HeadingHeight;
             }
+            if (top + HistoryRow.RowHeight > list.Height) break;
             var battle = Reuse(rows, row++);
             battle.Position = new Vector2(4.0f, top);
             battle.Width = width - 2.0f;
