@@ -48,6 +48,8 @@ namespace PfPresets
 
         /// <summary>When our own listing was last tracked - see OnFrameworkUpdate.</summary>
         private DateTime nextOwnListingTrack = DateTime.MinValue;
+
+        private readonly Clipping.ExtremeClipping clipping;
 #endif
 
         /// <summary>Reads the listing window's own data. Outside the ratings guard: it asks the
@@ -227,6 +229,9 @@ namespace PfPresets
 
             this.meter = new MeterHost(pluginInterface, this.config, framework, commandManager, chatGui, pluginLog);
             this.ui.Meter = this.meter;
+
+            // Constructed always, and in the game only while it is switched on - see Tick.
+            this.clipping = new Clipping.ExtremeClipping(this.pluginInterface, this.config, this.ui.ToggleClippingSettings);
 #endif
 
             // Anonymous usage counts. Constructed last and entirely fire-and-forget: it never
@@ -598,6 +603,8 @@ namespace PfPresets
             // people who leave it open. Returns on a timestamp comparison on every frame but one
             // in seven thousand, and does nothing at all with the setting off or nobody logged in.
             this.ratingService.TickAnnouncePoll();
+
+            this.clipping.Tick();
 #endif
         }
 
@@ -676,6 +683,7 @@ namespace PfPresets
             this.lockedDutyReveal.Dispose();
 
 #if PFP_RATINGS
+            this.clipping.Dispose();
             this.pfBoard.Dispose();
 #endif
 

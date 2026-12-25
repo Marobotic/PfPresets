@@ -12,6 +12,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\Clipping\LockRules.cs" Link="LockRules.cs" />
     <Compile Include="..\Core\PartyComposition.cs" Link="PartyComposition.cs" />
     <Compile Include="..\Data\JobData.cs" Link="JobData.cs" />
     <Compile Include="..\Data\JobMasks.cs" Link="JobMasks.cs" />

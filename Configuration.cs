@@ -577,6 +577,11 @@ namespace PfPresets
 
         /// <summary>The keys that open the Battle Record, such as "Ctrl+Shift+B". Empty for none.</summary>
         public string MeterHotkey { get; set; } = "Ctrl+Shift+B";
+
+        /// <summary>Extreme Clipping's settings, learned locks and totals. Null until the first load
+        /// of a build that has it, which is when the standalone plugin's are copied in - see
+        /// ExtremeClipping.Import.</summary>
+        public Clipping.ClippingSettings? ExtremeClipping { get; set; }
 #endif
 
         /// <summary>

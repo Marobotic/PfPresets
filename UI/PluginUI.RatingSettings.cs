@@ -78,6 +78,10 @@ namespace PfPresets
 
             new("Meter", FontAwesomeIcon.TachometerAlt, DrawMeterSettings, "gauge"),
 
+            // Lag compensation for your own actions. A plugin of its own until it moved in here, so
+            // it keeps its name and has a page to itself.
+            new(ClippingPageLabel, FontAwesomeIcon.Stopwatch, DrawClippingSettings, "timer"),
+
             // How the plugin looks, including how names are written in it.
             //
             // Player names sat with the community settings for a while on the reasoning that it is a setting about
@@ -996,7 +1000,14 @@ namespace PfPresets
             dl.AddLine(new Vector2(cx, row.CentreY + 5f), new Vector2(cx + 3.5f, row.CentreY + 1.5f), ink, 1.4f);
 
             bool changed = false;
-            ImGui.SetNextWindowPos(bMin + new Vector2(boxW, bSize.Y + 4f), ImGuiCond.Always, new Vector2(1f, 0f));
+
+            // A long list scrolls, and a menu that does not fit under its row opens above it. ImGui does
+            // not keep one placed by hand on the screen, and what runs off it cannot be reached.
+            const float maxH = 330f;
+            var viewport = ImGui.GetMainViewport();
+            bool up = bMin.Y + bSize.Y + 4f + MathF.Min(options.Length * 30f + 16f, maxH) > viewport.Pos.Y + viewport.Size.Y;
+            ImGui.SetNextWindowPos(bMin + new Vector2(boxW, up ? -4f : bSize.Y + 4f), ImGuiCond.Always, new Vector2(1f, up ? 1f : 0f));
+            ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, maxH));
             PushIosMenuStyle();
             if (ImGui.BeginPopup(popup))
             {
