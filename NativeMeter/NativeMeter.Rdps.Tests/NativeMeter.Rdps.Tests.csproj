@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <DefineConstants>$(DefineConstants);PFP_RATINGS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
@@ -25,5 +26,8 @@
     <!-- From the events to the rows the window shows. -->
     <Compile Include="../NativeMeter/Live/RdpsAdapter.cs" Link="Linked/RdpsAdapter.cs" />
     <Compile Include="../NativeMeter/Live/MeterModelBuilder.cs" Link="Linked/MeterModelBuilder.cs" />
+    <!-- What starts and stops the meter in PF Analysis. MeterHostTests.cs has stand-ins for everything around it. -->
+    <Compile Include="../../Core/MeterHost.cs" Link="Linked/MeterHost.cs" />
+    <Compile Include="../NativeMeter/Configuration.cs" Link="Linked/Configuration.cs" />
   </ItemGroup>
 </Project>

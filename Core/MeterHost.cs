@@ -45,6 +45,9 @@ namespace PfPresets
         private MeterModule? meter;
         private volatile bool disposed;
 
+        /// <summary>The last start ended in an error.</summary>
+        private volatile bool failed;
+
         /// <summary>Set while the old plugin has been asked to go and has not gone yet.</summary>
         private volatile TaskCompletionSource? oldPluginLeaving;
 
@@ -77,11 +80,11 @@ namespace PfPresets
         public void Start()
         {
             pluginInterface.ActivePluginsChanged += OnPluginsChanged;
-            Apply();
+            Task.Run(() => ApplyAsync(retry: false));
         }
 
         /// <summary>Brings the meter in line with its setting and with the old plugin. Returns at once.</summary>
-        public void Apply() => Task.Run(ApplyAsync);
+        public void Apply() => Task.Run(() => ApplyAsync(retry: true));
 
         /// <summary>Stops the meter and waits until nothing of it is left on screen. Never blocks a thread.</summary>
         public async ValueTask DisposeAsync()
@@ -90,7 +93,7 @@ namespace PfPresets
             pluginInterface.ActivePluginsChanged -= OnPluginsChanged;
             framework.Update -= SayWhenLoggedIn;
             oldPluginLeaving?.TrySetResult();
-            await Task.Run(ApplyAsync);
+            await Task.Run(() => ApplyAsync(retry: true));
         }
 
         /// <summary>
@@ -101,20 +104,32 @@ namespace PfPresets
         {
             // Unloaded arrives once the old plugin has cleared away everything it drew. Its IsLoaded goes false when it
             // has only started to.
-            if (args.Kind == PluginListInvalidationKind.Unloaded && args.AffectedInternalNames.Contains(OldPlugin))
+            bool oldPluginLeft = args.Kind == PluginListInvalidationKind.Unloaded
+                && args.AffectedInternalNames.Contains(OldPlugin);
+
+            // Only a start that failed before this gets another try. One that is waiting for the old plugin to go has not
+            // failed yet, so this is read before that one goes on.
+            bool retry = oldPluginLeft && failed;
+            if (oldPluginLeft)
             {
                 oldPluginLeaving?.TrySetResult();
                 oldPluginLeaving = null;
             }
 
-            Apply();
+            Task.Run(() => ApplyAsync(retry));
         }
 
-        private async Task ApplyAsync()
+        /// <param name="retry">Try again after a start that failed. Only for the switch, and for the old plugin leaving:
+        /// after a game patch that breaks the meter, every other plugin that loads would be one more failed start.</param>
+        private async Task ApplyAsync(bool retry)
         {
             await gate.WaitAsync();
             try
             {
+                if (failed && !retry)
+                    return;
+
+                failed = false;
                 bool first = !config.MeterImported;
                 bool hadOldPlugin = first && (File.Exists(OldConfigFile) || Directory.Exists(OldFolder));
                 bool wanted = config.MeterEnabled || hadOldPlugin;
@@ -140,6 +155,7 @@ namespace PfPresets
             }
             catch (Exception ex)
             {
+                failed = true;
                 Problem = "The meter could not start. The rest of PF Analysis is not affected; /xllog says why.";
                 log.Error(ex, "[Meter] Could not start or stop the meter");
             }
