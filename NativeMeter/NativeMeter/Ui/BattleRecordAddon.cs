@@ -304,6 +304,17 @@ public sealed class BattleRecordAddon : NativeAddon {
     private void ResizeWindow(Vector2 size) {
         SetWindowSize(size);
         foreach (var (node, position) in pinned) node.Position = position;
+        KeepOnScreen();
+    }
+
+    /// <summary>A bigger page opened near the edge moves the window in, as far as it has to. Too big for the screen: its title bar stays reachable.</summary>
+    private unsafe void KeepOnScreen() {
+        AtkUnitBase* addon = this;
+        var stage = AtkStage.Instance();
+        if (addon is null || stage is null || !addon->IsVisible) return;
+        var x = Math.Max(0, Math.Min(addon->X, stage->ScreenSize.Width - (int)addon->GetScaledWidth(true)));
+        var y = Math.Max(0, Math.Min(addon->Y, stage->ScreenSize.Height - (int)addon->GetScaledHeight(true)));
+        if (x != addon->X || y != addon->Y) addon->SetPosition((short)x, (short)y);
     }
 
     /// <summary>Sizes the window (background and all) to <paramref name="rows"/> list rows (+ the group switch); no-op when already that size.</summary>
