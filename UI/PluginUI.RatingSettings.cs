@@ -1042,7 +1042,7 @@ namespace PfPresets
         {
             float fit = IosSegmentedFitWidth(options, SettingsContentWidth() * 0.62f);
             var row = BeginSettingsRow(label, help, fit);
-            ImGui.SetCursorScreenPos(new Vector2(row.Min.X + row.Width - fit, row.CentreY - 15f));
+            ImGui.SetCursorScreenPos(new Vector2(row.Min.X + row.Width - fit, row.CentreY - 17f));
             bool changed = DrawIosSegmented(id, options, ref value, fit);
             EndSettingsRow(row, last);
             return changed;
