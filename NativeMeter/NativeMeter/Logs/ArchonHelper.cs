@@ -22,7 +22,7 @@ namespace NativeMeter.Logs;
 public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable {
     public const string Page = "https://github.com/RPGLogs/Uploaders-archon-lite/releases/latest";
     private const string Releases = "https://github.com/RPGLogs/Uploaders-archon-lite/releases";
-    private static readonly TimeSpan InstallTime = TimeSpan.FromMinutes(10), CloseTime = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan InstallTime = TimeSpan.FromMinutes(10), CloseTime = TimeSpan.FromSeconds(9);
 
     private readonly HttpClient http = new() { Timeout = Timeout.InfiniteTimeSpan };
     private Process? ours;
@@ -91,8 +91,20 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
 
     // ------------------------------------------------------------- running it
 
-    /// <summary>Whether the one started here still runs. A moment after starting it counts as running in any case.</summary>
-    public bool IsOurs => Linux ? File.Exists(PidFile) || DateTime.UtcNow - startedUtc < TimeSpan.FromSeconds(3) : ours is { HasExited: false };
+    /// <summary>
+    /// Whether the one started here still runs. On Linux its file says so, and that can take a while to appear: a computer
+    /// that is just loading a duty took more than three seconds for it. So until it has been there once, nobody has closed it.
+    /// </summary>
+    public bool IsOurs {
+        get {
+            if (!Linux) return ours is { HasExited: false };
+            if (File.Exists(PidFile)) return seen = true;
+            return !seen && DateTime.UtcNow - startedUtc < AppearsIn;
+        }
+    }
+
+    private bool seen;
+    private static readonly TimeSpan AppearsIn = TimeSpan.FromSeconds(40);
 
     /// <summary>Whether the player has it open themselves. On Linux that can't be seen from inside Wine.</summary>
     public bool IsSomebodyElses => !IsOurs && Archon.IsRunning(system);
@@ -114,9 +126,10 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     // The places of the buttons, on a screen of 1600 by 1000. Should they move one day, the upload doesn't begin, and the
     // player gets the window after all. A press before the page is there does nothing, so it is repeated until the file window opens.
     private const string Alone = """
-        app=$1; path=$2; live=$3
+        app=$1; path=$2; live=$3; own=$4
         press() { xdotool mousemove "$1" "$2" click 1; }
         "$app" --ozone-platform=x11 --xdg-portal-required-version=100 >/dev/null 2>&1 &
+        echo $! >"$own"
         for try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
           sleep 1.5
           if [ "$live" = 1 ]; then press 362 69; else press 685 69; fi
@@ -143,28 +156,28 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         if (Linux) {
             File.Delete(PidFile);
             // Wine takes away from the programs it starts what an AppImage needs to mount itself. So systemd starts it, outside
-            // of all that. Without systemd it unpacks itself instead, which takes longer.
+            // of all that, and behind everything else: the game comes first. Without systemd it unpacks itself instead, which takes longer.
             const string run = """
                 pid=$1; app=$2; path=$3; live=$4; alone=$5
                 chmod +x "$app"; echo on >"$pid"
                 if systemctl --user show-environment >/dev/null 2>&1; then
                   if [ -n "$path" ]; then
-                    set -- -E GTK_USE_PORTAL=0 -E XDG_SESSION_TYPE=x11 env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" sh -c "$alone" sh "$app" "$path" "$live"
+                    set -- -E GTK_USE_PORTAL=0 -E XDG_SESSION_TYPE=x11 env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" sh -c "$alone" sh "$app" "$path" "$live" "$pid.app"
                   else
-                    set -- "$app"
+                    set -- sh -c '"$0" >/dev/null 2>&1 & echo $! >"$1"; wait' "$app" "$pid.app"
                   fi
                   for name in HOME XDG_CONFIG_HOME DISPLAY WAYLAND_DISPLAY; do
                     eval "value=\$$name"
                     [ -z "$value" ] || set -- -E "$name=$value" "$@"
                   done
                   systemctl --user reset-failed pf-analysis-archon 2>/dev/null
-                  systemd-run --user --wait --collect --quiet -p TimeoutStopSec=3 --unit=pf-analysis-archon "$@" >/dev/null 2>&1
+                  systemd-run --user --wait --collect --quiet -p TimeoutStopSec=3 -p LimitCORE=0 -p Nice=15 -p CPUWeight=20 -p IOWeight=20 --unit=pf-analysis-archon "$@" >/dev/null 2>&1
                 else
                   unset LD_PRELOAD LD_LIBRARY_PATH
                   APPIMAGE_EXTRACT_AND_RUN=1 "$app" >/dev/null 2>&1 &
                   echo $! >"$pid"; wait $!
                 fi
-                rm -f "$pid"
+                rm -f "$pid" "$pid.app"
                 """;
             start = Shell(run, [Archon.OutsideWine(PidFile), Archon.OutsideWine(program), path, live ? "1" : "0", Alone.ReplaceLineEndings("\n")]);
         } else {
@@ -172,6 +185,7 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         }
         ours?.Dispose();
         startedUtc = DateTime.UtcNow;
+        seen = false;
         try {
             ours = Process.Start(start); // null for a program outside Wine
         } catch (System.ComponentModel.Win32Exception) {
@@ -183,9 +197,20 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     public async Task Close() {
         if (!IsOurs) return;
         if (Linux) {
-            if (!File.Exists(PidFile)) await Task.Delay(TimeSpan.FromSeconds(3));
+            for (var since = DateTime.UtcNow; !File.Exists(PidFile) && IsOurs && DateTime.UtcNow - since < CloseTime;) await Task.Delay(200);
+            // The app itself first, by its own number: it moves out of the group it was started in, so that doesn't have it. The
+            // screen it is on goes only after it. The other way round, it crashed every time, and the
+            // system spent minutes on writing its memory to the disk. It doesn't always listen to TERM; KILL leaves no such file.
             if (File.Exists(PidFile)) Process.Start(Shell("""
-                case "$(cat "$1")" in on) systemctl --user stop pf-analysis-archon ;; *) kill "$(cat "$1")" ;; esac
+                gone() { for wait in 1 2 3 4 5 6 7 8; do [ -e "$1" ] || exit 0; sleep 0.25; done; }
+                case "$(cat "$1")" in
+                  on)
+                    app=$(cat "$1.app")
+                    kill -TERM "$app"; gone "$1"
+                    kill -KILL "$app"; gone "$1"
+                    systemctl --user stop pf-analysis-archon ;;
+                  *) kill "$(cat "$1")" ;;
+                esac
                 """, [Archon.OutsideWine(PidFile)]))?.Dispose();
         } else {
             ours!.CloseMainWindow();

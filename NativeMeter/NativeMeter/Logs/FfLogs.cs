@@ -372,10 +372,13 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 await app.Close();
             } catch (ArchonException ex) {
                 job = job! with { Step = UploadStep.Failed, Error = ex.Message };
+                log.Warning($"[FFLogs] Not uploaded: {ex.Message}");
             } catch (Exception ex) {
                 job = job! with { Step = UploadStep.Failed, Error = "Something went wrong. /xllog says what." };
                 log.Error(ex, "[FFLogs] An upload failed");
             }
+            // One nobody sees must never be left running.
+            if (alone && job is not { Busy: true }) await app.Close();
         });
         return true;
     }
@@ -402,6 +405,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     public async ValueTask DisposeAsync() {
         stop.Cancel();
         await Task.WhenAll(look, work, reading);
+        if (alone) await app.Close();
         list.Dispose();
         app.Dispose();
     }
