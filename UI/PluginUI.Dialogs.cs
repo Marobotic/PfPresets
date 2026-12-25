@@ -190,12 +190,14 @@ namespace PfPresets
                 // The destructive answer is drawn by hand rather than through the shared footer,
                 // which only knows about the accent primary. Red is not a variant of the accent -
                 // it is the one colour in the plugin that means "this removes something".
+                ImGui.PushStyleVar(ImGuiStyleVar.ButtonTextAlign, new Vector2(0.5f, 0.5f)); // the theme's is for lists
                 bool confirmed = request.Danger
                     ? DrawDangerButton($"{request.ConfirmLabel}##ConfirmYes", size)
                     : DrawPrimaryButton($"{request.ConfirmLabel}##ConfirmYes", size);
 
                 ImGui.SameLine(0, AlertButtonGap);
                 bool cancelled = DrawSecondaryButton($"{request.CancelLabel}##ConfirmNo", size);
+                ImGui.PopStyleVar();
 
                 if (confirmed)
                 {
