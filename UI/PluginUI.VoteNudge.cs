@@ -130,7 +130,8 @@ namespace PfPresets
                 }
 
                 ImGui.SameLine(0, 10);
-                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (ButtonHeight - ImGui.GetTextLineHeight()) * 0.5f);
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (ButtonHeight - ImGui.GetTextLineHeight()) * 0.5f
+                    - ImGui.GetStyle().FramePadding.Y); // SameLine adds the button's own text offset
 
                 using (UiHelpFont.Push())
                     ImGui.TextColored(Faint, "Closing this also stops it for now.");
