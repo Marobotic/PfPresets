@@ -557,7 +557,10 @@ public sealed class BattleRecordAddon : NativeAddon {
         if (totalRow is not null) totalRow.Y = TotalRowY(visible) + (bar ? GroupBarHeight : 0.0f);
         if (listPage is { IsVisible: true }) FitListTo(visible, bar);
 
-        if (listHeader is not null) listHeader.Label = $"{view.Label}  ·  {Metric(tab)}";
+        if (listHeader is not null) {
+            var deaths = sorted.Sum(p => p.Deaths);
+            listHeader.Label = $"{view.Label}  ·  {Metric(tab)}{deaths switch { 0 => "", 1 => "  ·  1 death", _ => $"  ·  {deaths} deaths" }}";
+        }
 
         if (totalRow is not null) {
             totalRow.IsVisible = sorted.Count > 0;

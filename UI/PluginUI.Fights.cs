@@ -154,9 +154,10 @@ namespace PfPresets
             FightWatch.Duty duty = fights.DutyOf(fights.Here);
             MeterSnapshot? fight = Meter!.Now;
             var numbers = new Dictionary<string, int>();
+            var deaths = new Dictionary<string, int>();
             foreach (MeterPlayer p in fight?.Players ?? [])
                 if (!p.IsEnemy)
-                    numbers[p.Name] = p.RDps;
+                    (numbers[p.Name], deaths[p.Name]) = (p.RDps, p.Deaths);
             // The others come without the player. In an alliance raid the first group is the player's own.
             var party = pfAutomation.GetOtherPartyMemberDetails().Where(m => !m.IsSupportNpc && m.AllianceIndex == 0).ToList();
             if (LocalIdentity?.Invoke() is { } me)
@@ -245,6 +246,7 @@ namespace PfPresets
                         dl.AddText(new Vector2(right, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(White), text);
                         right -= 8f;
                     }
+                right -= DrawDeaths(dl, deaths.GetValueOrDefault(member.Name), new Vector2(right, cy));
                 using (UiPlainFont.Push())
                 {
                     // The first name on its own before a cut one.
@@ -269,6 +271,25 @@ namespace PfPresets
                 dl.AddText(min + new Vector2(27f, (26f - ts.Y) * 0.5f), ImGui.ColorConvertFloat4ToU32(White), text);
             }
         }
+
+        /// <summary>How often somebody died: a skull and a number, up to <paramref name="end"/>. Nothing for nobody's death.</summary>
+        /// <returns>The room it took.</returns>
+        private float DrawDeaths(ImDrawListPtr dl, int deaths, Vector2 end)
+        {
+            if (deaths == 0)
+                return 0f;
+            const float skull = 14f, gap = 5f;
+            string text = deaths.ToString(CultureInfo.InvariantCulture);
+            using (UiNameFont.Push())
+            {
+                Vector2 ts = ImGui.CalcTextSize(text);
+                dl.AddText(new Vector2(end.X - ts.X, end.Y - ts.Y * 0.5f), ImGui.ColorConvertFloat4ToU32(DeathRed), text);
+                DrawGlyphAtOn(dl, FontAwesomeIcon.Skull, new Vector2(end.X - ts.X - gap - skull, end.Y - skull * 0.5f), skull, DeathRed, UiIconSmall);
+                return ts.X + gap + skull + 12f;
+            }
+        }
+
+        private static readonly Vector4 DeathRed = ColorFromHex("#ff6961");
 
         private static string FightNumber(int number) => number >= 1000 ? $"{(number / 1000f).ToString("0.0", CultureInfo.InvariantCulture)}k" : number.ToString(CultureInfo.InvariantCulture);
 
@@ -446,9 +467,14 @@ namespace PfPresets
                     x += ImGui.CalcTextSize(label).X + 10f;
                 }
                 FightTextAt(dl, UiPlainFont, FightLength(pull.Seconds), Dim, new Vector2(x, line.Y + 4f));
+                float resultW;
                 using (UiPlainFont.Push())
-                    dl.AddText(new Vector2(left + column - ImGui.CalcTextSize(pull.Result).X, line.Y + 4f),
-                        ImGui.ColorConvertFloat4ToU32(pull.Result == "Cleared" ? Positive : Dim), pull.Result);
+                {
+                    resultW = ImGui.CalcTextSize(pull.Result).X;
+                    dl.AddText(new Vector2(left + column - resultW, line.Y + 4f), ImGui.ColorConvertFloat4ToU32(pull.Result == "Cleared" ? Positive : Dim), pull.Result);
+                }
+                // Everybody's in that pull.
+                DrawDeaths(dl, ShownFight(pull)?.Players.Where(p => !p.IsEnemy).Sum(p => p.Deaths) ?? 0, new Vector2(left + column - resultW - 14f, line.Y + 14f));
 
                 ImGui.SetCursorScreenPos(new Vector2(left, line.Y + 40f));
                 DrawFightPlayers(pull, column);
@@ -503,21 +529,27 @@ namespace PfPresets
             }
         }
 
+        /// <summary>What the meter saved of a pull. Null until it is there, and for a run that is only in a log.</summary>
+        private MeterSnapshot? ShownFight(RunPull pull)
+        {
+            if (pull.Record.Length == 0 || Meter!.History is not { } store)
+                return null;
+            if (fightShown?.Id != pull.Record)
+                fightShown = (pull.Record, Task.Run(() => store.Load(pull.Record)));
+            return fightShown is { Load: { IsCompletedSuccessfully: true, Result: { } model } } ? model : null;
+        }
+
         /// <summary>Who was there, by what they added. Only the meter knows: a run out of a log has its pulls and no more.</summary>
         private void DrawFightPlayers(RunPull pull, float width)
         {
-            if (pull.Record.Length == 0 || Meter!.History is not { } store)
-                return;
-            if (fightShown?.Id != pull.Record)
-                fightShown = (pull.Record, Task.Run(() => store.Load(pull.Record)));
-            if (fightShown is not { Load: { IsCompletedSuccessfully: true, Result: { } model } })
+            if (ShownFight(pull) is not { } model)
                 return;
 
             const float rowH = 46f, icon = 28f, padX = 14f, padY = 4f;
             List<MeterPlayer> players = model.Players.Where(p => !p.IsEnemy).OrderByDescending(p => p.RDps).ToList();
             if (players.Count == 0)
                 return;
-            float most = MathF.Max(1f, players[0].RDps);
+            float most = MathF.Max(1f, players[0].RDps), deathsW = players.Exists(p => p.Deaths > 0) ? 46f : 0f;
             var dl = ImGui.GetWindowDrawList();
             Vector2 min = ImGui.GetCursorScreenPos();
             float height = players.Count * rowH + padY * 2f;
@@ -535,12 +567,14 @@ namespace PfPresets
 
                 string number = FightNumber(p.RDps);
                 float nameX = min.X + padX + icon + 12f, right = min.X + width - padX;
+                float barL = nameX + nameW + 10f, barR = right - 66f;
+                DrawDeaths(dl, p.Deaths, new Vector2(barR, cy));
+                barR -= deathsW; // for everybody, or the bars could not be compared
                 using (UiPlainFont.Push())
                     dl.AddText(new Vector2(nameX, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(Ink), Fit(p.Name, nameW));
                 using (UiNameFont.Push())
                     dl.AddText(new Vector2(right - ImGui.CalcTextSize(number).X, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(White), number);
 
-                float barL = nameX + nameW + 10f, barR = right - 66f;
                 if (barR - barL < 20f)
                     continue;
                 dl.AddRectFilled(new Vector2(barL, cy - 3f), new Vector2(barR, cy + 3f), ImGui.ColorConvertFloat4ToU32(Raised), 3f);

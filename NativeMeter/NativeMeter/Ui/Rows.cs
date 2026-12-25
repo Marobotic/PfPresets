@@ -120,6 +120,7 @@ public sealed class MeterRow : ResNode {
     private readonly SimpleNineGridNode hoverNode;
     private readonly IconImageNode jobIcon;
     private readonly TextNode nameNode;
+    private readonly TextNode deathsNode;
     private readonly NativeGauge gauge;
     private readonly TextNode valueNode;
     private readonly TextNode detailNode;
@@ -150,6 +151,12 @@ public sealed class MeterRow : ResNode {
         nameNode.Height = 18.0f;
         nameNode.AttachNode(this);
 
+        deathsNode = Native.Text(14, Native.ColorDefault);
+        deathsNode.TextColor = DeathsColor;
+        deathsNode.Y = 2.0f;
+        deathsNode.Height = 18.0f;
+        deathsNode.AttachNode(this);
+
         gauge = new NativeGauge { Position = new Vector2(38.0f, 19.0f), Height = NativeGauge.GaugeHeight };
         gauge.AttachNode(this);
 
@@ -173,6 +180,7 @@ public sealed class MeterRow : ResNode {
     }
 
     // Enemy players (PvP) get a muted red name so the two teams read apart in the All view.
+    private static readonly Vector4 DeathsColor = new(0.96f, 0.42f, 0.40f, 1.0f);
     private static readonly Vector4 EnemyNameColor = new(0.93f, 0.55f, 0.52f, 1.0f);
 
     public void Set(MeterPlayer player, MeterTab tab, int maxValue, MeterSnapshot snapshot, MeterView? view = null) {
@@ -180,7 +188,12 @@ public sealed class MeterRow : ResNode {
         var value = snapshot.Value(player, tab);
 
         jobIcon.IconId = player.FramedJobIcon;
-        nameNode.SetFitted(player.Name, nameNode.Width);
+        // Right behind the name, which gives way to it. Nothing for somebody who stayed alive.
+        deathsNode.String = player.Deaths switch { 0 => string.Empty, 1 => "1 death", var n => $"{n} deaths" };
+        var deathsWidth = player.Deaths > 0 ? deathsNode.GetTextDrawSize(deathsNode.String, false).X + 10.0f : 0.0f;
+        nameNode.SetFitted(player.Name, nameNode.Width - deathsWidth);
+        deathsNode.X = nameNode.X + nameNode.GetTextDrawSize(nameNode.String, false).X + 10.0f;
+        deathsNode.Width = deathsWidth;
         nameNode.TextColor = player.IsEnemy ? EnemyNameColor : ColorHelper.GetColor(Native.ColorDefault);
         gauge.Tint = Native.RoleTint(player.Role);
         gauge.Progress = maxValue <= 0 ? 0.0f : (float)value / maxValue;
