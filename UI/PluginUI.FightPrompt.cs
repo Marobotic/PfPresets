@@ -1,10 +1,10 @@
 #if PFP_RATINGS
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Interface.ManagedFontAtlas;
 using NativeMeter.Logs;
 
 namespace PfPresets
@@ -130,7 +130,7 @@ namespace PfPresets
             setupOpen = true;
             bool failed = job.Step == UploadStep.Failed, installing = job.Step == UploadStep.Installing;
             const float radius = 26f, gap = 10f, buttonH = 46f;
-            float height = installing ? 200f : 164f;
+            float height = installing ? JobCardH : 164f;
             if (!BeginPrompt("##PfPresetsFfLogsSetup", new Vector2(PromptW, height)))
                 return;
             var dl = ImGui.GetWindowDrawList();
@@ -139,18 +139,14 @@ namespace PfPresets
             dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.15f)), radius);
 
             float left = min.X + PromptPad, width = PromptW - PromptPad * 2f, y = max.Y - PromptPad - buttonH;
-            FightTextAt(dl, UiPersonFont, failed ? "That didn't work" : installing ? "Setting up FFLogs" : "Set up FFLogs?", White, new Vector2(left, min.Y + 20f));
             if (installing)
             {
-                DrawJobProgress(dl, job, new Vector2(left, min.Y + 20f), width, ref setupShown);
-                ImGui.SetCursorScreenPos(new Vector2(left, y));
-                if (BigButton("##setupstop", "Stop", null, new Vector2(width, buttonH), false))
-                    fflogs.Cancel();
+                DrawJobCard(dl, fflogs, job, min, PromptW, filled: false);
                 ImGui.End();
                 return;
             }
 
-            setupShown = 0f;
+            FightTextAt(dl, UiPersonFont, failed ? "That didn't work" : "Set up FFLogs?", White, new Vector2(left, min.Y + 20f));
             using (UiPlainFont.Push())
             {
                 float lineY = min.Y + 50f;
@@ -175,76 +171,147 @@ namespace PfPresets
             ImGui.End();
         }
 
-        /// <summary>The bar's length on screen: it glides to where the download is.</summary>
-        private float setupShown;
+        private const float JobCardH = 112f;
+
+        /// <summary>How full the ring is on screen, and of which upload: it glides to where that is.</summary>
+        private float ringShown;
+        private (DateTime From, UploadStep Step) ringOf;
 
         /// <summary>
-        /// The percentage beside the title; under it how much of how much, how fast and how long still; and the bar, with a
-        /// light running along it. A step without numbers has a piece of the bar go back and forth.
+        /// One upload, or the app being set up, as a card: a ring with the percentage in it, what is going on, how much of how
+        /// much at what speed, how long still, and a cross that stops it. The same on the run's page and over the game.
         /// </summary>
-        /// <param name="shown">The bar's length on screen.</param>
-        private void DrawJobProgress(ImDrawListPtr dl, UploadJob job, Vector2 min, float width, ref float shown)
+        /// <param name="filled">Draws its own background. Over the game the window has one already.</param>
+        private void DrawJobCard(ImDrawListPtr dl, FfLogs fflogs, UploadJob job, Vector2 min, float width, bool filled = true)
         {
-            float right = min.X + width;
-            bool installing = job.Step == UploadStep.Installing;
-            shown += ((float)job.Progress - shown) * MathF.Min(1f, MathF.Min(0.1f, ImGui.GetIO().DeltaTime) * (installing ? 7f : 2.5f));
-            bool counting = job.Total > 0 && (!installing || job.Progress < 1 || shown < 0.995f);
+            const float pad = 20f, ring = 68f, cross = 34f, gap = 18f;
+            if (filled)
+                dl.AddRectFilled(min, min + new Vector2(width, JobCardH), ImGui.ColorConvertFloat4ToU32(Field), 24f);
 
-            void Right(IFontHandle font, string text, Vector4 colour, float y)
-            {
-                using (font.Push())
-                    dl.AddText(new Vector2(right - ImGui.CalcTextSize(text).X, y), ImGui.ColorConvertFloat4ToU32(colour), text);
-            }
+            if (ringOf != (job.FromUtc, job.Step))
+                (ringOf, ringShown) = ((job.FromUtc, job.Step), 0f);
+            bool installing = job.Step == UploadStep.Installing, counting = job is { Total: > 0, Progress: < 1, Busy: true, Live: false } || job.Step == UploadStep.Preparing && job.Progress > 0;
+            ringShown += ((float)job.Progress - ringShown) * MathF.Min(1f, MathF.Min(0.1f, ImGui.GetIO().DeltaTime) * (installing ? 7f : 2.2f));
 
-            float line = min.Y + 32f;
+            var centre = new Vector2(min.X + pad + ring * 0.5f, min.Y + JobCardH * 0.5f);
+            Vector4 tint = job.Step switch { UploadStep.Failed => Negative, UploadStep.SignIn or UploadStep.Pick => AccentYellow, _ => Accent };
+            DrawJobRing(dl, centre, ring * 0.5f - 3f, counting ? ringShown : job.Busy && job.Step is not (UploadStep.SignIn or UploadStep.Pick) ? null : 1f, tint);
             if (counting)
-            {
-                string size = $"{Megabytes((long)(job.Total * (double)shown))} of {Megabytes(job.Total)} MB";
-                Right(UiPersonFont, $"{(int)(shown * 100f)}%", White, min.Y);
-                FightTextAt(dl, UiPlainFont, job.Speed > 0 ? $"{size},  {Speed(job)}" : size, OnPicture, new Vector2(min.X, line));
-                if (job.Left is { } wait)
-                    Right(UiPlainFont, TimeLeft(wait), Dim, line);
-            }
-            else if (installing)
-            {
-                FightTextAt(dl, UiPlainFont, job.Total == 0 ? "Finding the newest version" : "Installing", OnPicture, new Vector2(min.X, line));
-                if (job.Total > 0)
-                    Right(UiPlainFont, $"{Megabytes(job.Total)} MB", Dim, line);
-            }
+                using (UiHeadingFont.Push())
+                {
+                    string percent = $"{(int)(ringShown * 100f)}%";
+                    dl.AddText(centre - ImGui.CalcTextSize(percent) * 0.5f, ImGui.ColorConvertFloat4ToU32(White), percent);
+                }
             else
-            {
-                bool finding = job.Step == UploadStep.Preparing;
-                FightTextAt(dl, UiPlainFont, finding ? "Finding this run in its log" : job.Says, OnPicture, new Vector2(min.X, line));
-                if (finding && job.Progress > 0)
-                    Right(UiPersonFont, $"{(int)(shown * 100f)}%", White, min.Y);
-            }
+                DrawGlyphAtOn(dl, job.Step switch
+                {
+                    UploadStep.Failed => FontAwesomeIcon.Exclamation,
+                    UploadStep.SignIn => FontAwesomeIcon.User,
+                    UploadStep.Pick => FontAwesomeIcon.HandPointer,
+                    UploadStep.Installing => FontAwesomeIcon.ArrowDown,
+                    _ => FontAwesomeIcon.ArrowUp,
+                }, centre - new Vector2(10f), 20f, White, UiIconRow);
 
-            DrawJobBar(dl, new Vector2(min.X, min.Y + 68f), width, 10f, counting || job.Step == UploadStep.Preparing && job.Progress > 0 ? shown : null, Accent);
+            var button = new Vector2(min.X + width - pad - cross, centre.Y - cross * 0.5f);
+            float left = min.X + pad + ring + gap, room = button.X - gap - left;
+            (string title, List<string> lines) = JobWords(job, room);
+            float titleH, lineH;
+            using (UiCardFont.Push())
+                titleH = ImGui.GetTextLineHeight();
+            using (UiPlainFont.Push())
+                lineH = ImGui.GetTextLineHeight();
+            float y = centre.Y - (titleH + lines.Count * (lineH + 4f)) * 0.5f;
+            using (UiCardFont.Push())
+                dl.AddText(new Vector2(left, y), ImGui.ColorConvertFloat4ToU32(White), Fit(title, room));
+            y += titleH + 4f;
+            for (int i = 0; i < lines.Count; i++, y += lineH + 4f)
+                FightTextAt(dl, UiPlainFont, lines[i], i == 0 ? OnPicture : Dim, new Vector2(left, y));
+
+            ImGui.SetCursorScreenPos(button);
+            if (CardButton("##jobcross", FontAwesomeIcon.Times, cross))
+            {
+                if (!job.Busy)
+                    fflogs.PutAway();
+                else if (fflogs.LiveSince != null && job.Step == UploadStep.Uploading)
+                    fflogs.EndLive();
+                else
+                    fflogs.Cancel();
+            }
         }
 
-        /// <param name="done">0 to 1, or null when nobody knows: then a piece of it goes back and forth.</param>
-        private static void DrawJobBar(ImDrawListPtr dl, Vector2 min, float width, float height, float? done, Vector4 colour)
+        /// <summary>What a job's card says: what is going on, and at most two short lines about it.</summary>
+        private (string Title, List<string> Lines) JobWords(UploadJob job, float room)
         {
-            float time = (float)ImGui.GetTime(), round = height * 0.5f;
-            dl.AddRectFilled(min, min + new Vector2(width, height), ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.18f)), round);
-            float from = 0f, to = MathF.Max(height, width * (done ?? 0f));
+            var lines = new List<string>();
+            if (job.Step == UploadStep.Failed)
+                using (UiPlainFont.Push())
+                    return ("Not uploaded", WrapToWidth(job.Error, room).GetRange(0, Math.Min(2, WrapToWidth(job.Error, room).Count)));
+
+            if (job is { Total: > 0, Progress: < 1, Live: false })
+            {
+                lines.Add(job.Speed > 0 ? $"{Megabytes(job.Bytes)} of {Megabytes(job.Total)} MB at {Speed(job)}" : $"{Megabytes(job.Bytes)} of {Megabytes(job.Total)} MB");
+                string pull = job.Pulls > 0 ? $"Pull {Math.Min(job.Pull + 1, job.Pulls)} of {job.Pulls}" : string.Empty, left = job.Left is { } wait ? TimeLeft(wait) : string.Empty;
+                if (pull.Length + left.Length > 0)
+                    lines.Add(pull.Length > 0 && left.Length > 0 ? $"{pull}, {char.ToLowerInvariant(left[0])}{left[1..]}" : pull + left);
+            }
+            else if (job.Step == UploadStep.Installing)
+                lines.Add(job.Total == 0 ? "Finding the newest version" : "Installing, nearly there");
+            else
+                lines.Add(job.Step switch
+                {
+                    UploadStep.Preparing => "Finding this run in its log",
+                    UploadStep.Opening => "Connecting to FFLogs",
+                    UploadStep.SignIn => "In the window that opened",
+                    UploadStep.Pick => "The path is copied",
+                    _ => string.Empty,
+                });
+
+            return (job.Step switch
+            {
+                UploadStep.Installing => "Setting up FFLogs",
+                UploadStep.Preparing => "Getting ready",
+                UploadStep.Opening => "Almost there",
+                UploadStep.Uploading => job.Live ? "Live" : "Uploading",
+                _ => job.Says,
+            }, lines);
+        }
+
+        /// <param name="done">0 to 1, or null when nobody knows: then a piece of it goes round.</param>
+        private static void DrawJobRing(ImDrawListPtr dl, Vector2 centre, float radius, float? done, Vector4 tint)
+        {
+            const float thick = 6f;
+            dl.AddCircle(centre, radius, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.1f)), 64, thick);
+            float time = (float)ImGui.GetTime(), from = -MathF.PI * 0.5f, to = from + MathF.PI * 2f * (done ?? 0f);
             if (done == null)
             {
-                float piece = width * 0.32f;
-                from = (width - piece) * (0.5f - 0.5f * MathF.Cos(time * 2.4f));
-                to = from + piece;
+                from = time * 3.6f % (MathF.PI * 2f);
+                to = from + MathF.PI * (0.55f + 0.35f * MathF.Sin(time * 2.1f));
             }
-            Vector2 fillMin = min + new Vector2(from, 0f), fillMax = min + new Vector2(to, height);
-            dl.AddRectFilled(fillMin, fillMax, ImGui.ColorConvertFloat4ToU32(colour), round);
+            if (to - from < 0.02f)
+                return;
+            uint colour = ImGui.ColorConvertFloat4ToU32(tint);
+            dl.PathArcTo(centre, radius, from, to, 64);
+            dl.PathStroke(colour, ImDrawFlags.None, thick);
+            if (done >= 1f)
+                return;
+            // Round ends, and a soft light on the one that moves.
+            Vector2 At(float angle) => centre + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * radius;
+            dl.AddCircleFilled(At(from), thick * 0.5f, colour, 16);
+            dl.AddCircleFilled(At(to), thick * 0.5f + 3f + MathF.Sin(time * 4f), ImGui.ColorConvertFloat4ToU32(tint with { W = 0.25f }), 24);
+            dl.AddCircleFilled(At(to), thick * 0.5f, colour, 16);
+        }
 
-            // The light. Kept off the round ends, where a straight gradient would stick out.
-            const float light = 70f;
-            float x = fillMin.X - light + (to - from + light * 2f) * (time * 0.55f % 1f), middle = x + light * 0.5f;
-            dl.PushClipRect(fillMin + new Vector2(round, 0f), fillMax - new Vector2(round, 0f), true);
-            uint none = ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0f)), lit = ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.45f));
-            dl.AddRectFilledMultiColor(new Vector2(x, min.Y), new Vector2(middle, fillMax.Y), none, lit, lit, none);
-            dl.AddRectFilledMultiColor(new Vector2(middle, min.Y), new Vector2(x + light, fillMax.Y), lit, none, none, lit);
-            dl.PopClipRect();
+        /// <summary>A round grey button for a card, where <see cref="RoundButton"/>'s black would be a hole.</summary>
+        private bool CardButton(string id, FontAwesomeIcon icon, float size)
+        {
+            var dl = ImGui.GetWindowDrawList();
+            Vector2 min = ImGui.GetCursorScreenPos();
+            bool pressed = ImGui.InvisibleButton(id, new Vector2(size)), hot = ImGui.IsItemHovered();
+            if (hot)
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            dl.AddCircleFilled(min + new Vector2(size * 0.5f), size * 0.5f, ImGui.ColorConvertFloat4ToU32(hot ? BorderControl : RuleStrong), 40);
+            DrawGlyphAtOn(dl, icon, min + new Vector2(size * 0.3f), size * 0.4f, OnPicture, UiIconSmall);
+            return pressed;
         }
 
         private static string Speed(UploadJob job) => $"{(job.Speed / (1 << 20)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s";
