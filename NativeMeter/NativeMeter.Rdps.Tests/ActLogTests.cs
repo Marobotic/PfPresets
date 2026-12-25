@@ -129,6 +129,12 @@ public sealed class ActLogTests : IDisposable {
     }
 
     [Fact]
+    public void ASingleBlowIsNoBattle() {
+        var import = Import(Pull(new FakeLog().Start().Hit(FakeLog.Me, FakeLog.Add, "3", "3E80000").After(40)).Wipe());
+        Assert.Equal((1, 0), (import.Added, import.Known));
+    }
+
+    [Fact]
     public void ALineThatIsBrokenOrNotFromALogChangesNothing() {
         var clean = Pull().Wipe().ToString().Split("\r\n");
         var whole = clean.First(l => l.StartsWith("21|"));

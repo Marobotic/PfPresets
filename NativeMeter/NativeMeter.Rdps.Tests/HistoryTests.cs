@@ -47,6 +47,34 @@ public sealed class HistoryTests : IDisposable {
     }
 
     [Fact]
+    public void ABattleUnderASecondIsNeitherSavedNorShown() {
+        var store = new HistoryStore(dir);
+        store.Save("real", S("Raid", players: [P("x")]), T0, "Wiped", "Me");
+        store.Save("blow", S("Raid", players: [P("x")]) with { DurationSeconds = 0.4 }, T0.AddMinutes(1), "Ended", "Me");
+        store.Save("second", S("Raid", players: [P("x")]) with { DurationSeconds = 1 }, T0.AddMinutes(2), "Ended", "Me");
+        Assert.False(File.Exists(Path.Combine(dir, "records", "blow.json")));
+        Assert.Equal(["real", "second"], store.Entries.Select(e => e.Id));
+
+        // One an earlier version has saved: still on the disk and in the list there, but nowhere to be seen.
+        var index = Path.Combine(dir, "index.json");
+        var old = File.ReadAllText(Path.Combine(dir, "records", "real.json")).Replace("\"real\"", "\"old\"").Replace("\"DurationSeconds\":300", "\"DurationSeconds\":0");
+        File.WriteAllText(Path.Combine(dir, "records", "old.json"), old);
+        store = new HistoryStore(dir);
+        Assert.Equal(["real", "second"], store.Entries.Select(e => e.Id));
+        Assert.Equal(2, store.Days.Count);
+        Assert.Contains("\"old\"", File.ReadAllText(index));
+        store.Save("next", S("Raid", players: [P("x")]), T0.AddHours(1), "Wiped", "Me");
+        Assert.Contains("\"old\"", File.ReadAllText(index));
+        Assert.True(File.Exists(Path.Combine(dir, "records", "old.json")));
+
+        // Erasing some leaves it; erasing all there is to see takes it along.
+        store.Erase(["next", "second"]);
+        Assert.True(File.Exists(Path.Combine(dir, "records", "old.json")));
+        store.Erase(["real"]);
+        Assert.Empty(Directory.GetFiles(Path.Combine(dir, "records"), "*.json"));
+    }
+
+    [Fact]
     public void KindsAndHeadlines() {
         var store = new HistoryStore(dir);
         var alliance = store.Save("al", S("Alliance", players: [P("a", 1, rdps: 300), P("b", 2, rdps: 200)]), T0, "Cleared", "Me");

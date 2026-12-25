@@ -46,7 +46,7 @@ public sealed class ActLogImport(HistoryStore store, IGameText text, Func<uint, 
 
     private void Keep(EncounterSummary fight, IReadOnlyDictionary<uint, CombatantSeen> who, ActLogReader reader) {
         var model = MeterModelBuilder.Build(fight, null, who, text, string.Empty, false, false, 0);
-        if (model.Players.Count == 0) return; // nothing a player did: not a battle worth keeping
+        if (model.Players.Count == 0 || HistoryStore.IsTooShort(model.DurationSeconds)) return; // not a battle worth keeping
         if (IsKnown(fight, model)) {
             Known++;
             return;

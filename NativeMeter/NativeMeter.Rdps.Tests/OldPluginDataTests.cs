@@ -30,7 +30,7 @@ public sealed class OldPluginDataTests : IDisposable {
     [Fact]
     public void BringsOverHistoryCalloutsAndTheWindowsPosition() {
         var saved = new HistoryStore(Path.Combine(Old, "history"));
-        saved.Save("a", MeterSnapshot.Empty with { Title = "Raid" }, new DateTime(2026, 12, 15, 20, 0, 0, DateTimeKind.Utc), "Cleared", "Me");
+        saved.Save("a", MeterSnapshot.Empty with { Title = "Raid", DurationSeconds = 60 }, new DateTime(2026, 12, 15, 20, 0, 0, DateTimeKind.Utc), "Cleared", "Me");
         Write(Path.Combine(Old, "callouts.json"), """{"scale":1.5}""");
         Write(Path.Combine(Old, "addonconfig.json"), """{"AddonConfigs":{"NativeMeterBattleRecord":{"Position":{"X":10,"Y":20},"Scale":1}}}""");
         var before = Files(Old).ToDictionary(f => f, f => File.ReadAllText(Path.Combine(Old, f)));
@@ -61,7 +61,7 @@ public sealed class OldPluginDataTests : IDisposable {
     [Fact]
     public void AFileAnotherProgramHoldsIsLeftOutAndTheRestArrives() {
         var saved = new HistoryStore(Path.Combine(Old, "history"));
-        foreach (var id in new[] { "a", "b", "c" }) saved.Save(id, MeterSnapshot.Empty with { Title = id }, DateTime.UnixEpoch, "Cleared", "Me");
+        foreach (var id in new[] { "a", "b", "c" }) saved.Save(id, MeterSnapshot.Empty with { Title = id, DurationSeconds = 60 }, DateTime.UnixEpoch, "Cleared", "Me");
         Write(Path.Combine(Old, "history", "records", "broken.json"), "{ not json");
         var leftOut = new List<string>();
         using (File.Open(Path.Combine(Old, "history", "records", "b.json"), FileMode.Open, FileAccess.Read, FileShare.None))

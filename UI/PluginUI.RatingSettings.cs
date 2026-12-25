@@ -685,12 +685,11 @@ namespace PfPresets
         /// </summary>
         private void DrawMeterSettings()
         {
-            BeginSettingsSection("Meter");
+            BeginSettingsSection("NativeMeter");
 
-            bool running = Meter?.Running == true;
             string problem = Meter?.Problem ?? string.Empty;
 
-            DrawSetting("Damage meter", () => config.MeterEnabled,
+            DrawSetting("Use NativeMeter", () => config.MeterEnabled,
                 v =>
                 {
                     config.MeterEnabled = v;
@@ -700,34 +699,41 @@ namespace PfPresets
                 + "member and an entry in the server info bar, with text callouts in Dancing Mad (Ultimate). It reads "
                 + "your own game and keeps every battle on this computer. Off removes all of it from the screen; "
                 + "saved battles stay.",
-                last: !running && problem.Length == 0);
+                last: problem.Length == 0);
 
             if (problem.Length > 0)
-                DrawStatusRow(problem, last: !running);
-
-            if (running)
-            {
-                if (DrawButtonRow("Battle Record",
-                        "The meter's window: the fight going on now, and every saved battle under History. /nmeter "
-                        + "opens it too.",
-                        Meter!.IsWindowOpen ? "Close" : "Open", FontAwesomeIcon.ExternalLinkAlt))
-                    Meter.ToggleWindow();
-
-                string keys = config.MeterHotkey.Length > 0 ? config.MeterHotkey : "None";
-                if (DrawButtonRow("Hotkey",
-                        "Opens and closes the Battle Record. Click it, then press the keys you want. Escape keeps the "
-                        + "ones you have, Delete leaves it without a hotkey.",
-                        meterHotkeyWaiting ? "Press the keys" : keys, FontAwesomeIcon.Pen, last: true))
-                    meterHotkeyWaiting = !meterHotkeyWaiting;
-
-                if (meterHotkeyWaiting && Meter.CaptureHotkey())
-                    meterHotkeyWaiting = false;
-            }
+                DrawStatusRow(problem, last: true);
 
             EndSettingsSection();
 
-            if (running)
+            if (Meter?.Running == true)
+            {
+                DrawBattleRecordSettings();
                 DrawLogSettings();
+            }
+        }
+
+        private void DrawBattleRecordSettings()
+        {
+            BeginSettingsSection("Battle Record");
+
+            if (DrawButtonRow("Battle Record",
+                    "The meter's window: the fight going on now, and every saved battle under History. /nmeter "
+                    + "opens it too.",
+                    Meter!.IsWindowOpen ? "Close" : "Open", FontAwesomeIcon.ExternalLinkAlt))
+                Meter.ToggleWindow();
+
+            string keys = config.MeterHotkey.Length > 0 ? config.MeterHotkey : "None";
+            if (DrawButtonRow("Hotkey",
+                    "Opens and closes the Battle Record. Click it, then press the keys you want. Escape keeps the "
+                    + "ones you have, Delete leaves it without a hotkey.",
+                    meterHotkeyWaiting ? "Press the keys" : keys, FontAwesomeIcon.Pen, last: true))
+                meterHotkeyWaiting = !meterHotkeyWaiting;
+
+            if (meterHotkeyWaiting && Meter.CaptureHotkey())
+                meterHotkeyWaiting = false;
+
+            EndSettingsSection();
         }
 
         /// <summary>The help on the stats row: every stop and what it means. Built once - it was

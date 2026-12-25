@@ -142,6 +142,12 @@ public sealed class HistoryStore {
     public long Version => Interlocked.Read(ref version);
     private long version;
 
+    /// <summary>
+    /// Anything shorter is no battle: a single blow, or what a fault of earlier versions made of the first hit after a
+    /// wipe. It is not saved, and one that was is not shown. Its record stays where it is.
+    /// </summary>
+    public static bool IsTooShort(double seconds) => seconds < 1;
+
     /// <summary>All saved battles, oldest first. The same list until <see cref="Version"/> changes.</summary>
     public IReadOnlyList<HistoryEntry> Entries => published;
 
@@ -183,6 +189,7 @@ public sealed class HistoryStore {
             Source = source,
         };
 
+        if (IsTooShort(entry.DurationSeconds)) return entry;
         lock (gate) {
             ReadErased();
             if (erased.Contains(id)) return entry; // erased while its rDPS was still being worked out
@@ -208,6 +215,9 @@ public sealed class HistoryStore {
     public void Erase(IReadOnlyCollection<string> ids) {
         lock (gate) {
             Directory.CreateDirectory(directory);
+            // Whoever erases every battle there is to see means the ones that are too short to be seen as well.
+            var rest = entries.ExceptBy(ids, e => e.Id).ToList();
+            if (rest.TrueForAll(e => IsTooShort(e.DurationSeconds))) ids = [.. ids, .. rest.Select(e => e.Id)];
             AppendErased(ids); // first, so that a crash after it cannot bring them back
             ReadErased();
             WriteIndex();
@@ -284,7 +294,7 @@ public sealed class HistoryStore {
     }
 
     private void Publish() {
-        published = [.. entries];
+        published = [.. entries.Where(e => !IsTooShort(e.DurationSeconds))];
         days = new BattleDays(published, TimeZoneInfo.Local);
         Interlocked.Increment(ref version);
     }
