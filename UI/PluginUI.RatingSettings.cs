@@ -869,33 +869,41 @@ namespace PfPresets
 
         // ── The row every setting is ──────────────────────────────
         //
-        // THE SETTINGS MOCKUP'S ROW, AND EVERY SETTING IS ONE: 48px, the name in white on the left
+        // THE SETTINGS MOCKUP'S ROW, AND EVERY SETTING IS ONE: 48px or more, the name in white on the left
         // with a round info button after it that opens the explanation on a darker panel under the
         // row, the control at the right edge, and a hairline across the whole card between rows.
         // The switch, the stepper, the menu, the swatches and the rest differ only in what sits on
         // the right.
 
-        private readonly record struct SettingsRow(Vector2 Min, float CentreY, float Width, bool Open, string Key, string Help);
+        private readonly record struct SettingsRow(Vector2 Min, float Height, float Width, bool Open, string Key, string Help)
+        {
+            public float CentreY => Min.Y + Height * 0.5f;
+        }
 
         /// <summary>Starts a row: the name and its info button. <paramref name="rightReserve"/> is
-        /// the room the control on the right takes, so the name is fitted short of it.</summary>
+        /// the room the control on the right takes: a name that would reach it goes on to a second line,
+        /// and the row grows with it.</summary>
         private SettingsRow BeginSettingsRow(string label, string help, float rightReserve)
         {
             const float info = 20f;
             var dl = ImGui.GetWindowDrawList();
             float width = SettingsContentWidth();
             Vector2 min = ImGui.GetCursorScreenPos();
-            float cy = min.Y + SettingRowHeight * 0.5f;
             bool open = settingsHelpOpen.Contains(label);
 
-            string shown;
-            float labelW;
+            float labelW = 0f, height, cy;
             using (UiBodyFont.Push())
             {
-                float lh = ImGui.GetTextLineHeight();
-                shown = Fit(label, MathF.Max(40f, width - rightReserve - info - 24f));
-                labelW = ImGui.CalcTextSize(shown).X;
-                dl.AddText(new Vector2(min.X, cy - lh * 0.5f), ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 1)), shown);
+                float lh = ImGui.GetTextLineHeight() + 1f;
+                List<string> lines = WrapToWidth(label, MathF.Max(40f, width - rightReserve - info - 20f));
+                height = MathF.Max(SettingRowHeight, lines.Count * lh + 18f);
+                cy = min.Y + height * 0.5f;
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    labelW = MathF.Max(labelW, ImGui.CalcTextSize(lines[i]).X);
+                    dl.AddText(new Vector2(min.X, cy + (i - lines.Count * 0.5f) * lh),
+                        ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 1)), lines[i]);
+                }
             }
 
             if (help.Length > 0)
@@ -915,14 +923,14 @@ namespace PfPresets
             }
 
             ImGui.SetCursorScreenPos(min);
-            return new SettingsRow(min, cy, width, open, label, help);
+            return new SettingsRow(min, height, width, open, label, help);
         }
 
         /// <summary>Ends a row: its explanation when open, the hairline, and the cursor past it.</summary>
         private void EndSettingsRow(SettingsRow row, bool last)
         {
             var dl = ImGui.GetWindowDrawList();
-            float bottom = row.Min.Y + SettingRowHeight;
+            float bottom = row.Min.Y + row.Height;
 
             if (row.Open && row.Help.Length > 0)
             {
@@ -966,7 +974,7 @@ namespace PfPresets
 
             float valueW;
             using (UiBodyFont.Push())
-                valueW = options.Max(o => ImGui.CalcTextSize(o).X) + 28f;
+                valueW = ImGui.CalcTextSize(options[value]).X + 34f;
             var row = BeginSettingsRow(label, help, valueW);
             var dl = ImGui.GetWindowDrawList();
 
@@ -1008,7 +1016,7 @@ namespace PfPresets
             // not keep one placed by hand on the screen, and what runs off it cannot be reached.
             const float maxH = 330f;
             var viewport = ImGui.GetMainViewport();
-            bool up = bMin.Y + bSize.Y + 4f + MathF.Min(options.Length * 30f + 16f, maxH) > viewport.Pos.Y + viewport.Size.Y;
+            bool up = bMin.Y + bSize.Y + 4f + MathF.Min(options.Length * 34f + 16f, maxH) > viewport.Pos.Y + viewport.Size.Y;
             ImGui.SetNextWindowPos(bMin + new Vector2(boxW, up ? -4f : bSize.Y + 4f), ImGuiCond.Always, new Vector2(1f, up ? 1f : 0f));
             ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, maxH));
             PushIosMenuStyle();
@@ -1037,7 +1045,7 @@ namespace PfPresets
         {
             float fit = IosSegmentedFitWidth(options, SettingsContentWidth() * 0.62f);
             var row = BeginSettingsRow(label, help, fit);
-            ImGui.SetCursorScreenPos(new Vector2(row.Min.X + row.Width - fit, row.CentreY - 15f));
+            ImGui.SetCursorScreenPos(new Vector2(row.Min.X + row.Width - fit, row.CentreY - 17f));
             bool changed = DrawIosSegmented(id, options, ref value, fit);
             EndSettingsRow(row, last);
             return changed;
@@ -1117,7 +1125,7 @@ namespace PfPresets
             var dl = ImGui.GetWindowDrawList();
 
             // The whole row toggles; the info button, submitted first, keeps its own clicks.
-            bool rowClicked = ImGui.InvisibleButton($"##setrow{label}", new Vector2(row.Width, SettingRowHeight));
+            bool rowClicked = ImGui.InvisibleButton($"##setrow{label}", new Vector2(row.Width, row.Height));
             if (ImGui.IsItemHovered())
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
 

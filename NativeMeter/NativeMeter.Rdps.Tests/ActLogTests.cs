@@ -171,6 +171,20 @@ public sealed class ActLogTests : IDisposable {
         Assert.Equal(added ? 1 : 0, Import(Pull().Wipe()).Added);
     }
 
+    [Theory]
+    [InlineData(true)]   // it came from this log
+    [InlineData(false)]  // the meter had recorded it itself, by a clock two seconds off
+    public void ABattleThatWasErasedDoesNotComeBack(bool fromLog) {
+        var log = Pull(Pull().Wipe().After(20)).Wipe();
+        if (fromLog) Import(log);
+        else Import(Pull(new FakeLog { Now = new FakeLog().Now.AddSeconds(2) }.Start().After(5)).Wipe()); // stands in for it
+        new HistoryStore(dir).Erase([History[0].Id]);
+
+        var again = Import(log);
+        Assert.Equal(fromLog ? (0, 2) : (1, 1), (again.Added, again.Known));
+        Assert.Single(History);
+    }
+
     [Fact]
     public void AFightStillGoingOnIsLeftForLater() {
         var log = Pull(Pull().Wipe().After(20));

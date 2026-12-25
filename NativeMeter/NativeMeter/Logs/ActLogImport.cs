@@ -20,7 +20,7 @@ public sealed class ActLogImport(HistoryStore store, IGameText text, Func<uint, 
     public double Progress { get; private set; }
     public int Added { get; private set; }
 
-    /// <summary>Battles that were there before.</summary>
+    /// <summary>Battles that were there before, and ones the player has erased.</summary>
     public int Known { get; private set; }
 
     /// <param name="growing">The log is still being written, so a fight that goes on at its end isn't over.</param>
@@ -62,11 +62,12 @@ public sealed class ActLogImport(HistoryStore store, IGameText text, Func<uint, 
     }
 
     /// <summary>
-    /// Whether the history has this fight: from a log, or because the meter was there itself. Then it is in the same duty,
-    /// with one of the same players, and at the same time for at least half of the shorter of the two.
+    /// Whether the history has this fight, or had it until the player erased it: from a log, or because the meter was
+    /// there itself. Then it is in the same duty, with one of the same players, and at the same time for at least half of
+    /// the shorter of the two.
     /// </summary>
     // shortcut: goes by the computer's clock against the server's; one that is off by half a fight makes it a new battle.
-    private bool IsKnown(EncounterSummary fight, MeterSnapshot model) => store.Entries.Any(e => {
+    private bool IsKnown(EncounterSummary fight, MeterSnapshot model) => store.IsErased(fight.StartUtc) || store.Entries.Any(e => {
         if (e.Id == HistoryStore.LogId(fight.StartUtc)) return true;
         var from = e.StartUtc > fight.StartUtc ? e.StartUtc : fight.StartUtc;
         var to = e.StartUtc.AddSeconds(e.DurationSeconds) is var end && end < fight.EndUtc ? end : fight.EndUtc;

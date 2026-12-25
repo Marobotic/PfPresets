@@ -167,7 +167,7 @@ namespace PfPresets
         // ══════════════════════════════════════════════════════════
         //
         // Three choices, and the default is the plugin's own for one reason: it is the only one of
-        // the three that is guaranteed to draw every name. Roboto is merged with the game's Axis
+        // the three that is guaranteed to draw every name. Inter is merged with the game's Axis
         // for everything Latin does not cover (see PluginUI.Fonts.cs), so a name built out of Greek
         // letters and fullwidth brackets - which is an ordinary FFXIV name - comes out right.
         //
@@ -185,7 +185,7 @@ namespace PfPresets
 
         internal static readonly string[] AnnounceFaceLabels =
         {
-            "Plugin (Roboto)",
+            "Plugin (Inter)",
             "Game (Axis)",
             "Game (Jupiter)",
         };
@@ -195,7 +195,7 @@ namespace PfPresets
         ///
         /// THIS WAS ONE SLOT THAT GOT THROWN AWAY AND REBUILT whenever the setting moved. Changing
         /// the typeface is a click, and every click disposed the lot - including the two that have
-        /// nothing to do with which family is chosen: Roboto is the fallback whichever face wins,
+        /// nothing to do with which family is chosen: Inter is the fallback whichever face wins,
         /// and the heart and the close are icons.
         ///
         /// A disposed handle is not a handle that draws differently, it is a handle that does not
@@ -213,7 +213,7 @@ namespace PfPresets
         /// <summary>The heart and the close, at a size that sits with 18px text rather than at
         /// whatever Dalamud's shared icon handle happens to be.</summary>
         private IFontHandle AnnIconFont => IconFont(ref annIcon, AnnounceIconPx);
-        private const float AnnounceIconPx = 13f;
+        private const float AnnounceIconPx = 15f;
 
         // ── Getting the face ready BEFORE it is needed ────────────
         //
@@ -221,7 +221,7 @@ namespace PfPresets
         // asynchronously: asking for one starts a job and hands back something not yet usable, and
         // until it is ready every draw falls through to the plugin's own face. Because the handles
         // were only ever asked for at the moment of drawing, the first announcement of a session
-        // drew its first frames in Roboto and then swapped to Jupiter mid-flight - a notice that
+        // drew its first frames in Inter and then swapped to Jupiter mid-flight - a notice that
         // changes typeface while you are reading it, which is about the most distracting thing a
         // one-line notice can do.
         //
@@ -237,7 +237,7 @@ namespace PfPresets
         //          including on the very first frames after a plugin reload.
         //
         // With a give-up, because a handle that never builds must not silence the feature forever -
-        // after a few seconds the fallback is accepted and the announcement goes ahead in Roboto.
+        // after a few seconds the fallback is accepted and the announcement goes ahead in Inter.
 
         private DateTime annFontsAskedAt = DateTime.MinValue;
         private static readonly TimeSpan AnnounceFontGiveUp = TimeSpan.FromSeconds(6);
@@ -297,11 +297,11 @@ namespace PfPresets
         /// <summary>The plugin's own face at the announcement's size. Always available, and the
         /// fallback for everything the display face cannot draw.</summary>
         private IFontHandle AnnPluginFont
-            => Font(ref annTextPlugin, AnnounceTextPx, FontWeight.SemiBold);
+            => Font(ref annTextPlugin, AnnounceTextPx / LineOfSize, FontWeight.SemiBold);
 
         /// <summary>One of the two game faces at the announcement's size, built on first ask and
         /// kept for good. Null when the atlas will not give us one, which every caller reads as
-        /// "draw it in Roboto".</summary>
+        /// "draw it in Inter".</summary>
         private IFontHandle? AnnounceGameFace(int face)
         {
             ref IFontHandle? slot = ref face == AnnounceFaceJupiter
@@ -344,7 +344,7 @@ namespace PfPresets
         /// Guarded rather than trusted. A game font handle that is not ready does not draw at the
         /// size that was asked for - it falls back to Dalamud's own default at about 12px, which is
         /// how a 26px announcement comes out smaller than the words beside it. So a handle is only
-        /// used once it says it is ready, and Roboto draws in the meantime.
+        /// used once it says it is ready, and Inter draws in the meantime.
         ///
         /// Reads the SETTING, not a copy of it taken when something was last built. There is
         /// nothing left to keep in step: all three handles exist from load, and this picks one.

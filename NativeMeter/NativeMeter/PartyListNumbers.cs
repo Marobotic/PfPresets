@@ -19,7 +19,7 @@ using NativeMeter.Ui;
 namespace NativeMeter;
 
 /// <summary>
-/// Adds one rDPS number per _PartyList member, in the HP value's font (MiedingerMed 12, white,
+/// Adds one rDPS number per _PartyList member, in the HP value's font (MiedingerMed, white,
 /// blue edge colour 36). Each number is a sibling placed right after that member's component node
 /// (same parent, so it scales with the party list) and follows the member's position and visibility
 /// on every refresh. It is deliberately NOT put inside the member component: adding to and removing
@@ -31,14 +31,14 @@ namespace NativeMeter;
 /// zone change).
 /// </summary>
 /// <remarks>
-/// Placement: member-local x -50..8, left of the job icon (which starts at x=12) and the enmity
+/// Placement: member-local x -68..8 at most, left of the job icon (which starts at x=12) and the enmity
 /// bar under it (x=21). Nothing in the native layout sits there.
 /// </remarks>
 public sealed class PartyListNumbers : IAsyncDisposable {
     private const int MaxMembers = 8;
     private const uint InvalidEntityId = 0xE0000000;
-    private static readonly Vector2 NumberPosition = new(-50.0f, 29.0f);
-    private static readonly Vector2 NumberSize = new(58.0f, 22.0f);
+    private static readonly Vector2 NumberPosition = new(-68.0f, 28.0f);
+    private static readonly Vector2 NumberSize = new(76.0f, 22.0f);
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan ErrorLogInterval = TimeSpan.FromSeconds(30);
 
@@ -84,7 +84,7 @@ public sealed class PartyListNumbers : IAsyncDisposable {
                 Position = new Vector2(owner->X, owner->Y) + NumberPosition,
                 Size = NumberSize,
                 FontType = FontType.MiedingerMed,
-                FontSize = 12,
+                FontSize = Native.SmallestText,
                 AlignmentType = AlignmentType.Right,
                 TextColor = ColorHelper.GetColor(Native.ColorWhite),
                 TextOutlineColor = ColorHelper.GetColor(Native.ColorPartyEdge),

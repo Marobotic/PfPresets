@@ -64,13 +64,14 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     public async Task LoadAsync() {
         await KamiToolKitLibrary.InitializeAsync(PluginInterface, "NativeMeter");
 
+        // Every finished battle is kept on disk (history/), across sessions. Read before the game's thread is needed.
+        var history = new Data.HistoryStore(System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history"));
+
         // Capture + rDPS first, on the framework thread (hooks and game data).
         await Framework.RunOnFrameworkThread(() => {
             var text = new GameText(DataManager);
             tracker = new CombatTracker(GameInterop, Framework, ObjectTable, PartyList, ClientState, Condition, DutyState, DataManager, Log);
             tracker.Enable();
-            // Every finished battle is kept on disk (history/), across sessions.
-            var history = new Data.HistoryStore(System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history"));
             live = new LiveMeter(tracker, text, Log, PluginInterface.GetPluginConfigDirectory(), history,
                 () => ObjectTable.LocalPlayer?.Name.TextValue ?? string.Empty);
             logs = new ActLogs(tracker, history, text, config, ObjectTable, ClientState, Condition, Log, PluginInterface.ConfigFile.DirectoryName!);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 
 namespace NativeMeter.Data;
 
@@ -65,8 +66,10 @@ public sealed record MeterSnapshot {
     public string Subtitle { get; init; } = "";
     public required double DurationSeconds { get; init; }
     public required IReadOnlyList<MeterPlayer> Players { get; init; }
-    /// <summary>"2 / 5": which recorded pull is shown; empty before the first pull.</summary>
+    /// <summary>"3 / 12": which of its day's battles is shown; empty before the first pull.</summary>
     public required string PickerLabel { get; init; }
+    /// <summary>"Today", "Dec 24": the day of the battle shown.</summary>
+    [JsonIgnore] public string PickerDay { get; init; } = "";
     /// <summary>A PvP match: both teams are in <see cref="Players"/>, values are match totals, no rDPS.</summary>
     public bool IsPvP { get; init; }
     /// <summary>True while the encounter shown is still running.</summary>
@@ -160,9 +163,15 @@ public interface IMeterSource {
     void Previous();
     void Next();
 
-    /// <summary>Every saved battle, oldest first, and a number that changes when the list does.</summary>
-    IReadOnlyList<HistoryEntry> History => [];
+    /// <summary>Every saved battle, by the player's own days, and a number that changes when the list does.</summary>
+    BattleDays Days => BattleDays.Empty;
     long HistoryVersion => 0;
+
+    /// <summary>Takes over what another game client saved or erased since. Works in the background.</summary>
+    void RefreshHistory() { }
+
+    /// <summary>Erases saved battles for good, in the background. A task that fails has erased nothing.</summary>
+    Task Erase(IReadOnlyCollection<string> ids) => Task.CompletedTask;
 
     /// <summary>The saved battle the window currently shows, if any.</summary>
     string? ShownHistoryId => null;

@@ -119,12 +119,12 @@ namespace PfPresets
             var dl = ImGui.GetWindowDrawList();
             Vector2 headingPos = ImGui.GetCursorScreenPos();
 
-            // Heading left, tally right, on one line - the same tracked caps as every other heading
+            // Heading left, tally right, on one line - the same caption as every other heading
             // in the plugin.
             using (UiCaptionFont.Push())
             {
                 float lineH = ImGui.GetTextLineHeight();
-                DrawTrackedCaps(dl, headingPos, section.Label, FbSlate400);
+                DrawCaption(dl, headingPos, section.Label, FbSlate400);
 
                 string tally = $"{section.Cleared} / {section.Total}";
                 float tallyW = ImGui.CalcTextSize(tally).X;

@@ -130,10 +130,10 @@ namespace PfPresets
         private IFontHandle? onbPreviewPlugin, onbPreviewAxis, onbPreviewJupiter;
 
         /// <summary>The welcome and the summary headline, 40px.</summary>
-        private IFontHandle OnbDisplay => Font(ref onbDisplayFont, 40f, FontWeight.SemiBold, userText: false);
+        private IFontHandle OnbDisplay => Font(ref onbDisplayFont, 33f, FontWeight.SemiBold, userText: false);
 
         /// <summary>A step's headline, 32px.</summary>
-        private IFontHandle OnbTitle => Font(ref onbTitleFont, 32f, FontWeight.SemiBold, userText: false);
+        private IFontHandle OnbTitle => Font(ref onbTitleFont, 26f, FontWeight.SemiBold, userText: false);
 
         /// <summary>The sentence under a 40px headline. A step down from the headline and a step up
         /// from body copy, because it is the only line on those two pages.</summary>
@@ -142,23 +142,23 @@ namespace PfPresets
         private IFontHandle OnbCard => Font(ref onbCardFont, 15f, FontWeight.SemiBold, userText: false);
         private IFontHandle OnbBody => Font(ref onbBodyFont, 14f, userText: false);
         private IFontHandle OnbBodyBold => Font(ref onbBodyBoldFont, 14f, FontWeight.SemiBold, userText: false);
-        private IFontHandle OnbSmall => Font(ref onbSmallFont, 13f);
-        private IFontHandle OnbSmallBold => Font(ref onbSmallBoldFont, 13f, FontWeight.SemiBold);
-        private IFontHandle OnbTiny => Font(ref onbTinyFont, 12f, userText: false);
+        private IFontHandle OnbSmall => Font(ref onbSmallFont, 14f);
+        private IFontHandle OnbSmallBold => Font(ref onbSmallBoldFont, 14f, FontWeight.SemiBold);
+        private IFontHandle OnbTiny => Font(ref onbTinyFont, 14f, userText: false);
 
         /// <summary>The weighted score on the sample profile, at 54px.
         ///
         /// NO GAME GLYPHS. Dalamud carries the game's face at five sizes and 54 is not one of them,
-        /// and a handle that fails to build does not fall back to Roboto at the size asked for - it
+        /// and a handle that fails to build does not fall back to Inter at the size asked for - it
         /// falls back to Dalamud's default, about 12px. A figure needs no fallback face anyway.
         /// </summary>
         private IFontHandle OnbScore
-            => Font(ref onbScoreFont, 54f, FontWeight.SemiBold, userText: false, gameGlyphs: false);
+            => Font(ref onbScoreFont, 45f, FontWeight.SemiBold, userText: false, gameGlyphs: false);
 
         /// <summary>A name in the sample clears feed. Sixteen and regular, which is what a name is
         /// in the real feed - the one place in this file that draws something shaped like content
         /// rather than like a label.</summary>
-        private IFontHandle OnbFeedName => Font(ref onbFeedNameFont, 16f);
+        private IFontHandle OnbFeedName => Font(ref onbFeedNameFont, 15f);
 
         private void DisposeOnboardingFonts()
         {
@@ -672,42 +672,18 @@ namespace PfPresets
                 ImDrawFlags.None, 1f);
         }
 
-        /// <summary>
-        /// STEP n OF m, tracked out.
-        ///
-        /// ImGui has no letter-spacing, so it is drawn a character at a time with the advance added
-        /// by hand. Worth the loop for one string per page: at 11px, small caps with no tracking
-        /// read as a squashed word rather than as a label.
-        /// </summary>
+        /// <summary>"Step 2 of 7", over the title of every step.</summary>
         private float OnbStepLabel(ImDrawListPtr dl, Vector2 at)
         {
             var seq = OnboardingSequence;
             int index = Array.IndexOf(seq, onboardingStep);
-            string text = $"STEP {Math.Max(0, index) + 1} OF {seq.Length}";
+            string text = $"Step {Math.Max(0, index) + 1} of {seq.Length}";
 
             using (UiLabelFont.Push())
             {
-                OnbTracked(dl, text, at, Faint, 1.8f);
+                OnbText(dl, at, Faint, text);
                 return ImGui.GetTextLineHeight();
             }
-        }
-
-        /// <summary>Draws a run with extra space between the characters, and returns where it
-        /// ended.</summary>
-        private static float OnbTracked(ImDrawListPtr dl, string text, Vector2 at, Vector4 colour,
-            float tracking)
-        {
-            uint col = ImGui.ColorConvertFloat4ToU32(colour);
-            float x = at.X;
-
-            foreach (char ch in text)
-            {
-                string one = ch.ToString();
-                OnbText(dl, new Vector2(x, at.Y), col, one);
-                x += ImGui.CalcTextSize(one).X + tracking;
-            }
-
-            return x - tracking;
         }
 
         /// <summary>
@@ -815,7 +791,7 @@ namespace PfPresets
             }
         }
 
-        private const float OnbIconSmallPx = 12f;
+        private const float OnbIconSmallPx = 14f;
         private const float OnbIconMidPx = 17f;
         private const float OnbIconLargePx = 22f;
 

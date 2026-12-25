@@ -606,9 +606,12 @@ namespace PfPresets
         /// <summary>Short names for the three faces. The Settings labels say which is the plugin's
         /// and which are the game's, which is the right thing to say there and too long for three
         /// segments in a 324px track.</summary>
-        private static readonly string[] OnbFaceLabels = { "Roboto", "Axis", "Jupiter" };
+        private static readonly string[] OnbFaceLabels = { "Inter", "Axis", "Jupiter" };
 
         private const float OnbToggleRowH = 62f;
+
+        /// <summary>What is kept under the announcement preview for its two lines of hint.</summary>
+        private const float OnbHintRoom = 80f;
 
         /// <summary>
         /// The face the preview line is set in, following the typeface control.
@@ -616,7 +619,7 @@ namespace PfPresets
         /// FIFTEEN PIXELS, NOT THE ANNOUNCEMENT'S OWN SIZE. The preview is a scaled-down picture of
         /// a screen, and at the real size the sentence is half again wider than the panel it has to
         /// sit in. Both game faces resolve to a cut LARGER than 15 and come down to it, which is a
-        /// reduction rather than an enlargement and stays sharp; Roboto is built at exactly the
+        /// reduction rather than an enlargement and stays sharp; Inter is built at exactly the
         /// size asked for, as everything else in this run is.
         ///
         /// ALL THREE ARE HELD AT ONCE, and none is ever thrown away. The first version built one
@@ -666,7 +669,7 @@ namespace PfPresets
                     : GameFontFamily.Axis;
 
                 slot = pluginInterface.UiBuilder.FontAtlas
-                    .NewGameFontHandle(new GameFontStyle(family, OnbPreviewFacePx));
+                    .NewGameFontHandle(new GameFontStyle(family, MathF.Round(OnbPreviewFacePx * LineOfSize)));
             }
             catch (Exception)
             {
@@ -844,13 +847,12 @@ namespace PfPresets
             OnbPanel(dl, box, out Vector2 pMin, out Vector2 pMax);
 
             using (UiLabelFont.Push())
-                OnbTracked(dl, "PREVIEW - OVER YOUR GAME",
-                    new Vector2(pMin.X + 24f, pMin.Y + 24f), Faint, 1.1f);
+                OnbText(dl, new Vector2(pMin.X + 24f, pMin.Y + 24f), Faint, "Preview - over your game");
 
             // Sixteen either side rather than twenty-four: the line inside has to hold a name, a
             // verb, a fight and two buttons in one row, and the panel is 454px wide to begin with.
             var gMin = OnbSnap(new Vector2(pMin.X + 16f, pMin.Y + 60f));
-            var gMax = OnbSnap(new Vector2(pMax.X - 16f, pMax.Y - 24f - 34f));
+            var gMax = OnbSnap(new Vector2(pMax.X - 16f, pMax.Y - OnbHintRoom));
 
             dl.AddRectFilled(gMin, gMax, ImGui.ColorConvertFloat4ToU32(ColorFromHex("#0b0d12")), 14f);
             dl.AddRect(gMin, gMax, ImGui.ColorConvertFloat4ToU32(ColorFromHex("#ffffff0f")), 14f,
@@ -915,7 +917,7 @@ namespace PfPresets
             // and the first thing dropped if the line will not fit the preview.
             //
             // The three faces are not the same width, and Jupiter is a display face that runs
-            // noticeably wider than Roboto at the same size. Rather than pick a sample short enough
+            // noticeably wider than Inter at the same size. Rather than pick a sample short enough
             // for the widest of them and leave the other two looking sparse, the line is measured
             // and the art comes off when it has to. Nothing that carries meaning is ever dropped:
             // the sentence and the buttons are what the step is about.
@@ -987,7 +989,7 @@ namespace PfPresets
                       + "and heart it.";
 
             using (OnbTiny.Push())
-                OnbWrapped(dl, hint, new Vector2(pMin.X + 24f, pMax.Y - 24f - 24f),
+                OnbWrapped(dl, hint, new Vector2(pMin.X + 24f, pMax.Y - OnbHintRoom + 14f),
                     OnbPanelW - 48f, Faint, ImGui.GetTextLineHeight() * 1.35f);
         }
 
@@ -1167,8 +1169,8 @@ namespace PfPresets
                 ImGui.ColorConvertFloat4ToU32(RuleHair), 1f);
             ny += 12f;
 
-            OnbClearBand(dl, cardX, cardW, ny, "ultimate", "ULTIMATE", "3 / 7", ultimates);
-            OnbClearBand(dl, cardX, cardW, ny + bandOneH + 12f, "savage", "CURRENT SAVAGE TIER",
+            OnbClearBand(dl, cardX, cardW, ny, "ultimate", "Ultimate", "3 / 7", ultimates);
+            OnbClearBand(dl, cardX, cardW, ny + bandOneH + 12f, "savage", "Current Savage tier",
                 "4 / 5", savages);
         }
 
@@ -1195,7 +1197,7 @@ namespace PfPresets
 
             using (OnbTiny.Push())
             {
-                OnbTracked(dl, heading, new Vector2(cardX + 14f, y), Dim, 1f);
+                OnbText(dl, new Vector2(cardX + 14f, y), Dim, heading);
                 Vector2 cs = ImGui.CalcTextSize(count);
                 OnbText(dl, new Vector2(cardX + cardW - 14f - cs.X, y), Faint, count);
                 headH = cs.Y;
@@ -1483,7 +1485,7 @@ namespace PfPresets
 
             OnbClearPost(dl, new Vector2(feedX, top), postW, "ultimate", "fru",
                 OnbSampleFeedJobOne, OnbNameFeed, "Odin", "Futures Rewritten (Ultimate)",
-                "FIRST CLEAR", badgeFilled: true, "Today 23:41", "128", hearted: true);
+                "First clear", badgeFilled: true, "Today 23:41", "128", hearted: true);
         }
 
         /// <param name="sectionKey">"ultimate" or "savage": which glyph stands in when the fight has
@@ -1555,21 +1557,21 @@ namespace PfPresets
             // ── the kind and the clock, as one stack centred on the same body ──
             using (UiLabelFont.Push())
             {
-                const float chipH = 19f;
+                const float chipH = ChipHeight;
                 float stackTop = centreY - (chipH + 6f + smallH) * 0.5f;
-                float bw = ImGui.CalcTextSize(badge).X + 12f;
+                float bw = ImGui.CalcTextSize(badge).X + ChipPadX * 2f;
                 var bAt = new Vector2(max.X - 14f - bw, stackTop);
 
                 if (badgeFilled)
                 {
-                    OnbChip(dl, bAt, badge, Accent, OnAccent, chipH, 6f, Radius.Chip);
+                    OnbChip(dl, bAt, badge, Accent, OnAccent, chipH, ChipPadX, Radius.Chip);
                 }
                 else
                 {
                     dl.AddRect(bAt, bAt + new Vector2(bw, chipH),
                         ImGui.ColorConvertFloat4ToU32(BorderControl), Radius.Chip, ImDrawFlags.None,
                         1f);
-                    OnbText(dl, new Vector2(bAt.X + 6f, bAt.Y + (chipH - smallH) * 0.5f), Dim,
+                    OnbText(dl, new Vector2(bAt.X + ChipPadX, bAt.Y + (chipH - smallH) * 0.5f), Dim,
                         badge);
                 }
 
@@ -1644,7 +1646,7 @@ namespace PfPresets
             // ── the preset row ──
             OnbPanel(dl, box, out Vector2 pMin, out _);
 
-            const float cardW = 380f, cardH = 230f;
+            const float cardW = 380f, cardH = 280f;
             float cardX = MathF.Round(pMin.X + (OnbPanelW - cardW) * 0.5f);
             float cardY = MathF.Round(pMin.Y + (OnbContentH - cardH) * 0.5f);
 
@@ -1672,12 +1674,12 @@ namespace PfPresets
             float chipX = tx;
             using (UiLabelFont.Push())
             {
-                chipX += OnbChip(dl, new Vector2(chipX, cardY + 54f), "Duty Completion",
-                    AccentAlpha(0.18f), Accent, 17f, 6f, Radius.Chip) + 6f;
-                chipX += OnbChip(dl, new Vector2(chipX, cardY + 54f), "24 players",
-                    ColorFromHex("#a8a8ad26"), Dim, 17f, 6f, Radius.Chip) + 6f;
-                OnbChip(dl, new Vector2(chipX, cardY + 54f), "EN",
-                    ColorFromHex("#a8a8ad26"), Dim, 17f, 6f, Radius.Chip);
+                chipX += OnbChip(dl, new Vector2(chipX, cardY + 60f), "Duty Completion",
+                    AccentAlpha(0.18f), Accent, ChipHeight, ChipPadX, Radius.Chip) + 6f;
+                chipX += OnbChip(dl, new Vector2(chipX, cardY + 60f), "24 players",
+                    ColorFromHex("#a8a8ad26"), Dim, ChipHeight, ChipPadX, Radius.Chip) + 6f;
+                OnbChip(dl, new Vector2(chipX, cardY + 60f), "EN",
+                    ColorFromHex("#a8a8ad26"), Dim, ChipHeight, ChipPadX, Radius.Chip);
             }
 
             // THE SEAT STRIP, WITH THE GAME'S OWN MARKS ON IT.
@@ -1699,7 +1701,7 @@ namespace PfPresets
                 (0u, IconRoleDps, RoleFree),
             };
 
-            float seatY = cardY + 82f;
+            float seatY = cardY + 96f;
 
             for (int i = 0; i < seats.Length; i++)
             {
@@ -1735,10 +1737,11 @@ namespace PfPresets
                 ImGui.ColorConvertFloat4ToU32(Raised), Radius.Small);
 
             using (UiLabelFont.Push())
-                OnbTracked(dl, "COMMENT", new Vector2(cardX + 26f, commentY + 12f), Dim, 0.9f);
+                OnbText(dl, new Vector2(cardX + 26f, commentY + 12f), Dim, "Comment");
 
             using (OnbSmall.Push())
-                OnbText(dl, new Vector2(cardX + 26f, commentY + 28f), Ink, "Jeuno farm, all welcome. Chest rules in party chat.");
+                OnbWrapped(dl, "Jeuno farm, all welcome. Chest rules in party chat.",
+                    new Vector2(cardX + 26f, commentY + 33f), cardW - 52f, Ink, ImGui.GetTextLineHeight() + 1f);
         }
 
         // ══════════════════════════════════════════════════════════

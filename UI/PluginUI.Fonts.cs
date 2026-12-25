@@ -60,8 +60,8 @@ namespace PfPresets
                 return slot;
 
             string name = weight == FontWeight.SemiBold
-                ? "PfPresets.Data.Fonts.Roboto-SemiBold.ttf"
-                : "PfPresets.Data.Fonts.Roboto-Regular.ttf";
+                ? "PfPresets.Data.Fonts.Inter-SemiBold.ttf"
+                : "PfPresets.Data.Fonts.Inter-Regular.ttf";
 
             using var stream = typeof(PluginUI).Assembly.GetManifestResourceStream(name)
                 ?? throw new InvalidOperationException($"{name} missing from the assembly.");
@@ -72,18 +72,18 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// Everything the plugin has to draw that Roboto has no glyph for, borrowed from the
+        /// Everything the plugin has to draw that Inter has no glyph for, borrowed from the
         /// game's own face.
         ///
         /// THIS IS WHY PRESET COMMENTS WERE FULL OF QUESTION MARKS. A comment like
         /// "†Θmεηs† 【】Mαlßoro" is ordinary in a Party Finder listing - people build names out of
         /// Greek letters, daggers, fullwidth capitals and CJK brackets because the game lets them.
-        /// Roboto is a Latin face and has none of that, so every one of those characters came out
+        /// Inter is a Latin face and has none of that, so every one of those characters came out
         /// as a box. It looked like the text was being mangled, and the giveaway that it was not
         /// was the editor: the editor draws in ImGui's default font, which is the game's, and there
         /// the comment read perfectly.
         ///
-        /// Latin is deliberately absent. Roboto covers it, and merging over the top would replace
+        /// Latin is deliberately absent. Inter covers it, and merging over the top would replace
         /// glyphs of the plugin's own typeface with the game's for no reason.
         ///
         /// An ImGui glyph range: begin/end pairs, terminated by a zero.
@@ -105,7 +105,7 @@ namespace PfPresets
             0xFF00, 0xFFEF,  // Halfwidth and fullwidth forms
 
             // The auto-translate brackets, which are game glyphs rather than characters: they live
-            // in the private-use area and no ordinary font has them, Roboto included. A comment
+            // in the private-use area and no ordinary font has them, Inter included. A comment
             // carrying an auto-translate phrase draws its brackets instead of two empty boxes.
             CommentText.AutoTranslateOpen, CommentText.AutoTranslateClose,
 
@@ -128,42 +128,56 @@ namespace PfPresets
         /// <param name="userText">Whether this face ever draws something a player typed - a name,
         /// a comment, a world. If it does it needs the full fallback range; if it only ever draws
         /// the plugin's own words, it does not.</param>
-        /// <param name="gameGlyphs">Whether to merge the game's own face in behind Roboto for the
-        /// characters Roboto does not carry.
+        /// <param name="gameGlyphs">Whether to merge the game's own face in behind Inter for the
+        /// characters Inter does not carry.
         ///
         /// OFF FOR ANYTHING THAT IS ONLY EVER DIGITS. The game's Axis face exists at a fixed set of
         /// sizes, and asking for one it does not have is how a handle fails to build - and a handle
-        /// that fails to build does not fall back to Roboto at the size asked for, it falls back
+        /// that fails to build does not fall back to Inter at the size asked for, it falls back
         /// to Dalamud's default, about 12px. That is why a score set at 54 came out smaller than
-        /// the two words beside it. A number needs no fallback face: there is no digit Roboto is
+        /// the two words beside it. A number needs no fallback face: there is no digit Inter is
         /// missing.</param>
         /// <summary>The largest Axis face Dalamud carries. See the note inside <see cref="Font"/>.
         /// </summary>
         private const float MaxGameGlyphPx = 36f;
 
+        /// <summary>
+        /// Inter's line, from the top of its ascenders to the foot of its descenders, as a multiple
+        /// of its size.
+        ///
+        /// SIZES IN THIS PLUGIN ARE THE SIZE EVERYBODY ELSE MEANS, and ImGui's are not. It builds a
+        /// face so that this whole line is the number it was given, so "14" came out as letters of
+        /// about eleven and a half - and help text asked for at 11.5 as ten.
+        /// </summary>
+        private const float LineOfSize = 1.21f;
+
+        /// <summary>The smallest text the plugin draws. Anything asked for below it is built at it.</summary>
+        private const float MinTextPx = 14f;
+
         private IFontHandle Font(ref IFontHandle? slot, float px,
             FontWeight weight = FontWeight.Regular, bool userText = true, bool gameGlyphs = true)
         {
+            px = MathF.Round(MathF.Max(px, MinTextPx) * LineOfSize);
             slot ??= pluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(tk =>
                 tk.OnPreBuild(pre =>
                 {
                     var face = pre.AddFontFromMemory(
-                        Typeface(weight), new SafeFontConfig { SizePx = px }, "Roboto");
+                        Typeface(weight), new SafeFontConfig { SizePx = px }, "Inter");
 
                     // THE GAME FACE IS ASKED FOR AT A SIZE IT ACTUALLY HAS.
                     //
                     // Dalamud ships Axis at five sizes and no others: 9.6, 12, 14, 18 and 36. Ask
                     // for one that is not on that list - 54 for the score, 64 for a name somebody
                     // is trying out - and the request does not degrade, it fails, and a font handle
-                    // that fails to build does not fall back to Roboto at the size requested. It
+                    // that fails to build does not fall back to Inter at the size requested. It
                     // falls back to Dalamud's default, around 12px.
                     //
                     // Which is why raising a size and rebuilding appeared to change nothing: past
                     // 36 every one of these went to the same small default, so the number in the
                     // source and the text on screen stopped being connected at all.
                     //
-                    // Roboto still gets the exact size - it is what draws every Latin character
-                    // here. Only the fallback face, which exists for the characters Roboto has
+                    // Inter still gets the exact size - it is what draws every Latin character
+                    // here. Only the fallback face, which exists for the characters Inter has
                     // none of, is capped. A Japanese name in a 64px heading comes out at 36 rather
                     // than taking the whole heading down with it.
                     if (gameGlyphs)
@@ -212,10 +226,7 @@ namespace PfPresets
         /// A face added anywhere in the plugin belongs on this list. One that is left off still
         /// works; it just brings its flash back with it.
         ///
-        /// THE LIST IS EVERY HANDLE THIS PLUGIN OWNS. CommentFont is the one accessor deliberately
-        /// absent, and it is not an omission: it is Dalamud's own DefaultFontHandle, which we
-        /// borrow rather than build, so there is nothing here to warm. Anything else that turns up
-        /// missing from this list is a bug.
+        /// THE LIST IS EVERY HANDLE THIS PLUGIN OWNS. Anything that turns up missing from it is a bug.
         /// </summary>
         internal void PreloadFonts()
         {
@@ -225,7 +236,7 @@ namespace PfPresets
                 _ = UiPersonFont; _ = UiCaptionFont; _ = UiTitleFont; _ = UiHeadingFont;
                 _ = UiNameFont; _ = UiRowNameFont; _ = UiPillFont; _ = UiSegmentFont;
                 _ = UiBodyFont; _ = UiLabelFont; _ = UiHelpFont;
-                _ = UiIconSmall; _ = UiIconRow;
+                _ = UiIconSmall; _ = UiIconRow; _ = CommentFont;
 
                 // The onboarding's own faces. It is the first thing a new install sees, and the
                 // one surface with nothing before it to have warmed the atlas.

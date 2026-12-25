@@ -136,16 +136,12 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
-    <!-- Roboto (Apache 2.0), embedded for the profile card's score. Dalamud ships Noto and the
-         game fonts, neither of which is this, and the number is the one place the plugin sets
-         type large enough for the face to matter. -->
-    <!-- Two static cuts of Roboto, instanced from the variable file at wght 400 and 600.
-         ImGui renders a variable font at its default instance and nothing else, so a second
-         weight has to be a second file - and the plugin needs one: names and headings are set
-         semibold against regular body text, and faking that by drawing the same glyphs twice a
-         sub-pixel apart works at exactly one size. -->
-    <EmbeddedResource Include="Data\Fonts\Roboto-Regular.ttf" />
-    <EmbeddedResource Include="Data\Fonts\Roboto-SemiBold.ttf" />
+    <!-- Inter (OFL, see Data/Fonts/Inter-OFL.txt): the plugin's one face, in the two weights it
+         uses. ImGui draws a variable font at its default instance and nothing else, so a second
+         weight is a second file. -->
+    <EmbeddedResource Include="Data\Fonts\Inter-Regular.ttf" />
+    <EmbeddedResource Include="Data\Fonts\Inter-SemiBold.ttf" />
+    <None Update="Data\Fonts\Inter-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
 
     <!-- The three sites the profile card links out to, as their own marks. Embedded rather than
          fetched at runtime: the plugin makes no requests on its own account, and a card that

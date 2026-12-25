@@ -39,14 +39,14 @@ namespace PfPresets
         /// drawn in cannot drift apart.</summary>
         // Fifty-four. The digit reads as 34px of ink because this face sets its figures a little
         // under cap height - which is exactly the 34px the reference shows.
-        private const float ScorePx = 54f;
+        private const float ScorePx = 45f;
 
         /// <summary>The job mark beside a character's name on their card.</summary>
         private const float ProfileJobMarkSize = 26f;
 
         private IFontHandle ScoreFont =>
             Font(ref scoreFont, ScorePx, FontWeight.SemiBold, userText: false, gameGlyphs: false);
-        private IFontHandle LabelFont => Font(ref labelFont, 11f, FontWeight.SemiBold, userText: false);
+        private IFontHandle LabelFont => Font(ref labelFont, 14f, FontWeight.SemiBold, userText: false);
 
         /// <summary>
         /// An opted-out player's card: who they are, and the one sentence.
@@ -343,7 +343,7 @@ namespace PfPresets
         /// </summary>
         private void DrawProfileIdentity(CharacterIdentity who)
         {
-            // The same tracked caps as every other heading in the plugin, with the three places
+            // The same caption as every other heading in the plugin, with the three places
             // this character can be read sitting opposite as their own marks.
             //
             // They used to be three full-width buttons under the score, which gave opening a web
@@ -516,7 +516,7 @@ namespace PfPresets
             using (UiCaptionFont.Push())
             {
                 float lineH = ImGui.GetTextLineHeight();
-                float used = DrawTrackedCaps(dl, headingPos, "Seen recently in", FbSlate400);
+                float used = DrawCaption(dl, headingPos, "Seen recently in", FbSlate400);
                 ImGui.Dummy(new Vector2(used, lineH));
             }
 

@@ -463,10 +463,15 @@ namespace PfPresets
                     float rowTop = ImGui.GetCursorPosY();
                     float rowHeight = 0f;
 
+                    // One card of a pair that needs a line for the world gives both the height.
+                    bool tall = false;
+                    for (int c = 0; c < columns && i + c < posts.Count; c++)
+                        tall |= FeedWorldUnder(posts[i + c], cardWidth);
+
                     for (int c = 0; c < columns && i + c < posts.Count; c++)
                     {
                         ImGui.SetCursorPos(new Vector2(c * (cardWidth + FeedGap), rowTop));
-                        DrawAchievementCard(posts[i + c], cardWidth);
+                        DrawAchievementCard(posts[i + c], cardWidth, tall);
                         rowHeight = MathF.Max(rowHeight, ImGui.GetCursorPosY() - rowTop);
                     }
 
@@ -736,6 +741,30 @@ namespace PfPresets
             return hovered;
         }
 
+        /// <summary>What a card's text gets between the portrait and the chip and time on its
+        /// right.</summary>
+        private float FeedTextWidth(AchievementPost post, float width)
+        {
+            float whenW;
+            using (UiLabelFont.Push())
+                whenW = ImGui.CalcTextSize(LocalClearTime(post.ClearedAt)).X;
+            float chipW = string.IsNullOrEmpty(post.KindLabel) ? 0f : ChipWidth(post.KindLabel);
+
+            return Math.Max(60f, width - FeedCardPad * 3f - FeedIconSize - Math.Max(chipW, whenW) - FeedRightGutter);
+        }
+
+        /// <summary>Whether the world goes on a line of its own under the name: the two together
+        /// are wider than a phone's card leaves them.</summary>
+        private bool FeedWorldUnder(AchievementPost post, float width)
+        {
+            float w = 8f + (post.Job > 0 ? FeedJobIconSize + 7f : 0f);
+            using (UiRowNameFont.Push())
+                w += ImGui.CalcTextSize(DisplayName(post.Name)).X;
+            using (UiLabelFont.Push())
+                w += ImGui.CalcTextSize(post.World).X;
+            return w > FeedTextWidth(post, width);
+        }
+
         /// <summary>
         /// One clear.
         ///
@@ -744,7 +773,7 @@ namespace PfPresets
         /// measuring it does. The height is worked out first so the border can be drawn before the
         /// contents that sit on it.
         /// </summary>
-        private void DrawAchievementCard(AchievementPost post, float width)
+        private void DrawAchievementCard(AchievementPost post, float width, bool tall)
         {
             var dl = ImGui.GetWindowDrawList();
             Vector2 origin = ImGui.GetCursorScreenPos();
@@ -754,6 +783,9 @@ namespace PfPresets
                 lines = ImGui.GetTextLineHeight();
             using (UiBodyFont.Push())
                 lines += ImGui.GetTextLineHeight() + 4f;
+            if (tall)
+                using (UiLabelFont.Push())
+                    lines += ImGui.GetTextLineHeight() + 1f;
 
             float bodyHeight = Math.Max(FeedIconSize, lines) + FeedCardPad * 2f;
             float height = bodyHeight + FeedActionHeight + 1f;
@@ -921,7 +953,7 @@ namespace PfPresets
             float stackHeight = chipHeight + 6f + smallH;
             float stackTop = centreY - stackHeight * 0.5f;
 
-            float chipWidth = DrawKindChip(post, rightEdge, stackTop, chipHeight);
+            DrawKindChip(post, rightEdge, stackTop, chipHeight);
 
             using (UiLabelFont.Push())
                 dl.AddText(new Vector2(rightEdge - whenW, stackTop + chipHeight + 6f),
@@ -929,11 +961,11 @@ namespace PfPresets
 
             // ── The two text lines ──
             float textX = artMax.X + FeedCardPad;
-            float textRight = rightEdge - Math.Max(chipWidth, whenW) - FeedRightGutter;
-            float textWidth = Math.Max(60f, textRight - textX);
+            float textWidth = FeedTextWidth(post, width);
+            bool under = FeedWorldUnder(post, width);
 
             float lineGap = 4f;
-            float topY = centreY - (nameH + lineGap + fightH) * 0.5f;
+            float topY = centreY - (nameH + (under ? smallH + 1f : 0f) + lineGap + fightH) * 0.5f;
 
             // Line one: who, on what. The job belongs beside the person - it is a fact about them
             // that evening, not about the fight, and every party list in the game reads that way.
@@ -948,7 +980,7 @@ namespace PfPresets
                 nameX += FeedJobIconSize + 7f;
             }
 
-            float nameRoom = textWidth - (nameX - textX) - worldW - 10f;
+            float nameRoom = textWidth - (nameX - textX) - (under ? 0f : worldW + 8f);
 
             // Cut to fit and measured BEFORE the hot spot is placed, because the hot spot has to
             // be the width of the text actually drawn - a target sized to the untruncated name
@@ -959,12 +991,15 @@ namespace PfPresets
                 name = Truncate(shown, nameRoom);
                 nameW = ImGui.CalcTextSize(name).X;
             }
+            Vector2 worldAt = under
+                ? new Vector2(nameX, topY + nameH + 1f)
+                : new Vector2(nameX + nameW + 8f, topY + (nameH - smallH) * 0.5f);
 
             // The name and the world are one label about one person, so they are one target - a hot
             // spot that stops at the end of the name is a hot spot people miss.
             bool nameHot = FeedProfileHotspot(post, "name",
                 new Vector2(nameX, topY),
-                new Vector2(nameX + nameW + 8f + worldW, topY + nameH));
+                new Vector2(Math.Max(nameX + nameW, worldAt.X + worldW), Math.Max(topY + nameH, worldAt.Y + smallH)));
 
             using (UiRowNameFont.Push())
                 dl.AddText(new Vector2(nameX, topY),
@@ -978,14 +1013,14 @@ namespace PfPresets
                     ImGui.ColorConvertFloat4ToU32(Accent), 1f);
 
             using (UiLabelFont.Push())
-                dl.AddText(new Vector2(nameX + nameW + 8f, topY + (nameH - smallH) * 0.5f),
+                dl.AddText(worldAt,
                     ImGui.ColorConvertFloat4ToU32(nameHot ? Accent : Faint), post.World);
 
             // Line two: the fight, by the name people say out loud rather than its initials.
             using (UiBodyFont.Push())
             {
                 string title = Truncate(post.Title, textWidth);
-                dl.AddText(new Vector2(textX, topY + nameH + lineGap),
+                dl.AddText(new Vector2(textX, topY + nameH + (under ? smallH + 1f : 0f) + lineGap),
                     ImGui.ColorConvertFloat4ToU32(post.IsFirstClear ? Ink : Dim), title);
             }
         }

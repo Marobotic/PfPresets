@@ -207,7 +207,7 @@ namespace PfPresets
         /// <summary>Each switch's position through its slide, by id.</summary>
         private readonly System.Collections.Generic.Dictionary<string, float> switchAnim = new();
 
-        /// <summary>Small caps over a card, inset to the card's text - the Feedback tab's section
+        /// <summary>A caption over a card, inset to the card's text - the Feedback tab's section
         /// headings.</summary>
         private void DrawSectionCaption(string label, string? right = null)
         {
@@ -217,7 +217,7 @@ namespace PfPresets
             using (UiHelpFont.Push())
             {
                 float h = ImGui.GetTextLineHeight();
-                DrawTrackedCaps(dl, p + new Vector2(FbPad, 0f), label, FbSlate400);
+                DrawCaption(dl, p + new Vector2(FbPad, 0f), label, FbSlate400);
                 if (right != null)
                 {
                     float rw = ImGui.CalcTextSize(right).X;
@@ -266,7 +266,7 @@ namespace PfPresets
             ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, Radius.Card);
             ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 1f);
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6, 6));
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6, 2));
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6, 10));
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Radius.Small);
             ImGui.PushStyleVar(ImGuiStyleVar.SelectableTextAlign, new Vector2(0f, 0.5f));
         }
@@ -278,12 +278,12 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// One row of an iOS menu: a glyph and the label, 30px, a rounded highlight under the
+        /// One row of an iOS menu: a glyph and the label, 34px, a rounded highlight under the
         /// cursor; red for an action that destroys something. True when chosen - the popup closes.
         /// </summary>
         private bool IosMenuItem(string label, FontAwesomeIcon icon, bool destructive = false)
         {
-            const float rowH = 30f, glyph = 12f;
+            const float rowH = 34f, glyph = 14f;
             var dl = ImGui.GetWindowDrawList();
             Vector2 min = ImGui.GetCursorScreenPos();
             float w = MathF.Max(170f, ImGui.GetContentRegionAvail().X);
@@ -316,7 +316,7 @@ namespace PfPresets
         /// one. True when picked - the popup closes.</summary>
         private bool IosMenuCheckItem(string label, bool selected)
         {
-            const float rowH = 30f, check = 12f;
+            const float rowH = 34f, check = 14f;
             var dl = ImGui.GetWindowDrawList();
             Vector2 min = ImGui.GetCursorScreenPos();
             float labelW;
@@ -362,7 +362,7 @@ namespace PfPresets
         /// </summary>
         private bool DrawIosSegmented(string id, string[] options, ref int value, float width)
         {
-            const float pad = 3f, height = 30f;
+            const float pad = 3f, height = 34f;
             var dl = ImGui.GetWindowDrawList();
             Vector2 min = ImGui.GetCursorScreenPos();
             var max = min + new Vector2(width, height);

@@ -278,9 +278,9 @@ namespace PfPresets
             dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(orange with { W = 0.3f * alpha }), Radius.Chip, ImDrawFlags.None, 1f);
             using (UiLabelFont.Push())
             {
-                Vector2 ts = ImGui.CalcTextSize(status.ToUpperInvariant());
+                Vector2 ts = ImGui.CalcTextSize(status);
                 dl.AddText(new Vector2(min.X + ChipPadX, min.Y + (ChipHeight - ts.Y) * 0.5f),
-                    ImGui.ColorConvertFloat4ToU32(orange with { W = alpha }), status.ToUpperInvariant());
+                    ImGui.ColorConvertFloat4ToU32(orange with { W = alpha }), status);
             }
         }
 
@@ -533,7 +533,7 @@ namespace PfPresets
         /// The height of a row in the "everyone you have met" list: an ordinary row plus room to
         /// breathe, the size of a list you are meant to read rather than the size of a footnote.
         /// </summary>
-        private float RecentRowHeight() => HoverRowHeight() + 8f;
+        private float RecentRowHeight() => HoverRowHeight() + 2f;
 
         private void DrawRecentPlayerRow(PlayerSeen entry)
         {
@@ -698,12 +698,12 @@ namespace PfPresets
                 + "sends a name and world to the server when you look someone up.");
 
             ImGui.Dummy(new Vector2(0, 10));
-            ImGui.PopTextWrapPos();
 
             // No button. This notice only shows below Full, and Full is a decision that asks first
             // and tells the server - both of which live with the setting, so this points there.
             ImGui.TextColored(TextSecondary,
                 "Taking part needs \"Anonymous usage stats\" set to Full, under Settings.");
+            ImGui.PopTextWrapPos();
 
             ImGui.Unindent(8);
         }
@@ -808,7 +808,7 @@ namespace PfPresets
         {
             ImGui.Dummy(new Vector2(0, 6));
             ImGui.Indent(8);
-            DrawSectionLabel("PLAYERS YOU'VE MET");
+            DrawSectionLabel("Players you've met");
             ImGui.Unindent(8);
             ImGui.Dummy(new Vector2(0, 2));
 

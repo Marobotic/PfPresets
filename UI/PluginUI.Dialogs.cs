@@ -299,10 +299,15 @@ namespace PfPresets
             // PromptBlockFlags. This one is the reason the rule cannot just be "the scrim covers
             // it": the nudge is deliberately drawn when the main window is CLOSED, so there is no
             // screen rectangle for a scrim to cover it with.
-            return ImGui.Begin($"{title}##{id}", ref open,
+            //
+            // The frame padding is the title bar's own: at the default the title sits in the corner.
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(16, 9));
+            bool shown = ImGui.Begin($"{title}##{id}", ref open,
                 ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize
                 | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize
                 | PromptBlockFlags);
+            ImGui.PopStyleVar();
+            return shown;
         }
 
         /// <summary>Closes a dialog opened by <see cref="BeginDialog"/> and unwinds its styles.</summary>

@@ -64,9 +64,9 @@ namespace PfPresets
             return 0f;
         }
 
-        /// <summary>Comments get two lines at most. Three starts to push the party list off the
+        /// <summary>Comments get three lines at most. A fourth starts to push the party list off the
         /// bottom of a small window, and a listing comment that long is usually a Discord link.</summary>
-        private const int CommentMaxLines = 2;
+        private const int CommentMaxLines = 3;
 
         /// <summary>
         /// Width available to the comment, derived exactly as the card derives its own.
@@ -146,7 +146,7 @@ namespace PfPresets
             float line = ImGui.GetTextLineHeight();
             float h = CardPadY * 2f;
 
-            h += line;                                  // header row
+            h += line * CardTitleLines(snap, CommentWidth()).Count; // header row
             h += CardRowGap + 1f + CardRowGap;          // divider
 
             if (snap.IsRecruiting)
@@ -267,10 +267,48 @@ namespace PfPresets
         /// the thing they describe. The old "Leader" chip is gone: the title already reads "Your
         /// Recruitment", so the chip told you nothing you couldn't see.
         /// </summary>
+        private const float CardTitleInset = 24f;
+
+        /// <summary>The time left and the seats filled, as the header's two pills word them; empty
+        /// for one that is not drawn.</summary>
+        private static (string Time, string Seats) CardPills(RecruitmentSnapshot snap)
+        {
+            if (!snap.IsRecruiting || snap.DetailsUnavailable)
+                return (string.Empty, string.Empty);
+
+            string time = snap.TimeLeft is { } left
+                ? (snap.TimeLeftIsExact ? string.Empty : "~") + FormatTimeLeft(left)
+                : string.Empty;
+            string seats = snap.SlotsTotal <= 0 ? string.Empty
+                : snap.IsPartyFull ? "Party filled"
+                : $"{snap.SlotsFilled} of {snap.SlotsTotal}";
+            return (time, seats);
+        }
+
+        private const float CardClock = 14f;
+        private static float TimePillWidth(string time) => 8f + CardClock + 5f + ImGui.CalcTextSize(time).X + 8f;
+
+        /// <summary>
+        /// The header's title beside its pills, on as many lines as it needs: "Recruiting for
+        /// Futures Rewritten (Ultimate)" is wider than a phone's card has left. Asked by the
+        /// measuring and by the drawing, so the two cannot disagree.
+        /// </summary>
+        private List<string> CardTitleLines(RecruitmentSnapshot snap, float width)
+        {
+            var (time, seats) = CardPills(snap);
+            float room = width - CardTitleInset;
+            if (time.Length > 0)
+                room -= TimePillWidth(time) + 8f;
+            if (seats.Length > 0)
+                room -= ImGui.CalcTextSize(seats).X + 16f + 12f;
+            return WrapToWidth(DescribeActivity(snap).Title, room);
+        }
+
         private void DrawCardHeader(ImDrawListPtr dl, RecruitmentSnapshot snap,
             float left, float right, ref float y, float line)
         {
-            var (title, accent, glyph) = DescribeActivity(snap);
+            var (_, accent, glyph) = DescribeActivity(snap);
+            var (time, filled) = CardPills(snap);
 
             // THE DUTY'S OWN ICON WHERE THERE IS A DUTY, the status glyph where there is not.
             //
@@ -299,23 +337,19 @@ namespace PfPresets
             float cursor = right;
 
             // Laid out from the right edge inward so a long title can never displace them.
-            if (snap.IsRecruiting && !snap.DetailsUnavailable && snap.TimeLeft.HasValue)
+            if (time.Length > 0)
             {
                 // AN ESTIMATE SAYS SO. The game only reports a listing's real remaining time while
                 // its detail window is open, so most of the time this is the plugin counting down
                 // from when it last saw the listing go up - which drifts, and drifts most on
                 // somebody else's listing where we may never have seen it start. It was printed as
                 // a flat "41m" either way, and a number with no qualifier is a claim.
-                string time = FormatTimeLeft(snap.TimeLeft.Value);
-                if (!snap.TimeLeftIsExact)
-                    time = "~" + time;
 
                 // The mockup's orange clock pill.
                 var orange = ColorFromHex("#ff9f0a");
                 Vector2 ts = ImGui.CalcTextSize(time);
-                const float clock = 11f;
-                float pillW = 8f + clock + 5f + ts.X + 8f;
-                var pMin = new Vector2(cursor - pillW, y - 3f);
+                const float clock = CardClock;
+                var pMin = new Vector2(cursor - TimePillWidth(time), y - 3f);
                 var pMax = new Vector2(cursor, y + line + 3f);
                 dl.AddRectFilled(pMin, pMax, ImGui.ColorConvertFloat4ToU32(orange with { W = 0.15f }), Radius.Control);
                 dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(orange with { W = 0.3f }), Radius.Control, ImDrawFlags.None, 1f);
@@ -337,12 +371,11 @@ namespace PfPresets
                 cursor = iconX - 8f;
             }
 
-            if (snap.IsRecruiting && !snap.DetailsUnavailable && snap.SlotsTotal > 0)
+            if (filled.Length > 0)
             {
                 // A full party is the outcome you were recruiting for, so it gets said rather than
                 // counted - "8 of 8" makes you do the arithmetic to notice.
                 bool full = snap.IsPartyFull;
-                string filled = full ? "Party filled" : $"{snap.SlotsFilled} of {snap.SlotsTotal}";
 
                 // A quiet pill: white/5 behind, white/10 round it.
                 Vector2 fs = ImGui.CalcTextSize(filled);
@@ -356,9 +389,11 @@ namespace PfPresets
                 cursor = fMin.X - 12f;
             }
 
-            ClippedText(dl, title, left + 21f, cursor, y, line, accent);
-
-            y += line;
+            foreach (string part in CardTitleLines(snap, right - left))
+            {
+                dl.AddText(new Vector2(left + CardTitleInset, y), ImGui.ColorConvertFloat4ToU32(accent), part);
+                y += line;
+            }
         }
 
         /// <summary>Compact form of the listing's remaining time - "59m", "2h 04m".</summary>
@@ -661,7 +696,8 @@ namespace PfPresets
             // row is told about it before it works out how many it is placing.
             bool twoActions = snap.IsLeader && snap.IsPartyFull;
             float slot = CardActionSlotWidth(snap, left, right, out float actionLeft, twoActions);
-            DrawProgressActionSlot(snap, left, y, slot);
+            if (!twoActions)
+                DrawProgressActionSlot(snap, left, y, slot);
 
             // Which action belongs here is a function of state, not of who's leading. The old
             // version offered "End Recruitment" inside a duty, with no party, and at 8 of 8 -

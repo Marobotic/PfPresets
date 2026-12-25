@@ -157,7 +157,7 @@ namespace PfPresets
         /// like a wall of it. Forty more pixels is roughly two words more per line, which is the
         /// difference between five lines and three.
         /// </summary>
-        private const float AlertWidth = 320f;
+        private const float AlertWidth = 360f;
 
         /// <summary>Padding down the sides of an alert, and above its title.</summary>
         private const float AlertPad = 18f;
