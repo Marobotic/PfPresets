@@ -223,7 +223,9 @@ public sealed class EncounterManager {
 
     /// <summary>Me, my party (Trust and Duty Support too) and my alliance, and what belongs to any of them: pets, summons, the chocobo.</summary>
     private bool IsOurs(uint id) => combatants.TryGetValue(id, out var c)
-        && (c.IsLocalPlayer || c.IsPartyMember || c.Group > 0 || (c.OwnerEntityId != id && IsOurs(c.OwnerEntityId)));
+        && (IsOneOfUs(c) || (combatants.TryGetValue(c.OwnerEntityId, out var owner) && IsOneOfUs(owner)));
+
+    private static bool IsOneOfUs(CombatantSeen c) => c.IsLocalPlayer || c.IsPartyMember || c.Group > 0;
 
     /// <summary>First hostile damage between the party side and an enemy.</summary>
     private bool StartsEncounter(CombatEvent e) => e switch {

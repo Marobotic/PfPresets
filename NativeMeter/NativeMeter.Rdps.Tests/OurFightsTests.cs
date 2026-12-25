@@ -93,6 +93,16 @@ public class OurFightsTests {
         Assert.Equal((Me, 800L, 7L), (me.EntityId, me.Damage, me.DamageTaken));
     }
 
+    /// <summary>The game reuses ids, so an old entry and a new one can name each other. Followed in circles, that would crash the game.</summary>
+    [Fact]
+    public void TwoThatOwnEachOtherAreNobodysPets() {
+        var f = Field();
+        f.Seen(40, "Gone Add", CombatantKind.Pet, owner: 41);
+        f.Seen(41, "New Add", CombatantKind.Pet, owner: 40);
+        f.Hit(TheirMob, 40, 10);
+        Assert.False(f.Manager.IsActive);
+    }
+
     [Fact]
     public void AnAllianceMemberIsOneOfUs() {
         var f = Field();
