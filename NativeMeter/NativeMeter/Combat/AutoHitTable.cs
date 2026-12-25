@@ -45,7 +45,9 @@ public static class AutoHitTable {
         [107] = new(new(true, false), new HashSet<uint> { 53, 25767, 36945 }), // Opo-opo Form → Bootshine, Shadow of the Destroyer, Leaping Opo (MNK)
     };
 
+    // ActionCategory rows.
     public const uint WeaponskillCategory = 3;
+    public const uint LimitBreakCategory = 9; // every PvE limit break; PvP's, which are the player's own, are 15
 
     /// <summary>
     /// Works out guaranteed flags for one damage hit. <paramref name="isWeaponskill"/> comes from

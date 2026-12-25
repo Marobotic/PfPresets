@@ -113,7 +113,15 @@ public sealed class EncounterManager {
     /// <summary>Known combatants by entity id.</summary>
     public IReadOnlyDictionary<uint, CombatantSeen> Combatants => combatants;
 
-    public void SetZone(ZoneInfo info) => zone = info;
+    /// <summary>Where the events come from next, and that they start afresh: from the beginning, or from another source. Not during a fight.</summary>
+    public void SetZone(ZoneInfo info) {
+        zone = info;
+        activeStatuses.Clear();
+        inCombat = false;
+        outOfCombatSince = null;
+    }
+
+    public uint TerritoryId => zone.TerritoryId;
 
     /// <summary>Live view of the running encounter, or null. Events are omitted unless asked for (copying them is O(n)).</summary>
     public EncounterSummary? SnapshotCurrent(DateTime nowUtc, bool includeEvents = false) =>

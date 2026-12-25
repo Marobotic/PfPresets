@@ -41,7 +41,6 @@ namespace NativeMeter.Combat;
 public sealed unsafe class CombatTracker : IDisposable {
     private const uint ActorControlDeath = 6;
     private const uint ActorControlDotHot = 23;
-    private const uint LimitBreakCategory = 9; // ActionCategory of every PvE limit break; PvP's, which are the player's own, are 15
     private const int MaxTargets = 32;
     private const int MaxQueued = 250_000;
 
@@ -73,7 +72,8 @@ public sealed unsafe class CombatTracker : IDisposable {
     private long dropped;
     private bool enabled;
     private bool disposed;
-    private bool lastInCombat;
+    private bool hooked;
+    private bool? lastInCombat;
     private DateTime nextStatusPoll, nextPartyRefresh, nextStatsPoll;
     private volatile bool zoneIsPvP; // the current zone is a PvP match (teams are recorded)
     private PlayerStatsChanged? lastStats;
@@ -100,14 +100,23 @@ public sealed unsafe class CombatTracker : IDisposable {
         actors = new ActorRegistry(objectTable, partyList, framework, Enqueue, NextSequence, () => zoneIsPvP);
         statuses = new StatusWatcher(objectTable, actors, Enqueue, NextSequence);
         Encounters = new EncounterManager(NextSequence);
-        Encounters.Emitted += managerOutput.Add;
+        Encounters.Emitted += OnEncounterEvent;
     }
 
+    private Action<uint, nint, nint>? actionEffectSeen;
+    private Action<uint, uint, uint, uint, uint, uint>? actorControlSeen;
+
     /// <summary>Every action result as it arrives, before the game applies it: caster, Header*, GameObjectId* targets. On the game thread.</summary>
-    internal event Action<uint, nint, nint>? ActionEffectSeen;
+    internal event Action<uint, nint, nint>? ActionEffectSeen {
+        add { actionEffectSeen += value; UpdateHooks(); }
+        remove { actionEffectSeen -= value; UpdateHooks(); }
+    }
 
     /// <summary>Every actor control as it arrives: actor, category, first four arguments. On the game thread.</summary>
-    internal event Action<uint, uint, uint, uint, uint, uint>? ActorControlSeen;
+    internal event Action<uint, uint, uint, uint, uint, uint>? ActorControlSeen {
+        add { actorControlSeen += value; UpdateHooks(); }
+        remove { actorControlSeen -= value; UpdateHooks(); }
+    }
 
     /// <summary>Encounter split and per-player totals. Read it on the framework thread.</summary>
     public EncounterManager Encounters { get; }
@@ -116,8 +125,24 @@ public sealed unsafe class CombatTracker : IDisposable {
     public event Action<CombatEvent>? EventReceived;
 
     public bool IsEnabled => enabled;
-    public bool ActionEffectHooked => receiveHook?.IsEnabled == true;
-    public bool ActorControlHooked => actorControlHook?.IsEnabled == true;
+
+    /// <summary>Whether the meter reads the game itself. Not while a log stands in for it, see <see cref="StandDown"/>.</summary>
+    public bool Capturing { get; private set; } = true;
+
+    /// <summary>Whether the fight that is going on, or was last, started from a log.</summary>
+    public bool FightFromLog { get; private set; }
+
+    /// <summary>How far this computer's clock is ahead of the one the events go by. A log has the game server's time.</summary>
+    internal TimeSpan ClockAhead { get; set; }
+
+    /// <summary>The time by the clock the events go by.</summary>
+    public DateTime Now => DateTime.UtcNow - ClockAhead;
+
+    public bool ActionEffectHooked => hooked && receiveHook?.IsEnabled == true;
+    public bool ActorControlHooked => hooked && actorControlHook?.IsEnabled == true;
+
+    /// <summary>In a PvP match right now, whatever the events say.</summary>
+    internal bool InPvP => zoneIsPvP;
 
     /// <summary>Events dropped because the queue was full (should stay 0).</summary>
     public long DroppedEvents => Interlocked.Read(ref dropped);
@@ -130,10 +155,8 @@ public sealed unsafe class CombatTracker : IDisposable {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (enabled) return;
 
-        receiveHook = TryHook<ActionEffectHandler.Delegates.Receive>(
-            "ActionEffectHandler.Receive", ActionEffectHandler.Addresses.Receive.Value, ReceiveDetour);
-        actorControlHook = TryHook<PacketDispatcher.Delegates.HandleActorControlPacket>(
-            "PacketDispatcher.HandleActorControlPacket", PacketDispatcher.Addresses.HandleActorControlPacket.Value, ActorControlDetour);
+        enabled = true;
+        UpdateHooks();
 
         framework.Update += OnFrameworkUpdate;
         clientState.TerritoryChanged += OnTerritoryChanged;
@@ -145,8 +168,41 @@ public sealed unsafe class CombatTracker : IDisposable {
         var zone = ZoneFor(clientState.TerritoryType);
         zoneIsPvP = zone.IsPvP;
         Encounters.SetZone(zone);
-        enabled = true;
     }
+
+    /// <summary>
+    /// Stops reading the game, for a log that says what happens from now on (<see cref="Feed"/>). Not during a fight,
+    /// or it would be counted by both. Framework thread.
+    /// </summary>
+    internal void StandDown(ZoneInfo zone) {
+        Drain();
+        Capturing = false;
+        UpdateHooks();
+        Encounters.SetZone(zone);
+        nextStatsPoll = default;
+    }
+
+    /// <summary>
+    /// Reads the game again. A fight the log has begun goes on as the same one, by the same clock, with only what
+    /// happened in between missing. Framework thread, and nothing may <see cref="Feed"/> any more.
+    /// </summary>
+    internal void TakeOver() {
+        Drain();
+        Capturing = true;
+        UpdateHooks();
+        actors.Clear();
+        statuses.Reset();
+        lastInCombat = null;
+        nextPartyRefresh = nextStatusPoll = nextStatsPoll = default;
+
+        var zone = ZoneFor(clientState.TerritoryType);
+        zoneIsPvP = zone.IsPvP;
+        if (zone.TerritoryId != Encounters.TerritoryId) Encounters.EndCurrent(EncounterEndReason.ZoneChange, Now);
+        if (!Encounters.IsActive) Encounters.SetZone(zone);
+    }
+
+    /// <summary>An event out of a log. Any thread.</summary>
+    internal void Feed(CombatEvent e) => Enqueue(e);
 
     /// <summary>Disables and disposes the hooks, unsubscribes, and closes the running encounter. Call on the framework thread.</summary>
     public void Dispose() {
@@ -169,18 +225,35 @@ public sealed unsafe class CombatTracker : IDisposable {
         actorControlHook?.Dispose();
 
         try {
-            Encounters.EndCurrent(EncounterEndReason.Disposed, DateTime.UtcNow);
+            Encounters.EndCurrent(EncounterEndReason.Disposed, Now);
         } catch (Exception ex) {
             log.Error(ex, "[NativeMeter.Combat] Error closing the encounter on dispose");
         }
-        Encounters.Emitted -= managerOutput.Add;
+        Encounters.Emitted -= OnEncounterEvent;
         enabled = false;
     }
 
     /// <summary>Ends the running encounter now (e.g. a "reset" button).</summary>
-    public void EndEncounter() => Encounters.EndCurrent(EncounterEndReason.Reset, DateTime.UtcNow);
+    public void EndEncounter() => Encounters.EndCurrent(EncounterEndReason.Reset, Now);
 
     // ---------------------------------------------------------------- hooks
+
+    /// <summary>The hooks are in while somebody needs them: the meter, or the callouts while a log stands in for it.</summary>
+    private void UpdateHooks() {
+        var wanted = enabled && !disposed && (Capturing || actionEffectSeen is not null || actorControlSeen is not null);
+        if (wanted == hooked) return;
+        hooked = wanted;
+        if (wanted) {
+            receiveHook = TryHook<ActionEffectHandler.Delegates.Receive>(
+                "ActionEffectHandler.Receive", ActionEffectHandler.Addresses.Receive.Value, ReceiveDetour);
+            actorControlHook = TryHook<PacketDispatcher.Delegates.HandleActorControlPacket>(
+                "PacketDispatcher.HandleActorControlPacket", PacketDispatcher.Addresses.HandleActorControlPacket.Value, ActorControlDetour);
+        } else if (!disposed) {
+            // Not nulled, as in Dispose.
+            receiveHook?.Dispose();
+            actorControlHook?.Dispose();
+        }
+    }
 
     private Hook<T>? TryHook<T>(string name, nint address, T detour) where T : Delegate {
         try {
@@ -203,12 +276,12 @@ public sealed unsafe class CombatTracker : IDisposable {
         ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targetEntityIds) {
         // Read everything before the game applies the result (statuses such as Reassembled are still on).
         try {
-            CaptureActionEffect(casterEntityId, casterPtr, header, effects, targetEntityIds);
+            if (Capturing) CaptureActionEffect(casterEntityId, casterPtr, header, effects, targetEntityIds);
         } catch (Exception ex) {
             LogThrottled("ActionEffect", ex);
         }
         try {
-            if (header != null && targetEntityIds != null) ActionEffectSeen?.Invoke(casterEntityId, (nint)header, (nint)targetEntityIds);
+            if (header != null && targetEntityIds != null) actionEffectSeen?.Invoke(casterEntityId, (nint)header, (nint)targetEntityIds);
         } catch (Exception ex) {
             LogThrottled("ActionEffect listener", ex);
         }
@@ -220,12 +293,12 @@ public sealed unsafe class CombatTracker : IDisposable {
         uint entityId, uint category, uint arg1, uint arg2, uint arg3, uint arg4,
         uint arg5, uint arg6, uint arg7, uint arg8, GameObjectId targetId, bool isRecorded) {
         try {
-            CaptureActorControl(entityId, category, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);
+            if (Capturing) CaptureActorControl(entityId, category, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);
         } catch (Exception ex) {
             LogThrottled("ActorControl", ex);
         }
         try {
-            ActorControlSeen?.Invoke(entityId, category, arg1, arg2, arg3, arg4);
+            actorControlSeen?.Invoke(entityId, category, arg1, arg2, arg3, arg4);
         } catch (Exception ex) {
             LogThrottled("ActorControl listener", ex);
         }
@@ -239,7 +312,7 @@ public sealed unsafe class CombatTracker : IDisposable {
         ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targetIds) {
         if (header == null || effects == null || targetIds == null || !EntityIds.IsValid(casterId)) return;
 
-        var now = DateTime.UtcNow;
+        var now = Now;
         var caster = actors.Ensure(casterId, casterPtr != null ? (GameObject*)casterPtr : null);
         var ownerId = caster?.OwnerEntityId ?? casterId;
         if (ownerId != casterId) actors.Ensure(ownerId);
@@ -283,7 +356,7 @@ public sealed unsafe class CombatTracker : IDisposable {
                         var flags = EffectDecoding.DamageFlags(e);
                         if (e.Type == (byte)EffectType.InstantDeath) flags |= HitFlags.InstantDeath;
                         if (reflectNext) flags |= HitFlags.Reflected;
-                        if (category == LimitBreakCategory) flags |= HitFlags.LimitBreak;
+                        if (category == AutoHitTable.LimitBreakCategory) flags |= HitFlags.LimitBreak;
                         reflectNext = false;
                         if (kind == ActionKind.Action) flags |= AutoHitTable.Resolve(actionId, isWeaponskill, flags, sourceStatuses);
 
@@ -329,7 +402,7 @@ public sealed unsafe class CombatTracker : IDisposable {
             case ActorControlDotHot when arg2 is 3 or 4 && arg3 > 0: {
                 // entityId = target, arg1 = status id (0 when aggregated), arg2 = 3 DoT / 4 HoT,
                 // arg3 = amount, arg4 = source (often 0xE0000000).
-                var now = DateTime.UtcNow;
+                var now = Now;
                 actors.Ensure(entityId);
                 var owner = EntityIds.IsValid(arg4) ? actors.OwnerOf(arg4) : EntityIds.Invalid;
                 var chara = actors.BattleCharaOf(entityId);
@@ -341,7 +414,7 @@ public sealed unsafe class CombatTracker : IDisposable {
             case ActorControlDeath: {
                 actors.Ensure(entityId);
                 if (EntityIds.IsValid(arg1)) actors.Ensure(arg1);
-                Enqueue(new Death(NextSequence(), DateTime.UtcNow, entityId, arg1));
+                Enqueue(new Death(NextSequence(), Now, entityId, arg1));
                 break;
             }
         }
@@ -353,7 +426,7 @@ public sealed unsafe class CombatTracker : IDisposable {
         return kind is CsObjectKind.Pc or CsObjectKind.BattleNpc ? &((BattleChara*)chara)->StatusManager : null;
     }
 
-    private uint CategoryOf(uint actionId) {
+    internal uint CategoryOf(uint actionId) {
         if (categoryCache.TryGetValue(actionId, out var cached)) return cached;
         var category = 0u;
         try {
@@ -370,16 +443,20 @@ public sealed unsafe class CombatTracker : IDisposable {
 
     private void OnFrameworkUpdate(IFramework fw) {
         try {
-            var now = DateTime.UtcNow;
+            // The fight that went by a log's clock is over.
+            if (Capturing && !Encounters.IsActive) ClockAhead = default;
+            var now = Now;
             if (clientState.IsLoggedIn) {
-                if (now >= nextPartyRefresh) {
-                    nextPartyRefresh = now + PartyRefreshInterval;
-                    actors.RefreshParty();
-                }
-                PollCombatState(now);
-                if (now >= nextStatusPoll) {
-                    nextStatusPoll = now + StatusPollInterval;
-                    statuses.Poll();
+                if (Capturing) {
+                    if (now >= nextPartyRefresh) {
+                        nextPartyRefresh = now + PartyRefreshInterval;
+                        actors.RefreshParty();
+                    }
+                    PollCombatState(now);
+                    if (now >= nextStatusPoll) {
+                        nextStatusPoll = now + StatusPollInterval;
+                        statuses.Poll(now);
+                    }
                 }
                 if (now >= nextStatsPoll) {
                     nextStatsPoll = now + StatsPollInterval;
@@ -400,6 +477,11 @@ public sealed unsafe class CombatTracker : IDisposable {
             FlushManagerOutput();
             Dispatch(e);
         }
+    }
+
+    private void OnEncounterEvent(CombatEvent e) {
+        if (e is EncounterStarted) FightFromLog = !Capturing;
+        managerOutput.Add(e);
     }
 
     private void FlushManagerOutput() {
@@ -458,6 +540,7 @@ public sealed unsafe class CombatTracker : IDisposable {
 
         if (lastStats is not null && SameStats(lastStats, stats)) return;
         lastStats = stats;
+        if (!Capturing) return; // the engine still wants them; the events are the log's
         actors.Ensure(local.EntityId);
         Enqueue(stats);
     }
@@ -470,24 +553,29 @@ public sealed unsafe class CombatTracker : IDisposable {
     private void OnTerritoryChanged(uint territoryId) {
         try {
             var zone = ZoneFor(territoryId);
+            zoneIsPvP = zone.IsPvP;
+            if (!Capturing) return;
             statuses.Reset();
             actors.Clear();
-            zoneIsPvP = zone.IsPvP;
-            Enqueue(new TerritoryChanged(NextSequence(), DateTime.UtcNow, zone.TerritoryId, zone.ContentFinderConditionId, zone.DutyName) { IsPvP = zone.IsPvP });
+            Enqueue(new TerritoryChanged(NextSequence(), Now, zone.TerritoryId, zone.ContentFinderConditionId, zone.DutyName) { IsPvP = zone.IsPvP });
         } catch (Exception ex) {
             LogThrottled("TerritoryChanged", ex);
         }
     }
 
-    private void OnDutyStarted(IDutyStateEventArgs _) => Enqueue(new DutyStateChanged(NextSequence(), DateTime.UtcNow, DutySignal.Started));
-    private void OnDutyWiped(IDutyStateEventArgs _) => Enqueue(new DutyStateChanged(NextSequence(), DateTime.UtcNow, DutySignal.Wiped));
-    private void OnDutyRecommenced(IDutyStateEventArgs _) => Enqueue(new DutyStateChanged(NextSequence(), DateTime.UtcNow, DutySignal.Recommenced));
-    private void OnDutyCompleted(IDutyStateEventArgs _) => Enqueue(new DutyStateChanged(NextSequence(), DateTime.UtcNow, DutySignal.Completed));
+    private void OnDutyStarted(IDutyStateEventArgs _) => OnDuty(DutySignal.Started);
+    private void OnDutyWiped(IDutyStateEventArgs _) => OnDuty(DutySignal.Wiped);
+    private void OnDutyRecommenced(IDutyStateEventArgs _) => OnDuty(DutySignal.Recommenced);
+    private void OnDutyCompleted(IDutyStateEventArgs _) => OnDuty(DutySignal.Completed);
+
+    private void OnDuty(DutySignal signal) {
+        if (Capturing) Enqueue(new DutyStateChanged(NextSequence(), Now, signal));
+    }
 
     private const uint WolvesDenTerritory = 250;
 
     /// <summary>Duty name from ContentFinderCondition when the territory is a duty, else the place name.</summary>
-    private ZoneInfo ZoneFor(uint territoryId) {
+    internal ZoneInfo ZoneFor(uint territoryId) {
         try {
             if (data.GetExcelSheet<TerritoryType>().TryGetRow(territoryId, out var tt)) {
                 var cfcId = tt.ContentFinderCondition.RowId;
@@ -506,7 +594,7 @@ public sealed unsafe class CombatTracker : IDisposable {
 
     // ---------------------------------------------------------------- plumbing
 
-    private long NextSequence() => Interlocked.Increment(ref sequence);
+    internal long NextSequence() => Interlocked.Increment(ref sequence);
 
     private void Enqueue(CombatEvent e) {
         if (queue.Count >= MaxQueued) {

@@ -10,6 +10,7 @@ using KamiToolKit;
 using NativeMeter.Callouts;
 using NativeMeter.Combat;
 using NativeMeter.Live;
+using NativeMeter.Logs;
 using NativeMeter.Ui;
 
 namespace NativeMeter;
@@ -51,6 +52,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
 
     private CombatTracker? tracker;
     private LiveMeter? live;
+    private ActLogs? logs;
     private BattleRecordAddon? battleRecord;
     private PartyListNumbers? partyListNumbers;
     private BattleRecordDtr? dtrEntry;
@@ -71,6 +73,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             var history = new Data.HistoryStore(System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history"));
             live = new LiveMeter(tracker, text, Log, PluginInterface.GetPluginConfigDirectory(), history,
                 () => ObjectTable.LocalPlayer?.Name.TextValue ?? string.Empty);
+            logs = new ActLogs(tracker, history, text, config, ObjectTable, ClientState, Condition, Log, PluginInterface.ConfigFile.DirectoryName!);
             Try("callouts", () => callouts = new CalloutService(tracker, GameInterop, SigScanner, ObjectTable, PartyList, Condition, ClientState, ChatGui, Log,
                 PluginInterface.GetPluginConfigDirectory()));
             // Subscribed after the tracker's own handler, so each frame's events are processed before the meter ticks.
@@ -135,6 +138,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             }
         }
         warmupCancel.Dispose();
+        logs?.Dispose();
 
         // Hooks off first. Each step is isolated so one failure can't leave hooks or listeners behind.
         await Framework.RunOnFrameworkThread(() => {
@@ -182,6 +186,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         }
 
         await KamiToolKitLibrary.DisposeAsync();
+        logs = null;
         live = null;
         tracker = null;
     }
@@ -196,7 +201,12 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
 
     private void OnFrameworkUpdate(IFramework framework) {
         try {
-            live?.Tick(DateTime.UtcNow);
+            logs?.Update();
+        } catch (Exception ex) {
+            Log.Error(ex, "[NativeMeter] Following ACT's log failed");
+        }
+        try {
+            live?.Tick(tracker!.Now);
         } catch (Exception ex) {
             Log.Error(ex, "[NativeMeter] Meter tick failed");
         }
@@ -296,7 +306,10 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     public bool IsWindowOpen => battleRecord?.IsOpen == true;
 
     /// <summary>False when a game update has moved the function every hit goes through: the meter runs, and stays empty.</summary>
-    public bool ReadsDamage => tracker?.ActionEffectHooked == true;
+    public bool ReadsDamage => tracker is { } t && (t.ActionEffectHooked || !t.Capturing);
+
+    /// <summary>ACT's logs. Null before <see cref="LoadAsync"/>.</summary>
+    public ActLogs? Logs => logs;
 
     /// <summary>
     /// For the settings page, each frame while it waits for a new hotkey: takes the keys being pressed. Escape keeps

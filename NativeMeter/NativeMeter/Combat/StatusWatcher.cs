@@ -33,8 +33,7 @@ internal sealed unsafe class StatusWatcher {
         this.nextSequence = nextSequence;
     }
 
-    public void Poll() {
-        var now = DateTime.UtcNow;
+    public void Poll(DateTime now) {
         seenThisPoll.Clear();
 
         foreach (var obj in objectTable) {

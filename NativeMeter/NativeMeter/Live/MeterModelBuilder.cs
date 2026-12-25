@@ -26,6 +26,13 @@ public interface IGameText {
 public static class MeterModelBuilder {
     public const int MaxActionLines = 8;
 
+    /// <summary>How a fight ended, as the history says it.</summary>
+    public static string ResultOf(EncounterSummary encounter) => encounter.EndReason switch {
+        EncounterEndReason.Cleared => "Cleared",
+        EncounterEndReason.Wipe => "Wiped",
+        _ => "Ended",
+    };
+
     public static MeterSnapshot Build(
         EncounterSummary encounter,
         RdpsRun? rdps,

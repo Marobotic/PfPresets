@@ -141,7 +141,7 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
         switch (e) {
             case EncounterStarted:
                 showLatest = true;
-                nextModel = DateTime.MinValue;
+                nextModel = nextRecompute = DateTime.MinValue; // the clock may be a log's now, and earlier than before
                 break;
             case TerritoryChanged:
                 showLatest = false;
@@ -218,7 +218,8 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
 
         // Saved right away (DPS), and saved again with rDPS when the final run lands (PvP has none).
         if (store is not null) {
-            recordIdByEncounter[summary.Id] = HistoryStore.NewId(summary.StartUtc);
+            recordIdByEncounter[summary.Id] = tracker.FightFromLog ? HistoryStore.LogId(summary.StartUtc) : HistoryStore.NewId(summary.StartUtc);
+            fromLogByEncounter[summary.Id] = tracker.FightFromLog;
             lastSave = SaveRecord(summary, run: null, CopyCombatants(), characterName());
         }
 
@@ -227,6 +228,7 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
     }
 
     private readonly ConcurrentDictionary<int, string> characterByEncounter = new();
+    private readonly ConcurrentDictionary<int, bool> fromLogByEncounter = new();
 
     /// <summary>Builds the finished model for <paramref name="summary"/> and writes it to the history (thread pool).</summary>
     private Task SaveRecord(EncounterSummary summary, RdpsRun? run, Dictionary<uint, CombatantSeen> who, string? character = null) {
@@ -237,13 +239,9 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
             try {
                 var model = MeterModelBuilder.Build(summary, run, who2, text, string.Empty, false, false, 0);
                 if (model.Players.Count == 0) return; // nothing a player did: not a battle worth keeping
-                var result = summary.EndReason switch {
-                    EncounterEndReason.Cleared => "Cleared",
-                    EncounterEndReason.Wipe => "Wiped",
-                    _ => "Ended",
-                };
                 var duty = text.Duty(summary.ContentFinderConditionId);
-                lock (saveGate) store.Save(id, model, summary.StartUtc, result, characterByEncounter.GetValueOrDefault(summary.Id, string.Empty), duty);
+                var source = fromLogByEncounter.GetValueOrDefault(summary.Id) ? HistoryEntry.FromLog : string.Empty;
+                lock (saveGate) store.Save(id, model, summary.StartUtc, MeterModelBuilder.ResultOf(summary), characterByEncounter.GetValueOrDefault(summary.Id, string.Empty), duty, source);
                 nextModel = DateTime.MinValue;
             } catch (Exception ex) {
                 log.Error(ex, $"[NativeMeter] Saving encounter {summary.Id} to the history failed");
@@ -349,7 +347,7 @@ public sealed class LiveMeter : IMeterSource, IDisposable {
     /// </summary>
     public Task<string> DumpAsync() {
         var encounters = tracker.Encounters;
-        var now = DateTime.UtcNow;
+        var now = tracker.Now;
         EncounterSummary? summary = null;
 
         var picked = selectedRecordId is { } rid ? recordIdByEncounter.FirstOrDefault(kv => kv.Value == rid).Key : 0;

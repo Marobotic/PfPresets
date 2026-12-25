@@ -74,6 +74,10 @@ public sealed record HistoryEntry {
     public uint TypeIconId { get; init; }
     public uint ImageId { get; init; }
 
+    /// <summary>Where the numbers come from: <see cref="FromLog"/>, or empty for the meter's own capture.</summary>
+    public string Source { get; init; } = "";
+    public const string FromLog = "log";
+
     /// <summary>The category, also for records saved before categories existed (from the layout kind).</summary>
     [JsonIgnore] public DutyCategory EffectiveCategory => Category != DutyCategory.Other || ContentId != 0 ? Category
         : Kind switch { BattleKind.Pvp => DutyCategory.Pvp, BattleKind.Alliance => DutyCategory.Alliance, _ => DutyCategory.Other };
@@ -134,8 +138,15 @@ public sealed class HistoryStore {
 
     public static string NewId(DateTime startUtc) => $"{startUtc:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
 
+    /// <summary>
+    /// The id of a battle that comes from a log. The same battle always has the same one, with the rest of the second
+    /// where <see cref="NewId"/> is random: a log has the game server's time for every hit. So one that is read again is
+    /// known, and one that was erased stays erased.
+    /// </summary>
+    public static string LogId(DateTime startUtc) => $"{startUtc:yyyyMMdd-HHmmss}-{startUtc.Ticks % TimeSpan.TicksPerSecond:x6}";
+
     /// <summary>Saves (or replaces) a battle. <paramref name="snapshot"/> is stored as a finished, standalone model.</summary>
-    public HistoryEntry Save(string id, MeterSnapshot snapshot, DateTime startUtc, string result, string character, DutyInfo duty = default) {
+    public HistoryEntry Save(string id, MeterSnapshot snapshot, DateTime startUtc, string result, string character, DutyInfo duty = default, string source = "") {
         var stored = snapshot with {
             PickerLabel = string.Empty, IsActive = false, CanGoPrevious = false, CanGoNext = false, Version = 0,
         };
@@ -154,6 +165,7 @@ public sealed class HistoryStore {
             Category = DutyCategories.Of(duty, KindOf(snapshot)),
             TypeIconId = duty.TypeIconId,
             ImageId = duty.ImageId,
+            Source = source,
         };
 
         lock (gate) {
