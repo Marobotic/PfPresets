@@ -578,6 +578,15 @@ namespace PfPresets
         /// <summary>The keys that open the Battle Record, such as "Ctrl+Shift+B". Empty for none.</summary>
         public string MeterHotkey { get; set; } = "Ctrl+Shift+B";
 
+        /// <summary>
+        /// Whether the meter takes its numbers from the log ACT or IINACT is writing, for as long as one is, instead of
+        /// reading the game a second time.
+        /// </summary>
+        public bool MeterUseLog { get; set; }
+
+        /// <summary>A folder with such logs besides the ones ACT and IINACT use themselves. Empty for none.</summary>
+        public string MeterLogFolder { get; set; } = string.Empty;
+
         /// <summary>Extreme Clipping's settings, learned locks and totals. Null until the first load
         /// of a build that has it, which is when the standalone plugin's are copied in - see
         /// ExtremeClipping.Import.</summary>

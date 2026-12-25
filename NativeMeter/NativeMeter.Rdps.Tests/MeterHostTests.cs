@@ -77,6 +77,20 @@ namespace NativeMeter.Rdps.Tests {
         }
 
         [Fact]
+        public async Task TheSettingsAboutLogsReachAMeterThatRuns() {
+            NativeMeter.Configuration? seen = null;
+            dalamud.Starting = meter => seen = meter.Config;
+            host.Start();
+            await StartsStayAt(1);
+            Assert.Equal((false, ""), (seen!.UseLog, seen.LogFolder));
+
+            (config.MeterUseLog, config.MeterLogFolder) = (true, "D:\\logs");
+            host.Apply();
+            await StartsStayAt(1);
+            Assert.Equal((true, "D:\\logs"), (seen.UseLog, seen.LogFolder));
+        }
+
+        [Fact]
         public async Task AMeterThatFailsToStopDoesNotFailTheUnload() {
             dalamud.Starting = meter => meter.StopFails = true;
             host.Start();
@@ -150,9 +164,14 @@ namespace Dalamud.Plugin.Services {
 namespace PfPresets {
     public sealed class Configuration {
         public bool MeterEnabled = true, MeterImported = true;
-        public string MeterHotkey = "";
+        public string MeterHotkey = "", MeterLogFolder = "";
+        public bool MeterUseLog;
         public void Save() { }
     }
+}
+
+namespace NativeMeter.Logs {
+    public sealed class ActLogs;
 }
 
 namespace NativeMeter {
@@ -161,6 +180,8 @@ namespace NativeMeter {
         public bool ReadsDamage = true, StopFails;
         public bool IsWindowOpen => false;
         public string Hotkey => config.ToggleHotkey;
+        public Configuration Config => config;
+        public Logs.ActLogs? Logs => null;
         public Task LoadAsync() => Task.CompletedTask;
         public void AddCommands() { }
         public void ToggleWindow() { }

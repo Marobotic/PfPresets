@@ -725,6 +725,9 @@ namespace PfPresets
             }
 
             EndSettingsSection();
+
+            if (running)
+                DrawLogSettings();
         }
 
         /// <summary>The help on the stats row: every stop and what it means. Built once - it was

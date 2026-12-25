@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
+using Dalamud.Utility;
 using NativeMeter.Combat;
 using NativeMeter.Data;
 using NativeMeter.Live;
@@ -79,7 +80,7 @@ public sealed class ActLogs : IDisposable {
     /// <summary>How far reading a log into the history is, 0 to 1. Null while none is read.</summary>
     public double? Progress => importer is { IsAlive: true } ? import?.Progress ?? 0 : null;
 
-    /// <summary>What came of the last one.</summary>
+    /// <summary>What came of the last thing that was asked for here.</summary>
     public string Result { get; private set; } = string.Empty;
 
     /// <summary>Puts a log's battles into the history. Does nothing while another is being read.</summary>
@@ -98,6 +99,22 @@ public sealed class ActLogs : IDisposable {
                 log.Error(ex, "[NativeMeter] Reading a log failed");
             }
         });
+    }
+
+    /// <summary>Has FFLogs' own uploader open a log or, if it is to go on <paramref name="live"/>, the folder of the one being written.</summary>
+    /// <returns>What the player has to choose there should it not do so by itself. For the clipboard.</returns>
+    public string Upload(LogFile file, bool live) {
+        var path = live ? Path.GetDirectoryName(file.Path)! : file.Path;
+        Result = string.Empty;
+        Background("starting Archon", () => {
+            try {
+                Result = Archon.Start(path, live, Util.GetHostPlatform(), Util.OpenLink);
+            } catch (Exception ex) {
+                Result = "Archon could not be started. /xllog says why.";
+                log.Error(ex, "[NativeMeter] Starting Archon failed");
+            }
+        });
+        return Util.IsWine() ? Archon.OutsideWine(path) : path;
     }
 
     private static string ResultOf(int added, int known) => (added, known) switch {

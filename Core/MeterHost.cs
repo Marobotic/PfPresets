@@ -8,6 +8,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using NativeMeter;
 using NativeMeter.Data;
+using NativeMeter.Logs;
 
 namespace PfPresets
 {
@@ -43,6 +44,7 @@ namespace PfPresets
 
         private readonly SemaphoreSlim gate = new(1, 1);
         private MeterModule? meter;
+        private NativeMeter.Configuration? settings;
         private volatile bool disposed;
 
         /// <summary>The last start ended in an error.</summary>
@@ -72,6 +74,9 @@ namespace PfPresets
         public bool IsWindowOpen => meter?.IsWindowOpen == true;
 
         public void ToggleWindow() => meter?.ToggleWindow();
+
+        /// <summary>ACT's logs, for the settings page. Null while the meter is not up.</summary>
+        public ActLogs? Logs => meter?.Logs;
 
         /// <summary>Every frame while the settings page waits for a new hotkey. True once it has been dealt with.</summary>
         public bool CaptureHotkey() => meter?.CaptureHotkey() != false;
@@ -169,7 +174,7 @@ namespace PfPresets
         {
             if (meter == null)
             {
-                var starting = new MeterModule(new NativeMeter.Configuration(config.MeterHotkey, SaveHotkey));
+                var starting = new MeterModule(settings = new NativeMeter.Configuration(config.MeterHotkey, SaveHotkey));
                 try
                 {
                     await pluginInterface.InjectAsync(starting);
@@ -186,6 +191,8 @@ namespace PfPresets
                 Running = true;
             }
 
+            settings!.UseLog = config.MeterUseLog;
+            settings.LogFolder = config.MeterLogFolder;
             meter.AddCommands();
             if (!meter.ReadsDamage)
                 Problem = "The meter can't read any damage since the last game update, so it stays empty. It needs an "

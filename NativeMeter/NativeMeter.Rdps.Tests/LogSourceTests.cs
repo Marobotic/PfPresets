@@ -158,4 +158,38 @@ public sealed class LogSourceTests : IDisposable {
         Assert.Equal([(iinact, true), (act, false)], All(act + Path.DirectorySeparatorChar)); // the same folder twice
         Assert.Equal([(iinact, true), (act, false)], All(Path.Combine(dir, "gone")));
     }
+
+    // ------------------------------------------------------------- FFLogs' uploader
+
+    [Fact]
+    public void ArchonIsTheProgramItsInstallerNames() {
+        const string there = @"C:\Users\Me, Myself\AppData\Local\Programs\Archon App Lite\";
+        Assert.Equal([there + "Archon App Lite.exe", there + "Archon App Lite.exe"],
+            Archon.ProgramsOf(there + "Archon App Lite.exe,0", $"\"{there}Uninstall Archon App Lite.exe\" /currentuser"));
+        Assert.Equal([there + "Archon App Lite.exe"], Archon.ProgramsOf(there + "uninstallerIcon.ico", $"\"{there}Uninstall Archon App Lite.exe\" /currentuser"));
+        Assert.Empty(Archon.ProgramsOf("", ""));
+        Assert.Empty(Archon.ProgramsOf("", "MsiExec.exe /X{0123}"));
+    }
+
+    [Fact]
+    public void OnLinuxArchonIsTheNewestAppImageThePlayerHas() {
+        Assert.Null(Archon.FindOnLinux(dir));
+        string Put(string folder, string name, int days) {
+            var path = Path.Combine(Directory.CreateDirectory(Path.Combine(dir, folder)).FullName, name);
+            File.WriteAllText(path, "");
+            File.SetLastWriteTimeUtc(path, T0.AddDays(days));
+            return path;
+        }
+        Put("Downloads", "another-app.AppImage", 9);
+        Assert.Null(Archon.FindOnLinux(dir));
+        Put("Downloads", "archon-lite-v9.7.50.AppImage", 1);
+        var newest = Put("Applications", "archon-lite-v9.7.55_0a1b.AppImage", 2);
+        Assert.Equal(newest, Archon.FindOnLinux(dir));
+    }
+
+    [Fact]
+    public void ArchonIsToldTheLogOrTheFolder() {
+        Assert.Equal(["--operation-name", "uploadALog", "--file-path", "/home/me/a log.log"], Archon.Options("/home/me/a log.log", live: false));
+        Assert.Equal(["--operation-name", "liveLog", "--directory-path", "/home/me"], Archon.Options("/home/me", live: true));
+    }
 }
