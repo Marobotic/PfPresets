@@ -43,7 +43,7 @@ public sealed class ActLogs : IDisposable {
 
     private readonly Dictionary<string, WatchedLog> watched = []; // the watcher's
     private volatile IReadOnlyList<LogFile> files = [];
-    private volatile WatchedLog[] followed = [];
+    private volatile WatchedLog[] followed = []; // the ones read up to now, for the game's thread to choose from
     private readonly object reading = new(); // held while a followed log is read, and to change who hears of it
 
     private readonly LogOrGame choice = new();
@@ -186,6 +186,7 @@ public sealed class ActLogs : IDisposable {
                     Find(now);
                 }
                 if (config.UseLog || source is not null) Follow();
+                else followed = []; // not read any more: what they say until somebody follows them again is in the past by then
             } catch (Exception ex) { // whatever it is: uncaught on a thread of its own, it would take the game down
                 if (now >= nextErrorLog) log.Warning(ex, "[NativeMeter] A log could not be looked at");
                 nextErrorLog = now.AddMinutes(1);

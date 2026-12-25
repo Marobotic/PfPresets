@@ -84,7 +84,10 @@ namespace PfPresets
 
         private void DrawChosenLog(ActLogs logs, LogFile? growing)
         {
-            int chosen = Math.Max(0, logsListed.Select(f => f.Path).ToList().IndexOf(logChosen));
+            int chosen = 0;
+            for (int i = 0; i < logsListed.Count; i++)
+                if (logsListed[i].Path == logChosen)
+                    chosen = i;
             if (DrawDropdownRow("Log", logNames, ref chosen,
                     "The newest logs of ACT and IINACT. The buttons under this are for the one chosen here."))
                 logChosen = logsListed[chosen].Path;
