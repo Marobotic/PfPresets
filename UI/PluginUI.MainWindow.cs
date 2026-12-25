@@ -255,6 +255,12 @@ namespace PfPresets
                 return;
             }
 
+            if (activeTab == MainTab.PartyFinder)
+            {
+                DrawPartyFinderTab();
+                return;
+            }
+
             if (activeTab == MainTab.Feedback)
             {
                 DrawFeedbackTab();

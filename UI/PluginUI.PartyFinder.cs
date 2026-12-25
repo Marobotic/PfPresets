@@ -1,0 +1,511 @@
+#if PFP_RATINGS
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Text.RegularExpressions;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.Gui.PartyFinder.Types;
+using Dalamud.Interface;
+
+namespace PfPresets
+{
+    /// <summary>
+    /// The Party Finder tab: every listing that is up, one search box over all of it, and a refresh.
+    ///
+    /// ONLY A LIST. It reads what the game's own window would show - see <see cref="PfBoard"/> - and
+    /// what it adds is that the search looks at every listing at once: duty, comment, recruiter and
+    /// world. Clicking one opens it in the game's window, which is where joining happens.
+    /// </summary>
+    public partial class PluginUI
+    {
+        /// <summary>The list's column at its widest.</summary>
+        private const float PfColumnMax = 720f;
+
+        private const float PfRowPad = 10f;
+        private const float PfRowGap = 6f;
+        private const float PfRowIcon = 34f;
+        private const float PfSeat = 18f;
+        private const float PfSeatGap = 1f;
+        private const float AllianceBadge = 16f, AllianceBadgeGap = 3f;
+        private const int PfCommentLines = 2;
+
+        /// <summary>How opaque a seat nobody is in is drawn: dimmer than a filled one, so what is
+        /// taken and what is open read apart at a glance.</summary>
+        private const float OpenSeatAlpha = 0.55f;
+
+        private string pfBoardSearch = string.Empty;
+
+        /// <summary>Each listing's comment, wrapped to the width it was last drawn at. Wrapping
+        /// measures text over and over, and there are a couple of hundred of these.</summary>
+        private readonly Dictionary<ulong, List<string>> pfWrapped = new();
+        private (DateTime? ReadAt, float Width) pfWrappedFor;
+
+        private void DrawPartyFinderTab()
+        {
+            var board = Board;
+            if (board == null)
+                return;
+
+            float avail = ImGui.GetContentRegionAvail().X;
+            float width = MathF.Min(Math.Max(160f, avail - FeedMargin * 2f), PfColumnMax);
+            float inset = (avail - width) * 0.5f;
+
+            ImGui.Indent(inset);
+            ImGui.Dummy(new Vector2(0, Space.Gutter));
+
+            bool canRead = pfAutomation.CanReadListings(out string why);
+
+            // The first look reads by itself, so the tab does not open on an empty page asking to be
+            // refreshed. After that only the button does.
+            if (canRead && board.ReadAt == null && board.Problem == null && !board.Reading)
+                board.Refresh();
+
+            DrawPfBoardSearchRow(board, width, canRead, why);
+            ImGui.Dummy(new Vector2(0, Space.Tight));
+
+            var now = DateTime.UtcNow;
+            var up = board.Listings.Where(l => l.EndsAt > now).ToList();
+            var shown = FilterPfBoard(up);
+
+            if (board.ReadAt != null)
+                DrawPfBoardStatusLine(board, shown.Count, up.Count, width);
+
+            if (shown.Count == 0)
+            {
+                if (board.Reading)
+                    DrawPfBoardNotice(width, "Reading the Party Finder", "This takes a few seconds.", FontAwesomeIcon.SyncAlt);
+                else if (board.Problem != null)
+                    DrawPfBoardNotice(width, "Couldn't read the Party Finder", board.Problem, FontAwesomeIcon.ExclamationTriangle);
+                else if (board.ReadAt == null)
+                    DrawPfBoardNotice(width, "Nothing read yet", why, FontAwesomeIcon.Binoculars);
+                else if (up.Count > 0)
+                    DrawPfBoardNotice(width, "No listings found", "Try another search.", FontAwesomeIcon.SearchMinus);
+                else
+                    DrawPfBoardNotice(width, "No listings", "Nobody is recruiting right now.", FontAwesomeIcon.SearchMinus);
+                ImGui.Unindent(inset);
+                return;
+            }
+
+            ImGui.BeginChild("##PfBoardScroll", new Vector2(width, -Space.Gutter), false);
+            try
+            {
+                float rowW = ImGui.GetContentRegionAvail().X;
+                if (pfWrappedFor != (board.ReadAt, rowW))
+                {
+                    pfWrappedFor = (board.ReadAt, rowW);
+                    pfWrapped.Clear();
+                }
+                foreach (var listing in shown)
+                    DrawPfRow(listing, rowW, now);
+            }
+            finally
+            {
+                ImGui.EndChild();
+            }
+
+            ImGui.Unindent(inset);
+        }
+
+        /// <summary>The search box, and the refresh button beside it.</summary>
+        private void DrawPfBoardSearchRow(PfBoard board, float width, bool canRead, string why)
+        {
+            const float gap = 10f;
+            DrawSearchFieldClearable("PfBoardSearch", "Search duty, comment, recruiter or world",
+                ref pfBoardSearch, width - ButtonHeight - gap, out _);
+
+            ImGui.SameLine(0, gap);
+            var dl = ImGui.GetWindowDrawList();
+            Vector2 min = ImGui.GetCursorScreenPos();
+            var size = new Vector2(ButtonHeight);
+            bool enabled = canRead && !board.Reading;
+
+            if (ImGui.InvisibleButton("##PfBoardRefresh", size) && enabled)
+                board.Refresh();
+            bool hovered = ImGui.IsItemHovered();
+            if (hovered)
+            {
+                if (enabled)
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                PaddedTooltip(board.Reading ? "Reading the Party Finder..." : canRead ? "Refresh" : why);
+            }
+
+            bool hot = hovered && enabled;
+            dl.AddRectFilled(min, min + size, ImGui.ColorConvertFloat4ToU32(hot ? FbBlue : FbCard), Radius.Card);
+            if (!hot)
+                dl.AddRect(min, min + size, ImGui.ColorConvertFloat4ToU32(FbBorder), Radius.Card, ImDrawFlags.None, 1f);
+            DrawGlyphAtOn(dl, FontAwesomeIcon.SyncAlt, min, size.X,
+                !enabled ? FbSlate500 : hot ? FbWhite : FbBlue, UiIconSmall);
+        }
+
+        /// <summary>How many listings, and how old the list is. While a read runs, how far it has
+        /// got; after one that went wrong, why.</summary>
+        private void DrawPfBoardStatusLine(PfBoard board, int shown, int total, float width)
+        {
+            string count = pfBoardSearch.Trim().Length > 0 ? $"{shown} of {total} listings" : $"{total} listings";
+            string when = board.Reading ? $"reading, {board.ReadingCount} so far"
+                : $"updated {PfAgo(DateTime.UtcNow - board.ReadAt!.Value)}";
+
+            using (UiHelpFont.Push())
+            {
+                var dl = ImGui.GetWindowDrawList();
+                Vector2 p = ImGui.GetCursorScreenPos() + new Vector2(6f, 0f);
+                float room = width - 12f;
+                dl.AddText(p, ImGui.ColorConvertFloat4ToU32(FbWhite), count);
+                float whenW = ImGui.CalcTextSize(when).X;
+                dl.AddText(new Vector2(p.X + room - whenW, p.Y), ImGui.ColorConvertFloat4ToU32(FbSlate400), when);
+                ImGui.Dummy(new Vector2(width, ImGui.GetTextLineHeight()));
+
+                if (board.Problem != null && !board.Reading)
+                {
+                    ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 6f);
+                    ImGui.TextColored(AccentYellow, Fit(board.Problem, room));
+                    if (ImGui.IsItemHovered())
+                        WrappedTooltip(board.Problem);
+                }
+            }
+        }
+
+        private static string PfAgo(TimeSpan t)
+            => t.TotalSeconds < 5 ? "just now"
+                : t.TotalSeconds < 60 ? $"{(int)t.TotalSeconds}s ago"
+                : $"{(int)t.TotalMinutes}m ago";
+
+        /// <summary>A card with a glyph, a title and a line under it, for when there is no list.</summary>
+        private void DrawPfBoardNotice(float width, string title, string text, FontAwesomeIcon icon)
+        {
+            MeasuredPanel("pfnotice", width, FbCard, FbBorder, Radius.Card, 28f, w =>
+            {
+                var dl = ImGui.GetWindowDrawList();
+                Vector2 p = ImGui.GetCursorScreenPos();
+                const float badge = 40f;
+                var c = new Vector2(p.X + w * 0.5f, p.Y + badge * 0.5f);
+                dl.AddCircleFilled(c, badge * 0.5f, ImGui.ColorConvertFloat4ToU32(FbNeutral800), 32);
+                DrawGlyphAtOn(dl, icon, c - new Vector2(badge * 0.5f), badge, FbSlate400, UiIconRow);
+                ImGui.Dummy(new Vector2(w, badge + 6f));
+
+                using (UiTitleFont.Push())
+                    FbCentredText(dl, p.X, w, title, FbWhite);
+                using (UiHelpFont.Push())
+                    FbCentredText(dl, p.X, w, text, FbSlate400);
+            });
+        }
+
+        /// <summary>The listings the search leaves, freshest first as the game orders them, with the
+        /// ones this character has not unlocked at the end. Every word typed has to match
+        /// somewhere, in any order: "m4s prog" finds the comment and the duty together.</summary>
+        private List<PfBoardUpload> FilterPfBoard(List<PfBoardUpload> listings)
+        {
+            var words = pfBoardSearch.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return listings
+                .Where(l => words.Length == 0 || PfSearchText(l) is var text
+                    && words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(ListingLockedHere)
+                .ThenByDescending(l => l.EndsAt)
+                .ToList();
+        }
+
+        private string PfSearchText(PfBoardUpload l)
+            => $"{PfDutyName(l)}\n{l.Description}\n{l.LeaderName}\n{l.LeaderWorld}\n{l.CreatedWorld}\n{l.DataCentre}";
+
+        /// <summary>
+        /// One listing: the category's image, the duty and its tag with the time left, the recruiter
+        /// with the seats, and the comment under them. Click opens it in the game's own window.
+        /// </summary>
+        private void DrawPfRow(PfBoardUpload listing, float width, DateTime now)
+        {
+            float left = PfRowPad + PfRowIcon + 10f;
+            float textW = width - left - PfRowPad;
+
+            if (!pfWrapped.TryGetValue(listing.Id, out var comment))
+                pfWrapped[listing.Id] = comment = WrapCommentInFace(listing.Description.Replace('\n', ' '), textW, PfCommentLines);
+
+            float titleH, helpH;
+            using (UiBodyFont.Push())
+                titleH = ImGui.GetTextLineHeight();
+            using (UiHelpFont.Push())
+                helpH = MathF.Max(ImGui.GetTextLineHeight(), PfSeat);
+            float commentH = comment.Count > 0 ? 4f + comment.Count * CommentLineHeight() : 0f;
+            float rowH = PfRowPad * 2f + MathF.Max(PfRowIcon, titleH + 3f + helpH + commentH);
+
+            Vector2 min = ImGui.GetCursorScreenPos();
+            Vector2 max = min + new Vector2(width, rowH);
+            bool clicked = ImGui.InvisibleButton($"##pfrow{listing.Id}", new Vector2(width, rowH));
+            bool hot = ImGui.IsItemHovered();
+            Vector2 after = ImGui.GetCursorScreenPos();
+            ImGui.SetCursorScreenPos(after + new Vector2(0, MathF.Max(0f, PfRowGap - ImGui.GetStyle().ItemSpacing.Y)));
+
+            if (clicked)
+                pfAutomation.OpenListing(listing.Id);
+            if (!ImGui.IsRectVisible(min, max))
+                return;
+            if (hot)
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+
+            var dl = ImGui.GetWindowDrawList();
+            dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(hot ? ColorFromHex("#232327") : Field), Radius.Card);
+            dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, hot ? 0.1f : 0.05f)), Radius.Card, ImDrawFlags.None, 1f);
+
+            // ── The category's image ──
+            string duty = PfDutyName(listing);
+            int category = listing.Category > 0
+                ? BitOperations.TrailingZeroCount((uint)listing.Category)
+                : dutyDataHelper.GetCategoryIdForDuty((uint)Math.Max(0, listing.DutyId), duty);
+            var iconMin = min + new Vector2(PfRowPad);
+            if (GetCategoryIcon(category) is not 0 and var categoryIcon && TryGetIconHandle(categoryIcon, out var image))
+                dl.AddImageRounded(image, iconMin, iconMin + new Vector2(PfRowIcon), Vector2.Zero, Vector2.One,
+                    ImGui.ColorConvertFloat4ToU32(FbWhite), Radius.Small);
+            else
+            {
+                dl.AddRectFilled(iconMin, iconMin + new Vector2(PfRowIcon), ImGui.ColorConvertFloat4ToU32(FbNeutral800), Radius.Small);
+                DrawGlyphAtOn(dl, FontAwesomeIcon.Users, iconMin, PfRowIcon, FbSlate500, UiIconSmall);
+            }
+
+            // ── The duty, its tag, and the time left ──
+            float x = min.X + left, right = max.X - PfRowPad, y = min.Y + PfRowPad;
+            var remaining = listing.EndsAt - now;
+            using (UiHelpFont.Push())
+            {
+                string time = $"{Math.Max(1, (int)remaining.TotalMinutes)}m";
+                float tw = ImGui.CalcTextSize(time).X;
+                dl.AddText(new Vector2(right - tw, y), ImGui.ColorConvertFloat4ToU32(
+                    remaining.TotalMinutes < 10 ? AccentYellow : FbSlate400), time);
+                right -= tw + 10f;
+            }
+
+            var tag = PfListingTag(listing);
+            float tagW = tag is { } t ? PfTagSize(t.Text).X + 8f : 0f;
+            using (UiBodyFont.Push())
+            {
+                float tx = x;
+                if (listing.Beginners)
+                    tx += DrawPfSprout(dl, new Vector2(tx, y), titleH);
+                string name = Fit(duty, right - tx - tagW);
+                dl.AddText(new Vector2(tx, y), ImGui.ColorConvertFloat4ToU32(hot ? Accent : FbWhite), name);
+                tx += ImGui.CalcTextSize(name).X;
+                if (tag is { } shown)
+                    DrawPfTag(dl, new Vector2(tx + 8f, y + (titleH - PfTagSize(shown.Text).Y) * 0.5f), shown.Text, shown.Colour);
+            }
+            y += titleH + 3f;
+
+            // ── The recruiter, and the seats at the right ──
+            right = max.X - PfRowPad;
+            float seatsW = listing.Parties > 1
+                ? Math.Min(listing.Parties, AllianceLetters.Length) * (AllianceBadge + AllianceBadgeGap) - AllianceBadgeGap
+                : PfSeatCount(listing) * (PfSeat + PfSeatGap) - PfSeatGap;
+            DrawPfSeats(dl, listing, new Vector2(right - seatsW, y));
+            using (UiHelpFont.Push())
+            {
+                string who = $"{DisplayName(listing.LeaderName)} @ {listing.LeaderWorld}"
+                    + (listing.MinIlvl > 0 ? $"  i{listing.MinIlvl}" : string.Empty);
+                dl.AddText(new Vector2(x, y + (helpH - ImGui.GetTextLineHeight()) * 0.5f),
+                    ImGui.ColorConvertFloat4ToU32(FbSlate400), Fit(who, right - seatsW - 10f - x));
+            }
+            y += helpH + 4f;
+
+            // ── The comment, in the face that has the game's own symbols - see CommentFont ──
+            if (comment.Count > 0)
+                using (CommentFont.Push())
+                {
+                    foreach (string line in comment)
+                    {
+                        DrawCommentLine(dl, new Vector2(x, y), line, PfSlate300);
+                        y += ImGui.GetTextLineHeight();
+                    }
+                }
+        }
+
+        // ── Seats ─────────────────────────────────────────────────
+
+        private static readonly string[] AllianceLetters = { "A", "B", "C", "D", "E", "F" };
+
+        /// <summary>
+        /// Who is in and what is still wanted: a job icon for a taken seat, the Party Finder's own
+        /// seat image, dimmed, for an open one. An alliance is a lettered badge per party, lit while
+        /// that party recruits - the game's list says no more than that about one. Hover names each.
+        /// </summary>
+        private void DrawPfSeats(ImDrawListPtr dl, PfBoardUpload listing, Vector2 at)
+        {
+            if (listing.Parties > 1)
+            {
+                for (int p = 0; p < Math.Min(listing.Parties, AllianceLetters.Length); p++)
+                {
+                    var bMin = at + new Vector2(p * (AllianceBadge + AllianceBadgeGap), 0f);
+                    var bMax = bMin + new Vector2(AllianceBadge);
+                    bool open = p < listing.Slots.Count && !IsOmittedMask(listing.Slots[p].Accepting);
+                    dl.AddRectFilled(bMin, bMax, ImGui.ColorConvertFloat4ToU32(open ? ColorFromHex("#e8c35a") : FbNeutral700), 3f);
+                    using (UiLabelFont.Push())
+                    {
+                        Vector2 ts = ImGui.CalcTextSize(AllianceLetters[p]);
+                        dl.AddText(bMin + (new Vector2(AllianceBadge) - ts) * 0.5f,
+                            ImGui.ColorConvertFloat4ToU32(open ? ColorFromHex("#3a2a00") : FbSlate500), AllianceLetters[p]);
+                    }
+                    PfSeatTooltip(bMin, bMax, $"Alliance {AllianceLetters[p]}: {(open ? "recruiting" : "full")}, {listing.SlotsFilled} joined in all");
+                }
+                return;
+            }
+
+            var order = PfSeatOrder(listing.Slots, PfSeatCount(listing));
+            for (int i = 0; i < order.Length; i++)
+            {
+                var slot = listing.Slots[order[i]];
+                var min = at + new Vector2(i * (PfSeat + PfSeatGap), 0f);
+                var max = min + new Vector2(PfSeat);
+                string tip;
+                if (slot.Job > 0)
+                {
+                    if (TryGetIconHandle(IconJobBase + (uint)slot.Job, out var job))
+                        dl.AddImage(job, min, max);
+                    tip = JobData.FindById((uint)slot.Job)?.Name ?? "In the party";
+                }
+                else
+                {
+                    bool omitted = IsOmittedMask(slot.Accepting);
+                    var accepted = Board!.JobsAccepted(slot.Accepting).ToList();
+                    int from = dl.VtxBuffer.Size;
+                    DrawSlotMiniIcon(omitted ? OmittedSlot : SeatAsSlot(accepted), min, PfSeat);
+                    DimSince(dl, from, OpenSeatAlpha);
+                    tip = omitted ? OmittedSeatTip : PfJobList(accepted);
+                }
+                PfSeatTooltip(min, max, tip);
+            }
+        }
+
+        private static void PfSeatTooltip(Vector2 min, Vector2 max, string tip)
+        {
+            if (ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(min, max))
+                WrappedTooltip(tip);
+        }
+
+        /// <summary>
+        /// How many seats a listing draws.
+        ///
+        /// THE LISTING ALWAYS CARRIES EIGHT SEAT ENTRIES, whatever the party size, and the ones a
+        /// party does not have take no job - exactly what an omitted seat looks like. So a dungeon
+        /// drew four seats and four "omitted" ones. The duty's own party size decides instead: a
+        /// four-player duty is four seats, and an eight-player one keeps its omitted seats, which
+        /// the game leaves out of the seat count. Without a known duty, the listing's own count or
+        /// the last seat that takes a job, whichever is further.
+        /// </summary>
+        private int PfSeatCount(PfBoardUpload listing)
+        {
+            int entries = Math.Min(8, listing.Slots.Count);
+            if (entries <= 4)
+                return entries;
+
+            if (listing.DutyType == 2 && listing.DutyId > 0
+                && dutyDataHelper.GetDutyEntry((uint)listing.DutyId) is { QueueMaxPlayers: > 0 } duty)
+                return Math.Clamp((int)duty.QueueMaxPlayers, Math.Min(entries, Math.Max(1, listing.SlotsTotal)), entries);
+
+            if (listing.SlotsTotal > 4)
+                return entries;
+
+            int last = listing.Slots.FindLastIndex(s => s.Job > 0 || !IsOmittedMask(s.Accepting)) + 1;
+            return Math.Clamp(Math.Max(listing.SlotsTotal, last), 1, entries);
+        }
+
+        /// <summary>Taken seats first, then open ones, then omitted ones, each group in the
+        /// listing's own order, so how full a party is reads left to right.</summary>
+        private static int[] PfSeatOrder(List<PfBoardSlot> slots, int count)
+            => Enumerable.Range(0, count)
+                .OrderBy(i => slots[i].Job > 0 ? 0 : IsOmittedMask(slots[i].Accepting) ? 2 : 1)
+                .ToArray();
+
+        /// <summary>Fades everything drawn on <paramref name="dl"/> since vertex
+        /// <paramref name="from"/> to <paramref name="alpha"/> of its own opacity - a whole icon,
+        /// however it was drawn.</summary>
+        private static unsafe void DimSince(ImDrawListPtr dl, int from, float alpha)
+        {
+            var vtx = (ImDrawVert*)dl.VtxBuffer.Data;
+            for (int i = from; i < dl.VtxBuffer.Size; i++)
+            {
+                uint col = vtx[i].Col;
+                uint a = (uint)((col >> 24) * alpha);
+                vtx[i].Col = (col & 0x00FFFFFF) | (a << 24);
+            }
+        }
+
+        // ── Tag and sprout ────────────────────────────────────────
+
+        /// <summary>What the party is for - practice, completion, loot - in the preset card's words
+        /// and colour. Null when the listing does not say.</summary>
+        private static (string Text, Vector4 Colour)? PfListingTag(PfBoardUpload listing)
+        {
+            // The game's flags (None 1, Completion 2, Practice 4, Loot 8) as the preset's ids.
+            int objective = listing.Objective switch { 2 => 1, 4 => 2, 8 => 3, _ => 0 };
+            return objective == 0 ? null : (DisplayNames.GetObjectiveName(objective), ObjectiveColour(objective));
+        }
+
+        private Vector2 PfTagSize(string text)
+        {
+            using (UiHelpFont.Push())
+                return ImGui.CalcTextSize(text.ToUpperInvariant()) + new Vector2(12f, 3f);
+        }
+
+        private void DrawPfTag(ImDrawListPtr dl, Vector2 min, string text, Vector4 tint)
+        {
+            Vector2 size = PfTagSize(text);
+            dl.AddRectFilled(min, min + size, ImGui.ColorConvertFloat4ToU32(tint with { W = 0.15f }), Radius.Chip);
+            dl.AddRect(min, min + size, ImGui.ColorConvertFloat4ToU32(tint with { W = 0.3f }), Radius.Chip, ImDrawFlags.None, 1f);
+            using (UiHelpFont.Push())
+                dl.AddText(min + new Vector2(6f, 1.5f), ImGui.ColorConvertFloat4ToU32(tint), text.ToUpperInvariant());
+        }
+
+        /// <summary>The game's New Adventurer sprout before a listing that welcomes beginners, as
+        /// the game's own list shows it. Returns the room it took.</summary>
+        private float DrawPfSprout(ImDrawListPtr dl, Vector2 at, float lineH)
+        {
+            uint icon = dutyDataHelper.NewAdventurerIcon();
+            if (icon == 0 || !TryGetIconHandle(icon, out var sprout))
+                return 0f;
+            float size = MathF.Min(lineH, 18f);
+            var min = new Vector2(at.X, at.Y + (lineH - size) * 0.5f);
+            dl.AddImage(sprout, min, min + new Vector2(size));
+            PfSeatTooltip(min, min + new Vector2(size), "Beginners welcome");
+            return size + 4f;
+        }
+
+        // ── Names ─────────────────────────────────────────────────
+
+        /// <summary>
+        /// What a listing is for, in words: the duty, roulette, FATE zone, deep dungeon, map or Gold
+        /// Saucer game, else the whole category, else None - which is what the game calls it too.
+        /// </summary>
+        private string PfDutyName(PfBoardUpload listing)
+        {
+            string? specific = dutyDataHelper.ListingDutyName(listing.Category, listing.DutyType, (uint)listing.DutyId);
+            if (specific != null)
+                return !ListingLockedHere(listing) ? specific
+                    : config.ShowLockedDutyNames ? $"{specific} (Locked Duty)" : "Locked Duty";
+
+            string category = PfCategoryName(listing.Category);
+            return category.Length > 0 ? category : "None";
+        }
+
+        /// <summary>
+        /// Whether this character has not unlocked what a listing is for. Such a listing reads
+        /// "Locked Duty", the way the game's own window hides the spoiler, unless "Show names of
+        /// locked duties" is on, and sorts last. Asked for every listing every frame, so each
+        /// answer is kept for a few seconds.
+        /// </summary>
+        private bool ListingLockedHere(PfBoardUpload listing)
+        {
+            var key = (listing.Category, listing.DutyType, listing.DutyId);
+            var now = DateTime.UtcNow;
+            if (pfUnlockCache.TryGetValue(key, out var hit) && now - hit.At < TimeSpan.FromSeconds(10))
+                return hit.Locked;
+            var entry = dutyDataHelper.ListingDutyEntry(listing.Category, listing.DutyType, (uint)Math.Max(0, listing.DutyId));
+            bool locked = entry != null && !dutyDataHelper.IsDutyUnlocked(entry);
+            pfUnlockCache[key] = (locked, now);
+            return locked;
+        }
+
+        private readonly Dictionary<(int, int, int), (bool Locked, DateTime At)> pfUnlockCache = new();
+
+        /// <summary>The category's name out of Dalamud's own enum, spaced into words.</summary>
+        private static string PfCategoryName(int category)
+            => category == 0 ? string.Empty
+                : Regex.Replace(((DutyCategory)category).ToString(), "(?<=[a-z])(?=[A-Z])", " ");
+    }
+}
+#endif

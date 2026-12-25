@@ -157,7 +157,7 @@ namespace PfPresets
 #if PFP_RATINGS
             // Needs no hook - Dalamud already hands every plugin the listings the Party Finder
             // window receives - so unlike the listing panel it does not stand down for PFRadar.
-            this.pfBoard = new PfBoard(partyFinderGui, dataManager, pluginLog, this.worldHelper);
+            this.pfBoard = new PfBoard(partyFinderGui, dataManager, pluginLog, this.worldHelper, this.pfAutomation);
 
             // A member whose game has lost the leader's listing reads it from here instead.
             this.pfAutomation.LeaderListingFallback = this.pfBoard.LeaderListing;
@@ -189,6 +189,7 @@ namespace PfPresets
             this.ui.Listings = this.listingXray;
             this.ui.Worlds = this.worldHelper;
 #if PFP_RATINGS
+            this.ui.Board = this.pfBoard;
             this.ui.Ratings = this.ratingService;
             this.ratingService.RegionOf = this.worldHelper.GetFfLogsRegion;
             this.ui.Encounters = this.encounterStore;
@@ -595,7 +596,11 @@ namespace PfPresets
             return identity.IsValid ? identity : null;
         }
 
-        private void OnLogoutResetSession(int type, int code) => this.ratingApi.OnCharacterChanged();
+        private void OnLogoutResetSession(int type, int code)
+        {
+            this.ratingApi.OnCharacterChanged();
+            this.pfBoard.Clear();
+        }
 #endif
 
         /// <summary>Moderator tooling, present only on the machines that hold a key.</summary>
