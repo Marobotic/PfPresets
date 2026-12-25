@@ -43,7 +43,7 @@ public sealed class ActLogs : IDisposable {
 
     private readonly Dictionary<string, WatchedLog> watched = []; // the watcher's
     private volatile IReadOnlyList<LogFile> files = [];
-    private volatile IReadOnlyList<WatchedLog> followed = [];
+    private volatile WatchedLog[] followed = [];
     private readonly object reading = new(); // held while a followed log is read, and to change who hears of it
 
     private readonly LogOrGame choice = new();
@@ -138,7 +138,7 @@ public sealed class ActLogs : IDisposable {
         if (objects.LocalPlayer is { } player) me = player.EntityId;
         else if (!clientState.IsLoggedIn) me = 0;
 
-        var mine = (source is null ? followed : [source]).FirstOrDefault(l => me != 0 && l.Reader?.PlayerId == me && l.IsGrowing(now));
+        var mine = Mine(now);
         // ACT leaves matches out, or can: there is nothing to upload them to.
         var usesLog = choice.Decide(now, config.UseLog && !tracker.InPvP, condition[ConditionFlag.InCombat] || tracker.Encounters.IsActive,
             mine is null ? null : (mine.Grew, mine.Acted));
@@ -157,8 +157,17 @@ public sealed class ActLogs : IDisposable {
             tracker.TakeOver();
             log.Information("[NativeMeter] The meter reads the game itself again");
         }
-        // Between fights the newest line that says anything may be old. In one, the clock goes by the line that was read soonest.
+        // Between fights the newest line may be old. In one, the clock goes by the line that was read soonest after its time.
         if (source is not null && (!tracker.Encounters.IsActive || source.Behind < tracker.ClockAhead)) tracker.ClockAhead = source.Behind;
+    }
+
+    /// <summary>The log of this character's game that is being written, if there is one. The one in use stays in use as long as it is.</summary>
+    private WatchedLog? Mine(DateTime now) {
+        if (source is not null) return IsMine(source) ? source : null;
+        foreach (var l in followed) if (IsMine(l)) return l;
+        return null;
+
+        bool IsMine(WatchedLog l) => me != 0 && l.Reader?.PlayerId == me && l.IsGrowing(now);
     }
 
     // ------------------------------------------------------------- the watcher's thread
@@ -177,7 +186,7 @@ public sealed class ActLogs : IDisposable {
                     Find(now);
                 }
                 if (config.UseLog || source is not null) Follow();
-            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            } catch (Exception ex) { // whatever it is: uncaught on a thread of its own, it would take the game down
                 if (now >= nextErrorLog) log.Warning(ex, "[NativeMeter] A log could not be looked at");
                 nextErrorLog = now.AddMinutes(1);
             }

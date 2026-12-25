@@ -28,7 +28,10 @@ public sealed class WatchedLog(string path, bool keptOpen) : IDisposable {
     /// <summary>Whether everything that was there already has been read.</summary>
     public bool CaughtUp { get; private set; }
 
-    /// <summary>How long after its own time the newest line was read: the two clocks' difference, and its way through the file.</summary>
+    /// <summary>
+    /// How long after its own time the newest line was read: the two clocks' difference, its way through the file, and in
+    /// a quiet place the time since there was a line that says anything. Never less than the first of these.
+    /// </summary>
     public TimeSpan Behind { get; private set; }
 
     /// <summary>Somebody has deleted it, or begun another one under its name.</summary>
@@ -68,7 +71,7 @@ public sealed class WatchedLog(string path, bool keptOpen) : IDisposable {
         }
         var now = DateTime.UtcNow;
         if (Reader.Actions > actions) Acted = now;
-        if (CaughtUp) Behind = now - Reader.Time;
+        Behind = now - Reader.Time;
         return true;
     }
 

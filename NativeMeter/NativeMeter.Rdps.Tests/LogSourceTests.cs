@@ -59,6 +59,8 @@ public sealed class LogSourceTests : IDisposable {
         Assert.True(For(6));
         Assert.True(For(30, fighting: true));
         Assert.False(For(0.1, fighting: true, log: false)); // closed
+        Assert.False(For(60, log: false));
+        Assert.True(For(1, acts: false)); // the next one counts from its beginning
     }
 
     [Fact]
@@ -69,6 +71,16 @@ public sealed class LogSourceTests : IDisposable {
         Assert.False(For(60, fighting: true, acts: false)); // no second fight has to pay for it
         Assert.False(For(5, fighting: true)); // updated
         Assert.True(For(6));
+    }
+
+    [Fact]
+    public void ALogThatIsOpenButNoLongerWrittenCostsOneFightItsStartAndNotEveryFight() {
+        For(10);
+        Assert.True(For(30, fighting: true));
+        Assert.True(For(60, grows: false)); // IINACT is told to stop writing, and keeps the file open
+        Assert.False(For(6, fighting: true, grows: false));
+        Assert.False(For(60, grows: false));
+        Assert.False(For(1, fighting: true, grows: false));
     }
 
     // ------------------------------------------------------------- files
@@ -139,7 +151,7 @@ public sealed class LogSourceTests : IDisposable {
         using var log = Watch(keptOpen: false, out var path);
         while (log.Follow(NewReader)) { }
         Assert.True(log.CaughtUp);
-        Assert.Equal(default, log.Behind);
+        Assert.True(log.Behind > TimeSpan.FromDays(1)); // a log of 15 December
         Assert.Equal(0x10FF0001u, log.Reader!.PlayerId);
 
         var line = new FakeLog { Now = DateTimeOffset.Now.AddSeconds(-90) }.Hit(FakeLog.Me, FakeLog.Boss, "3", "3E80000"); // this clock is a minute and a half ahead

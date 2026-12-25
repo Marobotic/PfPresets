@@ -50,12 +50,14 @@ public static class Archon {
 
     /// <summary>The path as the system outside Wine has it, for the clipboard and for programs there.</summary>
     public static string OutsideWine(string path) {
-        var unix = wine_get_unix_file_name(path);
-        if (unix == 0) return path;
         try {
-            return Marshal.PtrToStringUTF8(unix)!;
-        } finally {
+            var unix = wine_get_unix_file_name(path);
+            if (unix == 0) return path;
+            var outside = Marshal.PtrToStringUTF8(unix)!;
             HeapFree(GetProcessHeap(), 0, unix);
+            return outside;
+        } catch (EntryPointNotFoundException) {
+            return path; // no Wine, or one that hides what it is
         }
     }
 

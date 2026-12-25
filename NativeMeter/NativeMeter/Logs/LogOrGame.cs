@@ -37,11 +37,11 @@ public sealed class LogOrGame {
             UsesLog = wanted && !fighting && now - lastFight >= Settle && log is { } l && l.Acted >= uselessSince;
         } else if (!fighting) {
             UsesLog = wanted && log is not null;
-        } else if (log is not { } l || now - (l.Grew > fightSince ? l.Grew : fightSince) > Quiet) {
+        } else if (log is not { } l) {
+            UsesLog = false; // closed; the next one is as good as any
+        } else if (now - (l.Grew > fightSince ? l.Grew : fightSince) > Quiet || (now - fightSince > NoActions && l.Acted < fightSince)) {
             UsesLog = false;
-        } else if (now - fightSince > NoActions && l.Acted < fightSince) {
-            UsesLog = false;
-            uselessSince = now; // until it has actions again
+            uselessSince = now; // until it has actions again, or every fight would lose its start to it
         }
         return UsesLog;
     }
