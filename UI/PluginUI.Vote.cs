@@ -355,7 +355,7 @@ namespace PfPresets
                 if (dateFits)
                 {
                     ImGui.SameLine(0, dateGap);
-                    ImGui.AlignTextToFramePadding();
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (ButtonHeight - ImGui.GetTextLineHeight()) * 0.5f);
                 }
                 else
                 {

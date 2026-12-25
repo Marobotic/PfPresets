@@ -1467,7 +1467,7 @@ namespace PfPresets
             {
                 h += 40f;                               // auto-refresh row
                 if (config.AutoRefresherEnabled)
-                    h += 30f;                           // interval and stop-after chips
+                    h += 34f;                           // interval and stop-after chips
             }
             h += 40f;                                   // auto-adjust row
             return h;
@@ -1863,7 +1863,7 @@ namespace PfPresets
                 {
                     // Interval and duration cap. Both values are free-form: the chip shows the
                     // number and double-clicking it turns the chip into a text field.
-                    const float chipH = 22f, chipW = 62f;
+                    const float chipH = 26f, chipW = 66f;
                     float lblY = y + (chipH - ImGui.GetTextLineHeight()) * 0.5f;
                     uint labelCol = ImGui.ColorConvertFloat4ToU32(Dim);
 
@@ -1902,7 +1902,7 @@ namespace PfPresets
                         config.Save();
                     }
 
-                    y += 30f;
+                    y += 34f;
                 }
             }
 

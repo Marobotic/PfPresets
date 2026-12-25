@@ -130,7 +130,7 @@ namespace PfPresets
                 }
 
                 ImGui.SameLine(0, 10);
-                ImGui.AlignTextToFramePadding();
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (ButtonHeight - ImGui.GetTextLineHeight()) * 0.5f);
 
                 using (UiHelpFont.Push())
                     ImGui.TextColored(Faint, "Closing this also stops it for now.");

@@ -1104,6 +1104,8 @@ namespace PfPresets
             return true;
         }
 
+        private const float ProgressRowButtonH = 28f;
+
         private void DrawProgressRow(List<PartyMemberInfo> players, string? dutyName, float width,
             float? originX)
         {
@@ -1122,7 +1124,7 @@ namespace PfPresets
             float left = (originX ?? cursor.X) + 8f;
             float maxWidth = Math.Max(60f, width - 16f);
 
-            ImGui.SetCursorScreenPos(new Vector2(left, cursor.Y + (rowH - 22f) * 0.5f));
+            ImGui.SetCursorScreenPos(new Vector2(left, cursor.Y + (rowH - ProgressRowButtonH) * 0.5f));
 
             string duty = dutyName ?? string.Empty;
 
@@ -1169,7 +1171,7 @@ namespace PfPresets
                 // One label at both widths. The long form only ever said "player" twice - the row
                 // it sits under is the party, so there was nothing else the progress could be for.
                 const string label = "Update progress";
-                float needed = ImGui.CalcTextSize(label).X + 24f;
+                float needed = ImGui.CalcTextSize(label).X + ButtonPadX * 2f;
                 float buttonW = Math.Max(60f, Math.Min(needed, room));
 
                 // Same two refusals as the card's copy of this button - the short throttle, and the
@@ -1185,7 +1187,7 @@ namespace PfPresets
                           : cooling > TimeSpan.Zero
                               ? $"Updated · {CompactWait(cooling)}##FetchProgress"
                               : $"Updated · {(int)Ratings.ProgressButtonWait.TotalSeconds}s##FetchProgress",
-                    new Vector2(buttonW, 22));
+                    new Vector2(buttonW, ProgressRowButtonH));
                 ImGui.EndDisabled();
 
                 if (pressed && ready)
@@ -1214,10 +1216,10 @@ namespace PfPresets
         private void DrawQueuedButton(int waiting, float maxWidth)
         {
             string label = waiting > 1 ? $"Queued · {waiting}" : "Queued";
-            float width = Math.Max(60f, Math.Min(ImGui.CalcTextSize(label).X + 24f, maxWidth));
+            float width = Math.Max(60f, Math.Min(ImGui.CalcTextSize(label).X + ButtonPadX * 2f, maxWidth));
 
             ImGui.BeginDisabled(true);
-            DrawSecondaryButton($"{label}##FetchProgress", new Vector2(width, ButtonHeight));
+            DrawSecondaryButton($"{label}##FetchProgress", new Vector2(width, ProgressRowButtonH));
             ImGui.EndDisabled();
 
             if (ImGui.IsItemHovered())

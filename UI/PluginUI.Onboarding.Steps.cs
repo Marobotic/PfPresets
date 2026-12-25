@@ -669,7 +669,7 @@ namespace PfPresets
                     : GameFontFamily.Axis;
 
                 slot = pluginInterface.UiBuilder.FontAtlas
-                    .NewGameFontHandle(new GameFontStyle(family, OnbPreviewFacePx));
+                    .NewGameFontHandle(new GameFontStyle(family, MathF.Round(OnbPreviewFacePx * LineOfSize)));
             }
             catch (Exception)
             {

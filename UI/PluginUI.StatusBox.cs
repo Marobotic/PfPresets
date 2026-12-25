@@ -696,7 +696,8 @@ namespace PfPresets
             // row is told about it before it works out how many it is placing.
             bool twoActions = snap.IsLeader && snap.IsPartyFull;
             float slot = CardActionSlotWidth(snap, left, right, out float actionLeft, twoActions);
-            DrawProgressActionSlot(snap, left, y, slot);
+            if (!twoActions)
+                DrawProgressActionSlot(snap, left, y, slot);
 
             // Which action belongs here is a function of state, not of who's leading. The old
             // version offered "End Recruitment" inside a duty, with no party, and at 8 of 8 -
