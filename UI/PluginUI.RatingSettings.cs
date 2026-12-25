@@ -1044,9 +1044,8 @@ namespace PfPresets
         /// <summary>A row whose control is a small button at the right - "Play" for the preview.</summary>
         private bool DrawButtonRow(string label, string help, string button, FontAwesomeIcon icon, bool last = false)
         {
-            float bw;
-            using (UiBodyFont.Push())
-                bw = ImGui.CalcTextSize(button).X + 44f;
+            // In the font the button draws its label in, which is a size up from the row's.
+            float bw = ImGui.CalcTextSize(button).X + 44f;
             var row = BeginSettingsRow(label, help, bw);
             ImGui.SetCursorScreenPos(new Vector2(row.Min.X + row.Width - bw, row.CentreY - 15f));
             bool clicked = DrawIosButton(button, $"##rowbtn{label}", icon, new Vector2(bw, 30f), primary: true);
