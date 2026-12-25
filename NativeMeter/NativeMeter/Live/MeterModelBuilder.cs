@@ -38,10 +38,9 @@ public static class MeterModelBuilder {
         var seconds = Math.Max(1.0, encounter.Duration.TotalSeconds);
         var rdpsPlayers = rdps?.Players;
 
-        // PvP: every player of both teams. PvE: the party and the rest of the alliance (plus Trust/NPC allies)
-        // when there is a party; otherwise every player that did something.
+        // PvP: every player of both teams. PvE: the party and the rest of the alliance (plus Trust/NPC allies).
         var people = encounter.Combatants.Where(c => c.Kind is CombatantKind.Player or CombatantKind.FriendlyNpc).ToList();
-        if (!encounter.IsPvP && people.Any(c => c.IsPartyMember)) {
+        if (!encounter.IsPvP) {
             people = people.Where(c => c.IsPartyMember || c.Group > 0 || c.Kind == CombatantKind.FriendlyNpc).ToList();
         }
 

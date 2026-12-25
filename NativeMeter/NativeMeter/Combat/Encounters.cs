@@ -155,6 +155,7 @@ public sealed class EncounterManager {
                 break;
         }
 
+        if (!zone.IsPvP && !IsOurFight(e)) return;
         if (current is null && StartsEncounter(e)) Start(e.TimeUtc);
         current?.Add(e, combatants);
     }
@@ -192,6 +193,30 @@ public sealed class EncounterManager {
         current = new LiveEncounter(nextId++, zone, timeUtc, initial);
         Emitted?.Invoke(new EncounterStarted(nextSequence(), timeUtc, current.Id, zone.DutyName));
     }
+
+    /// <summary>
+    /// Whether something belongs to a fight of ours. Everybody nearby is captured, so without this somebody else's hunt
+    /// or dummy would start the clock, keep it running for as long as they go on, and thin out our own numbers.
+    /// </summary>
+    private bool IsOurFight(CombatEvent e) {
+        return e switch {
+            ActionResolved a => Counts(a.OwnerId) || a.TargetIds.Any(Counts),
+            DamageDone d => Counts(d.OwnerId) || Counts(d.TargetId),
+            DamageAvoided a => Counts(a.OwnerId) || Counts(a.TargetId),
+            HealDone h => Counts(h.OwnerId) || Counts(h.TargetId),
+            StatusApplied s => Counts(s.OwnerId) || Counts(s.TargetId),
+            // The server doesn't always say whose tick it is, and it may be ours.
+            PeriodicTick t => !EntityIds.IsValid(t.OwnerId) || Counts(t.OwnerId) || Counts(t.TargetId),
+            _ => true,
+        };
+
+        // An NPC on our side (a quest's, a FATE's) counts in a fight of ours, but doesn't make it one.
+        bool Counts(uint id) => IsOurs(id) || (current is not null && combatants.TryGetValue(id, out var c) && c.Kind == CombatantKind.FriendlyNpc);
+    }
+
+    /// <summary>Me, my party (Trust and Duty Support too) and my alliance, and what belongs to any of them: pets, summons, the chocobo.</summary>
+    private bool IsOurs(uint id) => combatants.TryGetValue(id, out var c)
+        && (c.IsLocalPlayer || c.IsPartyMember || c.Group > 0 || (c.OwnerEntityId != id && IsOurs(c.OwnerEntityId)));
 
     /// <summary>First hostile damage between the party side and an enemy.</summary>
     private bool StartsEncounter(CombatEvent e) => e switch {
@@ -342,6 +367,8 @@ public sealed class EncounterManager {
 
         private Totals Get(Dictionary<uint, CombatantSeen> who, uint owner) {
             if (!totals.TryGetValue(owner, out var t)) totals[owner] = t = new Totals(owner);
+            // Remembered here, so somebody who leaves halfway keeps their row in the fight they were part of.
+            if (who.TryGetValue(owner, out var c) && (c.IsPartyMember || c.Group > 0)) (t.IsPartyMember, t.Group) = (c.IsPartyMember, c.Group);
             return t;
         }
 
@@ -352,12 +379,12 @@ public sealed class EncounterManager {
                     who.TryGetValue(t.EntityId, out var c);
                     return new CombatantTotals(
                         t.EntityId, c?.Name ?? $"#{t.EntityId:X8}", c?.ClassJobId ?? 0, c?.Kind ?? CombatantKind.Other,
-                        c?.IsLocalPlayer ?? false, c?.IsPartyMember ?? false,
+                        c?.IsLocalPlayer ?? false, t.IsPartyMember,
                         t.Damage, t.Damage / seconds, t.Healing, t.Healing / seconds, t.Taken,
                         t.Hits, t.Crits, t.DirectHits, t.CritDirectHits, t.Deaths,
                         t.DamageActions.ToImmutable(), t.HealActions.ToImmutable()) {
                         Team = c?.Team ?? 0,
-                        Group = c?.Group ?? 0,
+                        Group = t.Group,
                         Kos = t.Kos,
                     };
                 })
@@ -381,6 +408,8 @@ public sealed class EncounterManager {
         public uint EntityId { get; } = entityId;
         public long Damage, Healing, Taken;
         public int Hits, Crits, DirectHits, CritDirectHits, Deaths, Kos;
+        public bool IsPartyMember;
+        public int Group;
         public ActionBreakdown DamageActions { get; } = new();
         public ActionBreakdown HealActions { get; } = new();
     }

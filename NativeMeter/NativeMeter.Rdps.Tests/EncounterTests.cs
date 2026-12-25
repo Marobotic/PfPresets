@@ -26,8 +26,11 @@ internal sealed class Feed {
 
     public void Combat(bool on) => Send(new CombatStateChanged(++seq, now, on));
 
-    public void Hit(uint source, uint target, long amount, HitFlags flags = HitFlags.None, uint action = 1) =>
-        Send(new DamageDone(++seq, now, source, source, target, action, ActionKind.Action, (uint)seq, amount, flags, 0, []));
+    public void Hit(uint source, uint target, long amount, HitFlags flags = HitFlags.None, uint action = 1, uint owner = 0) =>
+        Send(new DamageDone(++seq, now, source, owner == 0 ? source : owner, target, action, ActionKind.Action, (uint)seq, amount, flags, 0, []));
+
+    public void Dot(uint owner, uint target, long amount) =>
+        Send(new PeriodicTick(++seq, now, target, owner, owner, 0, PeriodicKind.Dot, amount, 0, 0, 0, 0, []));
 
     public void Heal(uint source, uint target, long amount) =>
         Send(new HealDone(++seq, now, source, source, target, 2, ActionKind.Action, (uint)seq, amount, false, 0, 0));
