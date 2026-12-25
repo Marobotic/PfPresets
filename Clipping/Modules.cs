@@ -16,7 +16,6 @@ namespace PfPresets.Clipping
         {
             new(AnimationLock),
             new(new Stats()),
-            new(new StatusPrediction()),
         };
 
         /// <summary>Brings every module in line with its setting. Safe to call every frame.</summary>
