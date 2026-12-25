@@ -224,8 +224,9 @@ public sealed class ActLogs : IDisposable {
         followed = [.. watched.Values.Where(l => l.CaughtUp)];
     }
 
+    // Not with a lower priority: .NET collects garbage on the thread that asks for memory, and the game waits for that.
     private static Thread Background(string name, Action work) {
-        var thread = new Thread(() => work()) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = $"PF Analysis: {name}" };
+        var thread = new Thread(() => work()) { IsBackground = true, Name = $"PF Analysis: {name}" };
         thread.Start();
         return thread;
     }
