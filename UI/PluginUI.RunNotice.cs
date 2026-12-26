@@ -32,9 +32,12 @@ namespace PfPresets
         /// <param name="Dot">An upload's state as a colour, or none.</param>
         /// <param name="Tail">What follows the text, quieter.</param>
         /// <param name="Button">The answer to a question, or empty.</param>
-        /// <param name="Asks">A question: it has a bell that turns it off for good, and takes clicks always.</param>
+        /// <param name="Asks">A question: it has a bell that turns it off for good.</param>
+        /// <param name="Waits">It waits for the player: a question, or a step of an upload that they have to do. It takes clicks
+        /// whatever the click-through setting says, and its cross is there from the start: one that couldn't be put away
+        /// would keep the banner, and every clear behind it, for as long as it took.</param>
         /// <param name="Left">How much of its time a question has left, 1 to 0. Below 0: no time is shown.</param>
-        private readonly record struct RunNote(string Key, uint ImageId, Vector4? Dot, string Text, string Tail, string Button, bool Asks, float Left);
+        private readonly record struct RunNote(string Key, uint ImageId, Vector4? Dot, string Text, string Tail, string Button, bool Asks, bool Waits, float Left);
 
         private readonly record struct RunNoteLayout(
             IFontHandle Font, string Text, float TextW, float TailW, float TextH, float ArtW, float ButtonW, float ActionsW, Vector2 Size);
@@ -74,7 +77,7 @@ namespace PfPresets
             float dt = ImGui.GetIO().DeltaTime;
             if (want is { } wanted)
             {
-                if (runNote is not { } was || was.Asks != wanted.Asks || (was.Asks && was.Key != wanted.Key) || runNoteOut >= 0f)
+                if (runNote is not { } was || was.Asks != wanted.Asks || was.Waits != wanted.Waits || (was.Asks && was.Key != wanted.Key) || runNoteOut >= 0f)
                     runNoteIn = 0f;
                 (runNote, runNoteOut) = (wanted, -1f);
             }
@@ -122,18 +125,18 @@ namespace PfPresets
                 FightWatch.Duty duty = fights.DutyOf(prompt.Territory);
                 bool live = prompt.Question == RunQuestion.GoLive;
                 return new RunNote($"{prompt.Question} {prompt.Since.Ticks}", duty.ImageId, null, duty.Name ?? string.Empty,
-                    live ? string.Empty : prompt.Pulls == 1 ? ", 1 pull" : $", {prompt.Pulls} pulls", live ? "Go live" : "Upload", true, prompt.Left(DateTime.UtcNow));
+                    live ? string.Empty : prompt.Pulls == 1 ? ", 1 pull" : $", {prompt.Pulls} pulls", live ? "Go live" : "Upload", true, true, prompt.Left(DateTime.UtcNow));
             }
 
             if (fights.FfLogs.Job is { } job && (job.Live || !isMainWindowVisible) && JobMarkShows(job))
-                return new RunNote("job", 0, JobColour(job), job.Says, string.Empty, string.Empty, false, -1f);
+                return new RunNote("job", 0, JobColour(job), job.Says, string.Empty, string.Empty, false, job.Step is UploadStep.SignIn or UploadStep.Pick, -1f);
             return null;
         }
 
         private RunNoteLayout MeasureRunNote(RunNote note)
         {
             // Room for the cross, and a question's bell, is kept whether they show or not: the words don't move when they come.
-            bool pressable = note.Asks || !config.ClearAnnouncementClickThrough;
+            bool pressable = note.Waits || !config.ClearAnnouncementClickThrough;
             float actions = !pressable ? 0f : AnnounceActionInset + AnnounceActionSize + (note.Asks ? AnnounceActionGap + AnnounceActionSize : 0f);
 
             float button = 0f;
@@ -335,7 +338,7 @@ namespace PfPresets
 
             // A clear's heart and cross come when the pointer does. A question's two are ways to answer it: they are there
             // from the start, or "not now" and "don't ask again" would have to be found.
-            float shown = note.Asks ? 1f : actionFade;
+            float shown = note.Waits ? 1f : actionFade;
             if (shown <= 0f || l.ActionsW <= 0f)
                 return;
             if (note.Asks)

@@ -284,8 +284,8 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
           kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
           pid=
         }
-        # The file window, looked for up to $1 times, a quarter of a second apart. It takes its time after an idle hour, and
-        # Choose pressed again meanwhile only gets in its way: that made a hand-over of 19 seconds.
+        # The file window, looked for up to $1 times, a quarter of a second apart. A hand-over took 19 seconds once and nobody
+        # saw why: so it waits here instead of pressing Choose again, and says in its log what it met.
         filewindow() {
           window=; looks=$1
           while [ "$looks" -gt 0 ]; do
@@ -297,24 +297,22 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         }
         # Presses the tab and Choose, waits for the file window, and types into it. $1 = the tab, $2 = what, $3 = live or file
         pick() {
-          for try in 1 2 3 4; do
+          for try in 1 2 3 4 5 6; do
             here
-            press "$1" 69; sleep 0.5; press 1072 254
-            filewindow 20 || { note "$3, try $try: no file window"; continue; }
+            press "$1" 69; sleep 0.5; press 1072 254; sleep 1
+            filewindow 16 || { note "$3, try $try: no file window"; continue; }
             # The page may not have changed yet. Then it is the other one's window.
             name=$(xdotool getwindowname "$window")
             case "$3 $name" in
               "live "*older*|"live "*irector*|"file "*ile*)
                 xdotool windowfocus "$window"; sleep 0.4
-                xdotool type --delay 8 "$2"; sleep 0.8; xdotool key Return
-                # It goes when it has taken that. Go is pressed a moment after, and after 3 seconds anyway.
-                gone=12
-                while [ "$gone" -gt 0 ]; do
-                  sleep 0.25; here
-                  [ -z "$(xdotool search --onlyvisible --name '^(Open|Select|Choose)' | head -n 1)" ] && break
-                  gone=$((gone - 1))
+                xdotool type --delay 8 "$2"; sleep 0.8; xdotool key Return; sleep 2
+                # Still there: it needs longer to take that. Up to 2 seconds more before Go.
+                gone=8
+                while [ "$gone" -gt 0 ] && [ -n "$(xdotool search --onlyvisible --name '^(Open|Select|Choose)' | head -n 1)" ]; do
+                  sleep 0.25; here; gone=$((gone - 1))
                 done
-                sleep 0.5
+                [ "$gone" = 8 ] || note "$3, try $try: the file window stayed $((8 - gone)) quarter seconds longer"
                 return 0 ;;
             esac
             note "$3, try $try: wrong window, $name"
@@ -351,14 +349,14 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
                 if [ "$mode" != hidden ] || [ -z "$pid" ]; then answer=manual
                 elif [ "$state" = live ]; then answer=busy
                 else
-                  began=$(date +%s)
+                  began=$(date +%s); from=$state
                   [ "$state" = sent ] && { press 686 410; sleep 1; }
                   if [ "$what" = live ]; then
                     if pick 362 "$with" live; then press 1077 541; state=live; else answer=nodialog; fi
                   else
                     if pick 685 "$with" file; then press 1077 509; state=sent; else answer=nodialog; fi
                   fi
-                  note "$what $answer, $(($(date +%s) - began)) s"
+                  note "$what from $from: $answer, $(($(date +%s) - began)) s"
                 fi ;;
               stop) [ "$state" = live ] && { press 804 396; sleep 2; state=sent; } ;;
               shown) [ "$mode" = shown ] && [ -n "$pid" ] || { shut; mode=shown; open; sleep 2; } ;;
