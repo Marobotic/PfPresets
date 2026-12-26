@@ -284,7 +284,6 @@ namespace PfPresets
                 lines.Add(job.Step switch
                 {
                     UploadStep.Preparing => "Finding this run in its log",
-                    UploadStep.Opening => "Connecting to FFLogs",
                     UploadStep.SignIn => "In the window that opened",
                     UploadStep.Pick => "The path is copied",
                     _ => string.Empty,
@@ -294,7 +293,6 @@ namespace PfPresets
             {
                 UploadStep.Installing => "Setting up FFLogs",
                 UploadStep.Preparing => "Getting ready",
-                UploadStep.Opening => "Almost there",
                 UploadStep.Uploading => job.Live ? "Live" : "Uploading",
                 _ => job.Says,
             }, lines);

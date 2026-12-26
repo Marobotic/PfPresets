@@ -258,9 +258,11 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         notes=$1; app=$2; hide=$3
         cd "$notes" || exit 1
         rm -f cmd.* res.* new.*
+        mv -f log log.old 2>/dev/null
         mode=shown; [ "$hide" = 1 ] && mode=hidden
         state=form; pid=; died=0; turn=0
         here() { echo "$state $mode" >state; }
+        note() { echo "$(date +%T) $*" >>log; }
         press() { xdotool mousemove "$1" "$2" click 1; }
         alive() { [ -d "/proc/$1" ] && ! grep -q '^State:.*Z' "/proc/$1/status" 2>/dev/null; }
         open() {
@@ -282,20 +284,40 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
           kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
           pid=
         }
-        # Presses the tab and Choose until the file window is there, and types into it. $1 = the tab, $2 = what, $3 = live or file
-        pick() {
-          for try in 1 2 3 4 5 6 7 8; do
-            here
-            press "$1" 69; sleep 0.5; press 1072 254; sleep 1
+        # The file window, looked for up to $1 times, a quarter of a second apart. It takes its time after an idle hour, and
+        # Choose pressed again meanwhile only gets in its way: that made a hand-over of 19 seconds.
+        filewindow() {
+          window=; looks=$1
+          while [ "$looks" -gt 0 ]; do
             window=$(xdotool search --onlyvisible --name '^(Open|Select|Choose)' | head -n 1)
-            [ -n "$window" ] || { sleep 1; continue; }
+            [ -n "$window" ] && return 0
+            looks=$((looks - 1)); here; sleep 0.25
+          done
+          return 1
+        }
+        # Presses the tab and Choose, waits for the file window, and types into it. $1 = the tab, $2 = what, $3 = live or file
+        pick() {
+          for try in 1 2 3 4; do
+            here
+            press "$1" 69; sleep 0.5; press 1072 254
+            filewindow 20 || { note "$3, try $try: no file window"; continue; }
             # The page may not have changed yet. Then it is the other one's window.
-            case "$3 $(xdotool getwindowname "$window")" in
+            name=$(xdotool getwindowname "$window")
+            case "$3 $name" in
               "live "*older*|"live "*irector*|"file "*ile*)
                 xdotool windowfocus "$window"; sleep 0.4
-                xdotool type --delay 8 "$2"; sleep 0.8; xdotool key Return; sleep 2
+                xdotool type --delay 8 "$2"; sleep 0.8; xdotool key Return
+                # It goes when it has taken that. Go is pressed a moment after, and after 3 seconds anyway.
+                gone=12
+                while [ "$gone" -gt 0 ]; do
+                  sleep 0.25; here
+                  [ -z "$(xdotool search --onlyvisible --name '^(Open|Select|Choose)' | head -n 1)" ] && break
+                  gone=$((gone - 1))
+                done
+                sleep 0.5
                 return 0 ;;
             esac
+            note "$3, try $try: wrong window, $name"
             xdotool windowfocus "$window" key Escape; sleep 0.5
           done
           return 1
@@ -329,19 +351,21 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
                 if [ "$mode" != hidden ] || [ -z "$pid" ]; then answer=manual
                 elif [ "$state" = live ]; then answer=busy
                 else
+                  began=$(date +%s)
                   [ "$state" = sent ] && { press 686 410; sleep 1; }
                   if [ "$what" = live ]; then
                     if pick 362 "$with" live; then press 1077 541; state=live; else answer=nodialog; fi
                   else
                     if pick 685 "$with" file; then press 1077 509; state=sent; else answer=nodialog; fi
                   fi
+                  note "$what $answer, $(($(date +%s) - began)) s"
                 fi ;;
               stop) [ "$state" = live ] && { press 804 396; sleep 2; state=sent; } ;;
               shown) [ "$mode" = shown ] && [ -n "$pid" ] || { shut; mode=shown; open; sleep 2; } ;;
               hidden)
                 if [ "$hide" != 1 ]; then answer=manual
                 elif [ "$mode" != hidden ] || [ -z "$pid" ]; then shut; mode=hidden; open; sleep 4; fi ;;
-              again) shut; open; sleep 4 ;;
+              again) note "again: the app is closed and opened"; shut; open; sleep 4 ;;
               bye) turn=0 ;;
             esac
             here

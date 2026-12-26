@@ -31,7 +31,8 @@ public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool
         UploadStep.NeedsApp => "",
         UploadStep.Installing => Progress < 1 ? $"Downloading {(int)(Progress * 100)}%" : "Installing",
         UploadStep.Preparing => Progress > 0 ? $"Getting it ready, {(int)(Progress * 100)}%" : "Getting it ready",
-        UploadStep.Opening => "Opening FFLogs",
+        // The app is open all the time: a run is on its way from the first moment. Only with no run is it the app that opens.
+        UploadStep.Opening => Path.Length == 0 ? "Opening FFLogs" : Live ? "Going live" : "Uploading",
         UploadStep.SignIn => "Pick FFXIV and sign in",
         UploadStep.Pick => Live ? "Live Log: Choose, paste, Go" : OnlySome ? "Choose, paste, pick fights, Go" : "Choose, paste, Go",
         UploadStep.Uploading => Live ? "Live" : $"Uploading {(int)(Progress * 100)}%",

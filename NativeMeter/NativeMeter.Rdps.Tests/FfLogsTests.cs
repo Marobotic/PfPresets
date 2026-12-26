@@ -268,6 +268,16 @@ public sealed class FfLogsTests : IDisposable {
         Assert.Equal((null, null), (news.BeganUtc, news.Link));
     }
 
+    /// <summary>The app is open from the plugin's start on. A run that waits for it to begin is on its way, not "opening" anything.</summary>
+    [Fact]
+    public void ARunOnItsWayDoesNotSayThatTheAppOpens() {
+        var start = new DateTime(2026, 12, 26, 5, 33, 0, DateTimeKind.Utc);
+        Assert.Equal("Uploading", new UploadJob(start, start, false, false, UploadStep.Opening, Path: "/logs/run.log").Says);
+        Assert.Equal("Going live", new UploadJob(start, start, true, false, UploadStep.Opening, Path: "/logs/live").Says);
+        // Opened from Settings, with no run: there it is the app that opens.
+        Assert.Equal("Opening FFLogs", new UploadJob(default, default, false, false, UploadStep.Opening).Says);
+    }
+
     [Fact]
     public void AnUploadGoesByWhatTheAppsLogSays() {
         var start = new DateTime(2026, 12, 25, 9, 0, 0, DateTimeKind.Utc);
