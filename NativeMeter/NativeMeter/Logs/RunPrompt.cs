@@ -78,6 +78,11 @@ public sealed class RunPrompt {
     /// <summary>It has been answered, whatever the answer was.</summary>
     public void Answer() => Question = RunQuestion.None;
 
+    /// <summary>It couldn't be shown yet, something else has the place it shows in. Its time begins when it is seen.</summary>
+    public void NotYetSeen(DateTime now) {
+        if (Question != RunQuestion.None) shownSince = now;
+    }
+
     private void Ask(RunQuestion question, DateTime now) {
         (Question, shownSince) = (question, now);
         asked = true;

@@ -10,9 +10,12 @@ using NativeMeter.Logs;
 namespace PfPresets
 {
     /// <summary>
-    /// The small window over the game: "Go live for this run?" going in, "Upload this run?" coming out, and a word about
-    /// an upload. When a question shows is <see cref="RunPrompt"/>'s business. The bell turns that question off for good;
-    /// the switches in Settings bring it back.
+    /// The window that sets FFLogs' uploader up, and the card an upload has on a page.
+    ///
+    /// THE QUESTIONS AND THE WORD ABOUT AN UPLOAD ARE NOT HERE ANY MORE. They were a notification system of their own beside
+    /// the clear announcement's (Maro, 2026-12-26), and are drawn by that one now: see PluginUI.RunNotice.cs. What decides
+    /// when a question shows is still <see cref="RunPrompt"/>, and how long an upload's mark stays is still
+    /// <see cref="JobMarkShows"/>.
     ///
     /// NOTHING STAYS, AND NOTHING SHOWS DURING A PULL (Maro, 2026-12-25: "live should not persist! any notification is gone as
     /// soon as pull starts too"). A cross on any of it puts that notice away and does nothing else: the one on the "Live"
@@ -21,7 +24,7 @@ namespace PfPresets
     /// </summary>
     public partial class PluginUI
     {
-        private const float PromptW = 392f, PromptPicture = 116f, PromptPad = 18f;
+        private const float PromptW = 392f, PromptPad = 18f;
 
         private const ImGuiWindowFlags PromptFlags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar
             | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoNav
@@ -40,76 +43,11 @@ namespace PfPresets
             if (fights.Fighting)
                 return;
 
+            // The questions and an upload's line are in the announcement's banner: PluginUI.RunNotice.cs.
             if (fights.FfLogs.Job is { Step: UploadStep.NeedsApp or UploadStep.Installing } || (setupOpen && fights.FfLogs.Job is { Step: UploadStep.Failed }))
                 DrawFfLogsSetup(fights.FfLogs);
             else
-            {
                 setupOpen = false;
-                if (fights.Prompt.Question != RunQuestion.None)
-                    DrawFightQuestion(fights, fights.Prompt.Question);
-                else if (fights.FfLogs.Job is { } job && (job.Live || !isMainWindowVisible) && JobMarkShows(job))
-                    DrawJobMark(fights, job);
-            }
-        }
-
-        private void DrawFightQuestion(FightWatch fights, RunQuestion question)
-        {
-            RunPrompt prompt = fights.Prompt;
-            FightWatch.Duty duty = fights.DutyOf(prompt.Territory);
-            bool live = question == RunQuestion.GoLive;
-            const float height = PromptPicture + 124f;
-
-            if (!BeginPrompt("##PfPresetsFightPrompt", new Vector2(PromptW, height)))
-                return;
-            var dl = ImGui.GetWindowDrawList();
-            Vector2 min = ImGui.GetWindowPos(), max = min + new Vector2(PromptW, height);
-            const float radius = 26f;
-            dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(Field), radius);
-            var pictureEnd = new Vector2(max.X, min.Y + PromptPicture);
-            DrawDutyPicture(dl, duty.ImageId, min, pictureEnd, radius, ImDrawFlags.RoundCornersTop);
-            Shade(dl, new Vector2(min.X, min.Y + PromptPicture * 0.3f), pictureEnd, Field, 1f);
-            dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.15f)), radius);
-
-            ImGui.SetCursorScreenPos(new Vector2(max.X - 12f - 32f, min.Y + 12f));
-            if (RoundButton("##promptoff", FontAwesomeIcon.BellSlash, 32f))
-            {
-                if (live)
-                    config.FightsAskLive = false;
-                else
-                    config.FightsAskUpload = false;
-                config.Save();
-                prompt.Answer();
-            }
-            if (ImGui.IsItemHovered())
-                PaddedTooltip("Don't ask again");
-
-            float left = min.X + PromptPad, width = PromptW - PromptPad * 2f;
-            FightTextAt(dl, UiPersonFont, live ? "Go live for this run?" : "Upload this run?", White, new Vector2(left, min.Y + PromptPicture - 4f));
-            string about = live ? duty.Name : $"{duty.Name}, {(prompt.Pulls == 1 ? "1 pull" : $"{prompt.Pulls} pulls")}";
-            using (UiPlainFont.Push())
-                dl.AddText(new Vector2(left, min.Y + PromptPicture + 23f), ImGui.ColorConvertFloat4ToU32(OnPicture), Fit(about, width));
-
-            const float gap = 10f, buttonH = 46f;
-            var button = new Vector2((width - gap) * 0.5f, buttonH);
-            float y = max.Y - PromptPad - buttonH;
-            ImGui.SetCursorScreenPos(new Vector2(left, y));
-            if (BigButton("##promptno", "Not now", null, button, false))
-                prompt.Answer();
-            ImGui.SetCursorScreenPos(new Vector2(left + button.X + gap, y));
-            if (BigButton("##promptyes", live ? "Go live" : "Upload", live ? FontAwesomeIcon.BroadcastTower : FontAwesomeIcon.ArrowUp, button, true))
-            {
-                if (live)
-                    fights.FfLogs.GoLive(prompt.Territory, prompt.Since);
-                else
-                    fights.FfLogs.Upload(prompt.Since, prompt.Until);
-                prompt.Answer();
-            }
-
-            // The time it has left, along its foot.
-            float left01 = prompt.Left(DateTime.UtcNow);
-            dl.AddRectFilled(new Vector2(min.X + radius, max.Y - 5f), new Vector2(min.X + radius + (PromptW - radius * 2f) * left01, max.Y - 3f),
-                ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.22f)), 1f);
-            ImGui.End();
         }
 
         /// <summary>The window that installs FFLogs' app is up, and stays when that fails.</summary>
@@ -348,32 +286,6 @@ namespace PfPresets
             _ => $"{Math.Ceiling(time.TotalSeconds / 60):0} min left",
         };
 
-        /// <summary>A pill at the top: that a run is live now, or how far an upload is whose card isn't on screen. Its cross
-        /// puts the pill away and nothing else.</summary>
-        private void DrawJobMark(FightWatch fights, UploadJob job)
-        {
-            const float height = 44f, cross = 28f;
-            string text = job.Says;
-            float textW;
-            using (UiNameFont.Push())
-                textW = ImGui.CalcTextSize(text).X;
-            var size = new Vector2(16f + 9f + 10f + textW + 12f + cross + 8f, height);
-            if (!BeginPrompt("##PfPresetsLive", size))
-                return;
-
-            var dl = ImGui.GetWindowDrawList();
-            Vector2 min = ImGui.GetWindowPos(), max = min + size;
-            dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, 0.88f)), height * 0.5f);
-            dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.15f)), height * 0.5f);
-            dl.AddCircleFilled(new Vector2(min.X + 20.5f, min.Y + height * 0.5f), 4.5f, ImGui.ColorConvertFloat4ToU32(JobColour(job)), 24);
-            using (UiNameFont.Push())
-                dl.AddText(new Vector2(min.X + 35f, min.Y + (height - ImGui.GetTextLineHeight()) * 0.5f), ImGui.ColorConvertFloat4ToU32(White), text);
-            ImGui.SetCursorScreenPos(new Vector2(max.X - 8f - cross, min.Y + 8f));
-            if (RoundButton("##markaway", FontAwesomeIcon.Times, cross))
-                markAway = true;
-            ImGui.End();
-        }
-
         /// <summary>Red is live and what went wrong, green is up, orange waits for the player.</summary>
         private static Vector4 JobColour(UploadJob job) => job.Step switch
         {
@@ -389,7 +301,7 @@ namespace PfPresets
         private int promptFrame;
         private float promptIn;
 
-        /// <summary>At the top in the middle, where a phone puts a notification. True when it is to be drawn, and ended.</summary>
+        /// <summary>The setup window: at the top in the middle. True when it is to be drawn, and ended.</summary>
         private bool BeginPrompt(string id, Vector2 size)
         {
             // It comes down from the edge, quickly at first, and settles. One that was gone for a moment comes anew.

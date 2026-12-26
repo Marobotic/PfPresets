@@ -38,6 +38,26 @@ public sealed class FightRunsTests {
         return prompt;
     }
 
+    /// <summary>The banner has one slot. A question behind a clear's line waits there, and has all of its time when it comes.</summary>
+    [Fact]
+    public void AQuestionsTimeBeginsWhenItIsSeen() {
+        var prompt = After((0, Outside), (1, Inside));
+        Assert.Equal(RunQuestion.GoLive, prompt.Question);
+        for (var second = 2; second <= 20; second++) {
+            prompt.NotYetSeen(Eight.AddSeconds(second));
+            prompt.Update(Eight.AddSeconds(second), Inside);
+        }
+        Assert.Equal(1f, prompt.Left(Eight.AddSeconds(20)));
+        prompt.Update(Eight.AddSeconds(45), Inside); // 25 seconds after it was seen
+        Assert.Equal(RunQuestion.GoLive, prompt.Question);
+        prompt.Update(Eight.AddSeconds(51), Inside);
+        Assert.Equal(RunQuestion.None, prompt.Question);
+
+        // With nothing asked there is nothing to hold back.
+        prompt.NotYetSeen(Eight.AddSeconds(60));
+        Assert.Equal(RunQuestion.None, prompt.Question);
+    }
+
     [Fact]
     public void ItAsksGoingInAndComingOut() {
         var prompt = After((0, Outside), (1, Inside with { Busy = true }));

@@ -400,8 +400,9 @@ namespace PfPresets
         private void DrawClearAnnouncement()
         {
             var ratings = Ratings;
+            bool clearsOn = config.CommunityEnabled && config.ClearAnnouncementsEnabled;
 
-            if (!config.CommunityEnabled || !config.ClearAnnouncementsEnabled)
+            if (!clearsOn)
             {
                 // Nothing parked behind a switch that has just been turned off. Somebody who says
                 // they do not want this should not get one more.
@@ -409,18 +410,29 @@ namespace PfPresets
                 announceDigest = null;
                 announceIsSample = false;
                 ratings?.ClearAnnouncements();
-                return;
+
+                // The banner itself stays in use: what is said about the player's own run has its
+                // own switches, see PluginUI.RunNotice.cs.
+                if (Fights == null)
+                    return;
             }
 
             // EVERY FRAME, whether anything is on screen or not - this is what makes the face ready
             // before the first clear rather than during it. See the note above WarmAnnounceFonts.
             bool fontsReady = WarmAnnounceFonts();
 
+            // THE BANNER HAS ONE SLOT, AND THE RUN'S NOTICES ARE IN THE SAME QUEUE FOR IT. A clear
+            // that is on screen finishes; a question about the player's own run comes next, before
+            // any clear that is waiting, and no clear begins while it is up.
+            bool runNotice = DrawRunNotice(fontsReady, slotTaken: announcePost != null || announceDigest != null);
+            if (!clearsOn)
+                return;
+
             // ALSO EVERY FRAME, and deliberately not folded into the condition below. It keeps a
             // timer, and a timer only asked about on the frames where the screen happens to be free
             // is a timer that restarts after every banner - which would have quietly put a gap
             // between two clears that arrived together.
-            bool held = UpdateAnnouncementHold();
+            bool held = UpdateAnnouncementHold() || runNotice;
 
             // A real clear takes the slot the moment one is free, and not before the face it will be
             // set in is built. The sample holds the slot too, and does not get shoved aside by a

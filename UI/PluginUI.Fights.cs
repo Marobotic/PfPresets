@@ -666,11 +666,11 @@ namespace PfPresets
         // ── Pieces ────────────────────────────────────────────────
 
         /// <summary>The Duty Finder's picture, filling the box without being stretched. It is 1128 by 360.</summary>
-        private void DrawDutyPicture(ImDrawListPtr dl, uint imageId, Vector2 min, Vector2 max, float radius, ImDrawFlags corners = ImDrawFlags.RoundCornersAll)
+        private void DrawDutyPicture(ImDrawListPtr dl, uint imageId, Vector2 min, Vector2 max, float radius, ImDrawFlags corners = ImDrawFlags.RoundCornersAll, float alpha = 1f)
         {
             if (imageId == 0 || !TryGetIconHandle(imageId, out var picture))
             {
-                dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(Field), radius, corners);
+                dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(Field with { W = Field.W * alpha }), radius, corners);
                 return;
             }
             const float aspect = 1128f / 360f;
@@ -679,7 +679,7 @@ namespace PfPresets
             Vector2 cut = box < aspect ? new Vector2((1f - box / aspect) * 0.5f, 0f) : new Vector2(0f, (1f - aspect / box) * 0.5f);
             // It fades out along its edge, which would be a grey rim here.
             cut = Vector2.Max(cut, new Vector2(16f / 1128f, 16f / 360f));
-            dl.AddImageRounded(picture, min, max, cut, Vector2.One - cut, 0xFFFFFFFF, radius, corners);
+            dl.AddImageRounded(picture, min, max, cut, Vector2.One - cut, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, alpha)), radius, corners);
         }
 
         /// <summary>Darkens a picture towards its foot, so that words on it can be read.</summary>
