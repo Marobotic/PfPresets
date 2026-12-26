@@ -297,6 +297,7 @@ namespace PfPresets
         {
 #if PFP_RATINGS
             this.meter.Start();
+            this.fights.FfLogs.Start();
 #endif
             return Task.CompletedTask;
         }

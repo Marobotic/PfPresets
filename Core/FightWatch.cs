@@ -53,6 +53,9 @@ namespace PfPresets
             InCombat = fighting;
         }
 
+        /// <summary>A pull is on, in a duty or anywhere else.</summary>
+        public bool Fighting => condition[ConditionFlag.InCombat];
+
         /// <summary>Sends the run that is going on up from here on, with what has happened in it already.</summary>
         public void GoLive() => FfLogs.GoLive(Here, HereSince);
 
@@ -60,7 +63,8 @@ namespace PfPresets
         public void Update()
         {
             FollowDuty();
-            bool live = FfLogs.Job is { Live: true, Step: not (UploadStep.Failed or UploadStep.NeedsApp) };
+            // Only while it goes on: one that is over must not keep the next run from being asked about.
+            bool live = FfLogs.Job is { Live: true, Busy: true };
             if (!config.FightsAskLive && !config.FightsAskUpload && !live && Prompt.Question == RunQuestion.None)
                 return;
 

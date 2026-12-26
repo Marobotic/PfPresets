@@ -250,30 +250,34 @@ public sealed class FfLogsTests : IDisposable {
     public void AnUploadGoesByWhatTheAppsLogSays() {
         var start = new DateTime(2026, 12, 25, 9, 0, 0, DateTimeKind.Utc);
         var job = new UploadJob(start, start, false, false, UploadStep.Opening);
-        UploadJob After(double seconds, bool running, params string[] log) => job.Next(ArchonLog.Read(log), start, running, start.AddSeconds(seconds));
+        UploadJob After(bool byHand, params string[] log) => job.Next(ArchonLog.Read(log), start, byHand);
         const string begun = "[2026-12-25T09:00:20.000Z] [info] [Uploader] Starting upload-a-log operation {", done = "[2026-12-25T09:01:00.000Z] [info] Report code: aBc123XY";
         const string before = "[2026-12-25T08:00:00.000Z] [info] Report code: old", failedBefore = "[2026-12-25T08:00:00.000Z] [error] Operation failed: old";
 
-        // From the app itself, 9.7.55. With somebody it says "nobody" first, and signs them in a second later.
-        const string starts = """[2026-12-25T09:00:02.000Z] [info]  [UserEventStream] connect() called {"tokenMatchesSiteAndUser":false,"userId":null,"baseUrl":"https://www.fflogs.com"}""";
-        const string nobody = """[2026-12-25T09:00:02.100Z] [info]  [DesktopClientUser] autologin {"source":"attempt-autologin","autoLogInEnabled":false,"hasSavedEmail":false,"hasSavedPassword":false}""";
-        string saved = nobody.Replace("false", "true"), somebody = starts.Replace("null", "123").Replace("00:02", "00:03"), elsewhere = somebody.Replace("fflogs", "warcraftlogs");
-        Assert.Equal(UploadStep.Opening, After(5, true, before, failedBefore).Step);
-        Assert.Equal(UploadStep.SignIn, After(5, true, before, starts, nobody).Step);
-        Assert.Equal(UploadStep.Opening, After(3, true, before, starts, saved).Step);
-        Assert.Equal(UploadStep.Pick, After(5, true, before, starts, saved, somebody).Step);
-        Assert.Equal(UploadStep.Pick, After(60, true, before, starts, nobody, somebody).Step); // has signed in
-        Assert.NotEqual(UploadStep.Pick, After(60, true, before, starts, nobody, elsewhere).Step); // for another game
-        Assert.Equal(UploadStep.Uploading, After(60, true, starts, saved, somebody, begun).Step);
-        Assert.Equal(UploadStep.Uploading, After(25, true, before, begun).Step);
-        Assert.Equal(UploadStep.Done, After(61, true, begun, done).Step);
-        Assert.Equal(UploadStep.Done, After(61, false, begun, done).Step);
-        Assert.Equal((UploadStep.Failed, "Archon was closed before it finished."), (After(30, false, begun).Step, After(30, false, begun).Says));
-        Assert.Equal("FFLogs says: Network Error", After(30, true, begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: Network Error").Says);
-        Assert.Equal("This log is too big for FFLogs.", After(30, true, begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: file_too_large").Says);
+        // From the app itself, 9.7.55. With somebody it says "nobody" first, and signs them in a second later. It has been
+        // open since before the job, as it is from the plugin's start on.
+        const string starts = """[2026-12-25T08:30:02.000Z] [info]  [UserEventStream] connect() called {"tokenMatchesSiteAndUser":false,"userId":null,"baseUrl":"https://www.fflogs.com"}""";
+        const string nobody = """[2026-12-25T08:30:02.100Z] [info]  [DesktopClientUser] autologin {"source":"attempt-autologin","autoLogInEnabled":false,"hasSavedEmail":false,"hasSavedPassword":false}""";
+        string saved = nobody.Replace("false", "true"), somebody = starts.Replace("null", "123").Replace("30:02", "30:03"), elsewhere = somebody.Replace("fflogs", "warcraftlogs");
+
+        // Its buttons were pressed for the player: until it begins there is nothing to do.
+        Assert.Equal(UploadStep.Opening, After(false, before, failedBefore, starts, saved, somebody).Step);
+        // The player has its window: what there is to do in it.
+        Assert.Equal(UploadStep.SignIn, After(true, before, starts, nobody).Step);
+        Assert.Equal(UploadStep.Pick, After(true, before, starts, saved, somebody).Step);
+        Assert.Equal(UploadStep.Pick, After(true, before, starts, nobody, somebody).Step); // has signed in
+        Assert.Equal(UploadStep.SignIn, After(true, before, starts, nobody, elsewhere).Step); // for another game
+        foreach (var byHand in new[] { false, true }) {
+            Assert.Equal(UploadStep.Uploading, After(byHand, starts, saved, somebody, begun).Step);
+            Assert.Equal(UploadStep.Uploading, After(byHand, before, begun).Step);
+            Assert.Equal(UploadStep.Done, After(byHand, begun, done).Step);
+            Assert.Equal("FFLogs says: Network Error", After(byHand, begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: Network Error").Says);
+            Assert.Equal("This log is too big for FFLogs.", After(byHand, begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: file_too_large").Says);
+            Assert.Equal("Pick FFXIV in the FFLogs app, then try again.", After(byHand, begun + "baseUrl: 'https://www.warcraftlogs.com'").Says);
+        }
 
         job = job with { Live = true };
-        Assert.Equal(UploadStep.Uploading, After(61, true, begun.Replace("upload-a-log", "live log"), done).Step); // it has a report from the start, and goes on
+        Assert.Equal(UploadStep.Uploading, After(false, begun.Replace("upload-a-log", "live log"), done).Step); // it has a report from the start, and goes on
     }
 
     [Fact]

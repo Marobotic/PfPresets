@@ -53,23 +53,17 @@ public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool
         return this with { Progress = part, Bytes = bytes, Speed = pace.Add(now, bytes), Pull = Pulls > 0 ? Math.Min(news.Pulls, Pulls) : news.Pulls };
     }
 
-    /// <summary>
-    /// What the app's own log means for an upload it was given at <paramref name="since"/>. The app can take its time to
-    /// open, so it only counts as waiting for somebody after a while.
-    /// </summary>
-    public UploadJob Next(ArchonNews news, DateTime since, bool running, DateTime now) {
+    /// <summary>What the app's own log means for a job it got at <paramref name="since"/>.</summary>
+    /// <param name="byHand">The player gives it the file in its window. Else that was done for them, and it only has to begin.</param>
+    public UploadJob Next(ArchonNews news, DateTime since, bool byHand) {
         if (news.FailedUtc >= since) return this with { Step = UploadStep.Failed, Error = Plain(news.Failure) };
         if (news.Report.Length > 0 && news.ReportUtc >= since && !Live) return this with { Step = UploadStep.Done };
-        if (!running) return this with { Step = UploadStep.Failed, Error = "Archon was closed before it finished." };
         if (news.BeganUtc >= since) return news.IsAnotherGame ? this with { Step = UploadStep.Failed, Error = WrongGame } : this with { Step = UploadStep.Uploading };
-        if (news.SignedOutUtc >= since) return this with { Step = UploadStep.SignIn };
-        return news.SignedInUtc is not null && now - since > OpensIn ? this with { Step = UploadStep.Pick } : this;
+        if (!byHand) return this;
+        return this with { Step = news.SignedInUtc is null ? UploadStep.SignIn : UploadStep.Pick };
     }
 
-    /// <summary>Until its window is there.</summary>
-    private static readonly TimeSpan OpensIn = TimeSpan.FromSeconds(4);
-
-    private const string WrongGame = "Pick Final Fantasy XIV in Archon, then try again.";
+    private const string WrongGame = "Pick FFXIV in the FFLogs app, then try again.";
 
     private static string Plain(string failure) => failure.Contains("file_too_large", StringComparison.OrdinalIgnoreCase)
         ? "This log is too big for FFLogs." : $"FFLogs says: {(failure.Length > 80 ? failure[..80] : failure)}";

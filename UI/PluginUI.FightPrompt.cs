@@ -10,9 +10,14 @@ using NativeMeter.Logs;
 namespace PfPresets
 {
     /// <summary>
-    /// The small window over the game: "Go live for this run?" going in, "Upload this run?" coming out, and a mark while a
-    /// run goes up. When it shows is <see cref="RunPrompt"/>'s business. The bell turns that question off for good; the
-    /// switches in Settings bring it back.
+    /// The small window over the game: "Go live for this run?" going in, "Upload this run?" coming out, and a word about
+    /// an upload. When a question shows is <see cref="RunPrompt"/>'s business. The bell turns that question off for good;
+    /// the switches in Settings bring it back.
+    ///
+    /// NOTHING STAYS, AND NOTHING SHOWS DURING A PULL (Maro, 2026-12-25: "live should not persist! any notification is gone as
+    /// soon as pull starts too"). A cross on any of it puts that notice away and does nothing else: the one on the "Live"
+    /// mark used to end the live log, and he pressed it to be rid of the mark. What is going on is ended where it is shown
+    /// as a thing of its own, on its card in Battle History.
     /// </summary>
     public partial class PluginUI
     {
@@ -32,6 +37,9 @@ namespace PfPresets
             if (step == UploadStep.Pick && pathCopiedFor != step)
                 ImGui.SetClipboardText(fights.FfLogs.Job!.Path);
             pathCopiedFor = step;
+            if (fights.Fighting)
+                return;
+
             if (fights.FfLogs.Job is { Step: UploadStep.NeedsApp or UploadStep.Installing } || (setupOpen && fights.FfLogs.Job is { Step: UploadStep.Failed }))
                 DrawFfLogsSetup(fights.FfLogs);
             else
@@ -107,16 +115,23 @@ namespace PfPresets
         /// <summary>The window that installs FFLogs' app is up, and stays when that fails.</summary>
         private bool setupOpen;
 
-        private UploadJob? jobShown;
-        private DateTime jobShownSince;
+        private (DateTime From, UploadStep Step) markOf;
+        private DateTime markSince;
+        private bool markAway;
 
-        /// <summary>One that is over shows for a few seconds and goes.</summary>
+        /// <summary>
+        /// Whether a job's mark is on screen. What needs the player stays until they have done it, and an upload shows how
+        /// far it is. Everything else, a live log most of all, is said for a moment and gone.
+        /// </summary>
         private bool JobMarkShows(UploadJob job)
         {
-            if (job.Step != jobShown?.Step)
-                jobShownSince = DateTime.UtcNow;
-            jobShown = job;
-            return job.Busy || DateTime.UtcNow - jobShownSince < TimeSpan.FromSeconds(job.Step == UploadStep.Failed ? 12 : 6);
+            if (markOf != (job.FromUtc, job.Step))
+                (markOf, markSince, markAway) = ((job.FromUtc, job.Step), DateTime.UtcNow, false);
+            if (markAway)
+                return false;
+            if (job.Step is UploadStep.SignIn or UploadStep.Pick || job is { Live: false, Busy: true })
+                return true;
+            return DateTime.UtcNow - markSince < TimeSpan.FromSeconds(job.Step == UploadStep.Failed ? 10 : 5);
         }
 
         /// <summary>
@@ -228,7 +243,7 @@ namespace PfPresets
                 FightTextAt(dl, UiPlainFont, lines[i], i == 0 ? OnPicture : Dim, new Vector2(left, y));
 
             ImGui.SetCursorScreenPos(button);
-            if (CardButton("##jobcross", FontAwesomeIcon.Times, cross))
+            if (CardButton("##jobcross", job.Busy ? FontAwesomeIcon.Stop : FontAwesomeIcon.Times, cross))
             {
                 if (!job.Busy)
                     fflogs.PutAway();
@@ -237,6 +252,8 @@ namespace PfPresets
                 else
                     fflogs.Cancel();
             }
+            if (job.Busy && ImGui.IsItemHovered())
+                PaddedTooltip("Stop");
         }
 
         /// <summary>What a job's card says: what is going on, and at most two short lines about it.</summary>
@@ -326,14 +343,12 @@ namespace PfPresets
             _ => $"{Math.Ceiling(time.TotalSeconds / 60):0} min left",
         };
 
-        /// <summary>
-        /// A pill at the top: live, or an upload whose card isn't on screen. The cross ends it, and nothing after that goes
-        /// up. Pressing one that is done opens the report.
-        /// </summary>
+        /// <summary>A pill at the top: that a run is live now, or how far an upload is whose card isn't on screen. Its cross
+        /// puts the pill away and nothing else.</summary>
         private void DrawJobMark(FightWatch fights, UploadJob job)
         {
             const float height = 44f, cross = 28f;
-            string text = job is { Live: true, Step: UploadStep.Uploading } && fights.Prompt.Pulls > 0 ? $"Live, pull {fights.Prompt.Pulls}" : job.Says;
+            string text = job.Says;
             float textW;
             using (UiNameFont.Push())
                 textW = ImGui.CalcTextSize(text).X;
@@ -349,15 +364,8 @@ namespace PfPresets
             using (UiNameFont.Push())
                 dl.AddText(new Vector2(min.X + 35f, min.Y + (height - ImGui.GetTextLineHeight()) * 0.5f), ImGui.ColorConvertFloat4ToU32(White), text);
             ImGui.SetCursorScreenPos(new Vector2(max.X - 8f - cross, min.Y + 8f));
-            if (RoundButton("##liveend", FontAwesomeIcon.Times, cross))
-            {
-                if (!job.Busy)
-                    fights.FfLogs.PutAway();
-                else if (fights.FfLogs.LiveSince != null && job.Step == UploadStep.Uploading)
-                    fights.FfLogs.EndLive();
-                else
-                    fights.FfLogs.Cancel();
-            }
+            if (RoundButton("##markaway", FontAwesomeIcon.Times, cross))
+                markAway = true;
             ImGui.End();
         }
 

@@ -74,6 +74,9 @@ public static class Archon {
             .MaxBy(file => file.LastWriteTimeUtc)?.FullName;
 
     /// <summary>The player's home folder outside Wine. Wine leaves it here, as \??\Z:\home\name, or \??\unix\home\name without a drive for it.</summary>
+    /// <summary>The player's home folder outside Wine, as Wine has it.</summary>
+    internal static string HomeFolder => Home();
+
     private static string Home() => Environment.GetEnvironmentVariable("WINEHOMEDIR") switch {
         { Length: > 5 } home when home[5] == ':' => home[4..],
         { Length: > 4 } home => @"\\?\" + home[4..],
