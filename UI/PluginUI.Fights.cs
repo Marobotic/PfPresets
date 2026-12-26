@@ -354,7 +354,7 @@ namespace PfPresets
             if (run.Cleared)
                 DrawFightChip(dl, "Cleared", min + new Vector2(14f, 14f));
 
-            float textW = size.X - 32f - (canUpload ? round + 12f : 0f);
+            float textW = size.X - 32f - (canUpload || isLive ? round + 12f : 0f);
             string says = job is null ? string.Empty : CardSays(job);
             using (UiPlainFont.Push())
                 dl.AddText(new Vector2(min.X + 16f, max.Y - 34f), ImGui.ColorConvertFloat4ToU32(says.Length > 0 ? JobText(job!) : OnPicture),
@@ -362,7 +362,7 @@ namespace PfPresets
             using (UiCardFont.Push())
                 dl.AddText(new Vector2(min.X + 16f, max.Y - 36f - ImGui.GetTextLineHeight()), ImGui.ColorConvertFloat4ToU32(White), Fit(FightName(run.Name), textW));
 
-            if (canUpload)
+            if (canUpload || isLive)
             {
                 bool busy = job is { Busy: true }, up = sent?.Link != null;
                 Vector4 fill = busy || up ? new Vector4(1f, 1f, 1f, hot ? 0.28f : 0.17f) : hot ? AccentHover : Accent;
