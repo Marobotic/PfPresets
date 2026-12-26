@@ -59,16 +59,22 @@ namespace PfPresets
         /// <summary>Sends the run that is going on up from here on, with what has happened in it already.</summary>
         public void GoLive() => FfLogs.GoLive(Here, HereSince);
 
+        /// <summary>Where the player is, and whether they were seen coming there from another place.</summary>
+        private uint place;
+        private bool walkedIn;
+
         /// <summary>Every frame, on the game's thread.</summary>
         public void Update()
         {
             FollowDuty();
+            uint territory = clientState.IsLoggedIn ? clientState.TerritoryType : 0;
+            if (territory != place)
+                (walkedIn, place) = (place != 0 && territory != 0, territory);
             // Only while it goes on: one that is over must not keep the next run from being asked about.
             bool live = FfLogs.Job is { Live: true, Busy: true };
             if (!config.FightsAskLive && !config.FightsAskUpload && !live && Prompt.Question == RunQuestion.None)
                 return;
 
-            uint territory = clientState.IsLoggedIn ? clientState.TerritoryType : 0;
             if (!DutyOf(territory).Asks)
                 territory = 0;
 
@@ -79,7 +85,7 @@ namespace PfPresets
             Prompt.Update(DateTime.UtcNow, new RunMoment(territory, condition[ConditionFlag.InCombat],
                 !clientState.IsLoggedIn || condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51]
                     || condition[ConditionFlag.OccupiedInCutSceneEvent] || condition[ConditionFlag.WatchingCutscene],
-                FfLogs.IsLogging, live, config.FightsAskLive, config.FightsAskUpload));
+                FfLogs.IsLogging, live, config.FightsAskLive, config.FightsAskUpload, walkedIn));
         }
 
         public Duty DutyOf(uint territory)

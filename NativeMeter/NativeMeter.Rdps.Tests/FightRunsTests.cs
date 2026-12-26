@@ -68,6 +68,12 @@ public sealed class FightRunsTests {
         Assert.Equal(RunQuestion.GoLive, After((0, Inside with { LogGrows = false }), (9, Inside)).Question); // ACT was started late
         Assert.Equal(RunQuestion.None, After((0, Inside with { AskLive = false })).Question);
 
+        // The plugin came up with the player inside, after the boss had died for all it knows: no "go live?".
+        var late = Inside with { WalkedIn = false };
+        Assert.Equal(RunQuestion.None, After((0, late), (5, late)).Question);
+        Assert.Equal(RunQuestion.Upload, After((0, late), (1, late with { InCombat = true }), (9, late), (10, Outside), (11, Outside)).Question); // what it saw of it can still go up
+        Assert.Equal(RunQuestion.GoLive, After((0, late), (10, Outside), (20, Inside)).Question); // the next one they walk into
+
         RunPrompt Left(RunMoment inside, RunMoment outside) => After((0, inside), (1, inside with { InCombat = true }), (9, inside), (10, outside), (11, outside));
         Assert.Equal(RunQuestion.Upload, Left(Inside, Outside).Question);
         Assert.Equal(RunQuestion.None, Left(Inside with { Live = true }, Outside).Question); // is up already

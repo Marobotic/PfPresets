@@ -10,7 +10,11 @@ public enum RunQuestion { None, GoLive, Upload }
 /// <param name="Busy">In combat, in a cutscene or between two places: no time for a question.</param>
 /// <param name="LogGrows">ACT or IINACT is writing a log.</param>
 /// <param name="Live">This run goes up already.</param>
-public readonly record struct RunMoment(uint Territory, bool InCombat, bool Busy, bool LogGrows, bool Live, bool AskLive, bool AskUpload);
+/// <param name="WalkedIn">
+/// The player was seen coming in from somewhere else. Not so when the plugin, or the game, came up with them inside: then
+/// nobody knows how far the run is, and "go live?" after the boss has died is no question.
+/// </param>
+public readonly record struct RunMoment(uint Territory, bool InCombat, bool Busy, bool LogGrows, bool Live, bool AskLive, bool AskUpload, bool WalkedIn = true);
 
 /// <summary>
 /// When to ask whether a run is to go up: going in, before the first pull, and coming out, if it wasn't live. Each once a
@@ -40,7 +44,7 @@ public sealed class RunPrompt {
             Question = RunQuestion.None;
             if (m.Territory != 0) {
                 (Territory, Since, Pulls) = (m.Territory, now, 0);
-                (asked, wasLive, hadLog, wasInCombat) = (false, false, false, false);
+                (asked, wasLive, hadLog, wasInCombat) = (!m.WalkedIn, false, false, false);
                 left = default;
             } else {
                 (left, Until) = (now, now);
