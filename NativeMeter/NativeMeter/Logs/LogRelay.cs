@@ -24,6 +24,9 @@ public sealed class LogRelay : IDisposable {
     /// <summary>The player has left, or the log went wrong. Nothing is copied any more.</summary>
     public bool IsOver { get; private set; }
 
+    /// <summary>The duty has been cleared: the game has said so in the log. The player may stay for a while yet.</summary>
+    public bool IsCleared { get; private set; }
+
     /// <summary>The file it writes.</summary>
     public string File { get; }
 
@@ -75,11 +78,21 @@ public sealed class LogRelay : IDisposable {
         }
         if (type == 1) inside = ZoneOf(line) == territory;
         if (!inside) return;
+        if (type == 33 && IsClear(line)) IsCleared = true;
         if (LogCut.Fits(line, ++number, sha)) LogCut.Put(line, to);
         else IsOver = true;
     }
 
     internal static uint TypeOf(ReadOnlySpan<byte> line) => Utf8Parser.TryParse(line, out uint type, out _) ? type : 0;
+
+    /// <summary>
+    /// A line of type 33 is 33|time|instance|command|... The game sends 40000003 when a duty is completed, and 40000002 as
+    /// it shows that on screen; a wipe is 40000005.
+    /// </summary>
+    private static bool IsClear(ReadOnlySpan<byte> line) {
+        for (var i = 0; i < 3; i++) line = line[(line.IndexOf((byte)'|') + 1)..];
+        return line.StartsWith("40000003|"u8) || line.StartsWith("40000002|"u8);
+    }
 
     /// <summary>A line of type 01 is 01|time|territory in hex|name|checksum.</summary>
     private static uint ZoneOf(ReadOnlySpan<byte> line) {

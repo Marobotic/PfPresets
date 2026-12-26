@@ -210,7 +210,11 @@ namespace PfPresets
 
             var centre = new Vector2(min.X + pad + ring * 0.5f, min.Y + JobCardH * 0.5f);
             Vector4 tint = job.Step switch { UploadStep.Failed => Negative, UploadStep.SignIn or UploadStep.Pick => AccentYellow, _ => Accent };
-            DrawJobRing(dl, centre, ring * 0.5f - 3f, counting ? ringShown : job.Busy && job.Step is not (UploadStep.SignIn or UploadStep.Pick) ? null : 1f, tint);
+            bool isLive = job is { Live: true, Step: UploadStep.Uploading };
+            if (isLive)
+                tint = Negative;
+            // A live log has no end to count towards: a whole ring, not one that turns for ever.
+            DrawJobRing(dl, centre, ring * 0.5f - 3f, counting ? ringShown : job.Busy && !isLive && job.Step is not (UploadStep.SignIn or UploadStep.Pick) ? null : 1f, tint);
             if (counting)
                 using (UiHeadingFont.Push())
                 {
@@ -224,6 +228,7 @@ namespace PfPresets
                     UploadStep.SignIn => FontAwesomeIcon.User,
                     UploadStep.Pick => FontAwesomeIcon.HandPointer,
                     UploadStep.Installing => FontAwesomeIcon.ArrowDown,
+                    UploadStep.Uploading when job.Live => FontAwesomeIcon.BroadcastTower,
                     _ => FontAwesomeIcon.ArrowUp,
                 }, centre - new Vector2(10f), 20f, White, UiIconRow);
 
@@ -273,6 +278,8 @@ namespace PfPresets
             }
             else if (job.Step == UploadStep.Installing)
                 lines.Add(job.Total == 0 ? "Finding the newest version" : "Installing, nearly there");
+            else if (job is { Live: true, Step: UploadStep.Uploading })
+                lines.Add($"Since {job.FromUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}");
             else
                 lines.Add(job.Step switch
                 {

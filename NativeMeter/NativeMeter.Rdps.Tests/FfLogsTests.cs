@@ -172,6 +172,28 @@ public sealed class FfLogsTests : IDisposable {
     // ------------------------------------------------------------- live, one duty only
 
     /// <summary>Writes a log bit by bit, as ACT does, and gives what the file for Archon has in the end.</summary>
+    [Fact]
+    public void LiveKnowsWhenTheDutyIsCleared() {
+        var lines = Signed(Evening());
+        var zones = lines.Index().Where(l => l.Item.StartsWith("01|")).Select(l => l.Index).ToArray();
+        var clear = Array.FindIndex(lines, l => l.StartsWith("33|") && l.Contains("|40000003|"));
+        Assert.InRange(clear, zones[0], zones[1]);
+
+        var path = Write(lines[..(zones[0] + 1)]);
+        using var relay = LogRelay.Start(path, 0x553, Path.Combine(dir, "live.log"), default)!;
+        void Add(int from, int to) {
+            File.AppendAllText(path, string.Concat(lines[from..to].Select(l => l + "\r\n")));
+            relay.Pump();
+        }
+        Add(zones[0] + 1, clear); // a wipe is in there: that is no clear
+        Assert.False(relay.IsCleared);
+        Add(clear, clear + 1);
+        Assert.True(relay.IsCleared);
+        Assert.False(relay.IsOver); // they are still inside
+        Add(clear + 1, zones[1] + 1);
+        Assert.True(relay.IsOver);
+    }
+
     private string[] Relayed(string[] lines, int there, uint territory, out bool over) {
         var path = Write(lines[..there]);
         var file = Path.Combine(dir, "live.log");

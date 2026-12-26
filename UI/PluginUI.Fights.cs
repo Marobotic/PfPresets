@@ -199,6 +199,13 @@ namespace PfPresets
             }
             else if (job is { Busy: true })
                 note = "Another run is going up";
+            else if (fflogs.SentOf(fights.HereSince, DateTime.UtcNow) is { Link: { } report })
+            {
+                buttonW = 148f;
+                ImGui.SetCursorScreenPos(at - new Vector2(buttonW, 0f));
+                if (BigButton("##nowreport", "On FFLogs", FontAwesomeIcon.Check, new Vector2(buttonW, buttonH), false))
+                    Dalamud.Utility.Util.OpenLink(report);
+            }
             else if (fflogs.IsLogging)
             {
                 buttonW = 128f;
@@ -316,8 +323,10 @@ namespace PfPresets
             SentRun? sent = fflogs.SentOf(run.StartUtc, run.EndUtc);
             UploadJob? job = JobOf(run, fflogs);
             bool canUpload = sent?.Link != null || fflogs.LogOf(run.StartUtc, run.EndUtc) != null;
+            // A run that is live says so, and that is all: it is ended on the card of what goes on now, not here by a slip.
+            bool isLive = job is { Live: true, Busy: true };
             bool hot = false;
-            if (canUpload)
+            if (canUpload && !isLive)
             {
                 ImGui.SetCursorScreenPos(button);
                 if (ImGui.InvisibleButton($"##up{run.StartUtc.Ticks}", new Vector2(round)))
@@ -359,7 +368,9 @@ namespace PfPresets
                 Vector4 fill = busy || up ? new Vector4(1f, 1f, 1f, hot ? 0.28f : 0.17f) : hot ? AccentHover : Accent;
                 Vector2 centre = button + new Vector2(round * 0.5f);
                 dl.AddCircleFilled(centre, round * 0.5f, ImGui.ColorConvertFloat4ToU32(fill), 40);
-                if (busy && !hot)
+                if (isLive)
+                    dl.AddCircleFilled(centre, 5f + 1.2f * MathF.Sin((float)ImGui.GetTime() * 3f), ImGui.ColorConvertFloat4ToU32(Negative), 24);
+                else if (busy && !hot)
                     DrawTurning(dl, centre, 11f, White, job is { Step: UploadStep.Installing or UploadStep.Uploading, Live: false, Progress: > 0 and < 1 } ? (float)job.Progress : null);
                 else
                     DrawGlyphAtOn(dl, busy ? FontAwesomeIcon.Times : up ? FontAwesomeIcon.Check : FontAwesomeIcon.ArrowUp, button + new Vector2(12f), round - 24f,

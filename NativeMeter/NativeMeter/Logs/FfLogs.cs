@@ -35,6 +35,8 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     private static readonly TimeSpan GiveUp = TimeSpan.FromMinutes(45);
     /// <summary>What the last pull of a live run gets to go up, before the report is closed; and what it gets when the player ends it.</summary>
     private static readonly TimeSpan LastLines = TimeSpan.FromSeconds(45), EndedLines = TimeSpan.FromSeconds(8);
+    /// <summary>How long a live log goes on after the duty has been cleared: until the app has sent the pull that did it.</summary>
+    private static readonly TimeSpan ClearedLines = TimeSpan.FromSeconds(20);
     /// <summary>How long the app may take to be there, to begin once it has been told, and to save who has signed in.</summary>
     private static readonly TimeSpan OpensIn = TimeSpan.FromSeconds(40), BeginsIn = TimeSpan.FromSeconds(45), SignedInFor = TimeSpan.FromSeconds(4);
     private const int LogsRead = 3; // the newest, for a page without the meter
@@ -248,7 +250,10 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         });
     }
 
-    /// <summary>Sends the run that is going on up as it happens. It ends with the run, see <see cref="LogRelay"/>.</summary>
+    /// <summary>
+    /// Sends the run that is going on up as it happens. It ends by itself: when the duty is cleared, or when the player
+    /// leaves, see <see cref="LogRelay"/>.
+    /// </summary>
     /// <param name="territory">The duty's territory.</param>
     /// <param name="since">When the player went in.</param>
     public void GoLive(uint territory, DateTime since) {
@@ -268,8 +273,14 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                     relay.Pump();
                     await Hand("live", end.Token);
                     // Whatever the app does meanwhile, the file gets the whole run: it catches up on it.
+                    var cleared = false;
                     for (var next = DateTime.UtcNow; !relay.IsOver && !end.IsCancellationRequested; await Wait(PumpEvery, end.Token)) {
                         relay.Pump();
+                        // The boss is dead: there is nothing more to send, however long the party stays to chat.
+                        if (relay.IsCleared && !cleared) {
+                            cleared = true;
+                            end.CancelAfter(ClearedLines);
+                        }
                         if (DateTime.UtcNow < next) continue;
                         await Advance("live", end.Token);
                         next = DateTime.UtcNow + StepEvery;
