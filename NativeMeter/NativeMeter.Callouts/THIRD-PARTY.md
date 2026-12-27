@@ -8,7 +8,7 @@ What the meter in PF Analysis is built with. The files this list talks about are
   Source: https://github.com/OverlayPlugin/cactbot
 - JSON5 (reads the timelines, part of cactbot's runner): MIT License, below.
 - Jint and Acornima (JavaScript interpreter): BSD-2-Clause and BSD-3-Clause, below.
-- Packet lookups in CalloutCapture and PacketPlaces (signatures, opcode switch, the packet's time): after BossMod, BSD-3-Clause, below.
+- Packet lookups in PacketPlaces and PacketFeed (signatures, the packet's time): after BossMod, BSD-3-Clause, below.
 - The combat log's own lines (260 to 274) and when a 261 is written: after OverlayPlugin, MIT, below.
   Source: https://github.com/OverlayPlugin/OverlayPlugin
 

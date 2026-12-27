@@ -7,9 +7,10 @@
 The build zips them into the DLL. The plugin runs them in Jint and loads only what is turned on for the current zone.
 
 - Update after a cactbot change: `tools/callouts/build.sh`, then rebuild the plugin, run the tests and the two checks below.
-- What goes in: whole lines of the log (`CalloutWorker` is an `ILogLineSink`), and zone, player, party and combat, which
-  are not log lines. "getCombatants" is answered from the log (`Combatants.cs`).
-- Which sets can run is decided by the lines the game capture writes (`EventLines.Types`); the settings page greys out the others.
+- What goes in: whole lines of the log and nothing else (`CalloutWorker` is an `ILogLineSink`; `Logs/LineCapture.cs` feeds it).
+  Zone, player, party and combat are worked out from them (`LogEvents.cs`), and so are the answers to "getCombatants" (`Combatants.cs`).
+- Which sets can run is decided by the lines the game capture writes (`LineBuilder.Types`); the settings page greys out the
+  others, and those for a PvP match, where nothing is captured.
 - A trigger that throws goes to the plugin's log, at most once a minute for each (`failed` in `entry.ts`); the others carry on.
 - Sets that only have a timeline bar are left out, and so are the sounds, the speech and the running countdown in a text.
 - Settings live in `pluginConfigs/PfPresets/callouts.json`: `sets` is what is turned on, `cactbot` has cactbot's own option names.
@@ -26,6 +27,3 @@ Both compare every callout (time, kind, duration, trigger, text) with cactbot's 
 
 `check.sh` compares twice when a fight looks up combatants. cactbot's log emulator answers from the whole log, future
 included, so it can be wrong where the game would not be; the second run ("as in the game") only knows the log so far.
-
-Dancing Mad still runs on single events (`EventLines`, `CalloutCapture`). Position packet: `CalloutCapture.SetPositionIndex`.
-If a patch moves it, the plugin notices and reads the object table.
