@@ -134,8 +134,8 @@ public sealed unsafe class CombatTracker : IDisposable {
     public bool ActionEffectHooked => hooked && receiveHook?.IsEnabled == true;
     public bool ActorControlHooked => hooked && actorControlHook?.IsEnabled == true;
 
-    /// <summary>In a PvP match right now, whatever the events say.</summary>
-    internal bool InPvP => zoneIsPvP;
+    /// <summary>Where players fight each other right now, whatever the events say. With the Wolves' Den, which is no match for the meter: there are duels at its pier.</summary>
+    internal bool InPvP => zoneIsPvP || clientState.TerritoryType == WolvesDenTerritory;
 
     /// <summary>Events dropped because the queue was full (should stay 0).</summary>
     public long DroppedEvents => Interlocked.Read(ref dropped);
