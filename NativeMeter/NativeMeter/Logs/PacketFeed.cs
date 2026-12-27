@@ -12,6 +12,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Group;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using NativeMeter.Combat;
 
 namespace NativeMeter.Logs;
 
@@ -38,6 +39,7 @@ internal sealed unsafe class PacketFeed : IDisposable {
     private delegate void RsvDelegate(byte* packet);
 
     private readonly Feed feed;
+    private readonly CombatTracker tracker;
     private readonly ICondition condition;
     private readonly IChatGui chat;
     private readonly IPluginLog log;
@@ -52,14 +54,12 @@ internal sealed unsafe class PacketFeed : IDisposable {
     private int sinceScan = byte.MaxValue;
     private readonly HashSet<string> failed = [];
 
-    /// <summary>Nothing is copied for now.</summary>
-    public bool Paused { get; set; }
-
     /// <summary>What keeps the log from being written, or null.</summary>
     public string? Problem { get; }
 
-    public PacketFeed(Feed feed, PacketPlaces places, IGameInteropProvider interop, ICondition condition, IChatGui chat, IPluginLog log) {
+    public PacketFeed(Feed feed, CombatTracker tracker, PacketPlaces places, IGameInteropProvider interop, ICondition condition, IChatGui chat, IPluginLog log) {
         this.feed = feed;
+        this.tracker = tracker;
         this.condition = condition;
         this.chat = chat;
         this.log = log;
@@ -81,6 +81,12 @@ internal sealed unsafe class PacketFeed : IDisposable {
         rsvHook?.Dispose();
         fetchHook?.Dispose();
     }
+
+    /// <summary>
+    /// Whether what comes now is copied: not before the first packet's time is known, and nothing of PvP. Asked for each
+    /// packet, as a zone can begin between two frames.
+    /// </summary>
+    private bool Wanted => serverMs != 0 && !tracker.InPvP;
 
     /// <summary>The game server's time now: that of the last packet, plus how long ago it came. 0 before the first.</summary>
     private long ServerNow => serverMs == 0 ? 0 : serverMs + Environment.TickCount64 - serverTick;
@@ -121,19 +127,19 @@ internal sealed unsafe class PacketFeed : IDisposable {
     }
 
     private void Packet(PacketKind kind, uint actor, ReadOnlySpan<byte> data) {
-        if (serverMs != 0 && !Paused) feed.Add(new FeedHeader { Kind = FeedKind.Packet, Packet = kind, Actor = actor, At = serverMs }, data);
+        if (Wanted) feed.Add(new FeedHeader { Kind = FeedKind.Packet, Packet = kind, Actor = actor, At = serverMs }, data);
     }
 
     /// <summary>An actor control, from the hook the meter has on them.</summary>
     public void Control(uint actor, ControlData control) {
-        if (serverMs != 0 && !Paused) feed.Add(new FeedHeader { Kind = FeedKind.Control, Actor = actor, At = serverMs }, MemoryMarshal.AsBytes(new ReadOnlySpan<ControlData>(in control)));
+        if (Wanted) feed.Add(new FeedHeader { Kind = FeedKind.Control, Actor = actor, At = serverMs }, MemoryMarshal.AsBytes(new ReadOnlySpan<ControlData>(in control)));
     }
 
     // ---------------------------------------------------------------- memory
 
     /// <summary>Every frame. IINACT looks at the actors every 20 ms, and copies them for its parser every 4th frame in a duty and every 11th outside.</summary>
     public void Update() {
-        if (serverMs == 0 || Paused) return;
+        if (!Wanted) return;
         var scan = sinceScan >= (condition[ConditionFlag.BoundByDuty56] ? 3 : 10);
         sinceScan = scan ? 0 : sinceScan + 1;
         var now = Environment.TickCount64;
@@ -211,7 +217,7 @@ internal sealed unsafe class PacketFeed : IDisposable {
 
     private void OnChat(IHandleableChatMessage message) {
         try {
-            if (serverMs == 0 || Paused) return;
+            if (!Wanted) return;
             var kind = (uint)message.LogKind;
             if (message.LogKind == XivChatType.SystemMessage) kind |= (uint)message.TargetKind << 7 | (uint)message.SourceKind << 11;
             var sender = Encoding.UTF8.GetBytes(message.Sender.TextValue + "\0");

@@ -59,13 +59,13 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
             if (Prepare(scanner, log) is { IsCompleted: true } found) Start(found.Result);
             return;
         }
-        packets.Paused = tracker.InPvP || Problem is not null;
+        if (Problem is not null) return;
         packets.Update();
         feed.Wake();
     }
 
     private void Start(PacketPlaces found) {
-        packets = new PacketFeed(feed, found, interop, condition, chat, log) { Paused = tracker.InPvP };
+        packets = new PacketFeed(feed, tracker, found, interop, condition, chat, log);
         if (packets.Problem is not null) {
             log.Error($"[NativeMeter.Log] The game can't be read: {packets.Problem}");
             return;
