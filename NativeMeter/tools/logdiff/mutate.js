@@ -2,9 +2,8 @@
 // Makes a second log out of one, with a known number of each kind of difference, to test logdiff.js against.
 'use strict';
 const fs = require('fs');
-const { lineHash } = require('./logdiff');
+const { lineHash, HEADERS } = require('./logdiff');
 
-const HEADERS = ['249', '250', '253', '256'];
 const SHIFT_TICKS = 70010; // 7.001 ms in the time's seven decimals, so a shifted time is no other line's
 
 /** Rows (fields without the hash) as a log: numbered from 1 at every zone and version line, hashed, CR LF. */
@@ -25,7 +24,7 @@ function mutate(inPath, outPath, every = 20) {
     const input = fs.readFileSync(inPath, 'latin1').split('\r\n').filter(line => line !== '');
     const rows = input.map(line => line.split('|').slice(0, -1));
     const times = rows.filter(r => !HEADERS.includes(r[0])).map(r => Date.parse(r[1])).filter(t => !Number.isNaN(t));
-    const first = times.reduce((a, b) => Math.min(a, b)), last = times.reduce((a, b) => Math.max(a, b));
+    const first = times[0], last = times.at(-1);
 
     // Of lines that repeat word for word nobody can say which one went missing, so those are left as they are.
     const said = new Map();
@@ -60,7 +59,8 @@ function mutate(inPath, outPath, every = 20) {
     const kept = new Map();
     origin.forEach((o, n) => { if (o.what !== 'extra') kept.set(o.i, { n, what: o.what }); });
     rows.forEach((fields, i) => {
-        if (HEADERS.includes(fields[0])) return;
+        const time = Date.parse(fields[1]);
+        if (HEADERS.includes(fields[0]) || time < first || time > last) return; // logdiff compares from the first line to the last
         const r = row(fields[0]);
         r.ref++;
         const mine = kept.get(i);

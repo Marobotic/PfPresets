@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const path = require('path');
 
 const USAGE = 'node logdiff.js <reference.log> <ours.log> [--from <time>] [--to <time>] [--types 21,22] [--show 20] [--json out.json]';
-const HEADERS = ['249', '250', '253', '256'];
+const HEADERS = ['249', '250', '251', '253', '256'];
 const LINE_START = /^\d{2,3}\|\d{4}-\d\d-\d\dT/;
 const WINDOW_MS = 5000; // two lines further apart than this are never the same event
 const GAP_MAX = 100; // how far ahead to look for the number a hash was made with
@@ -238,12 +238,10 @@ function parseBound(text, startLine, start, end) {
 /** The part of the session both files cover. */
 function commonWindow(ref, ours, from, to) {
     const span = log => {
-        let first = null, last = null;
-        for (const line of log.lines) {
-            if (HEADERS.includes(line.type)) continue;
-            if (!first || line.ms < first.ms) first = line;
-            if (!last || line.ms > last.ms) last = line;
-        }
+        // By their place in the file, not by time: more lines than the headers (265) have the computer's clock, and
+        // everything else the game server's, which can be many seconds away from it.
+        const session = line => !HEADERS.includes(line.type);
+        const first = log.lines.find(session), last = log.lines.findLast(session);
         if (!first) throw new Error(`no log lines in ${log.path}`);
         return { first, last };
     };
@@ -471,7 +469,7 @@ function main(argv) {
     if (options.json) fs.writeFileSync(options.json, JSON.stringify({ ...result, examples: undefined, headerExamples: undefined }, null, 2));
 }
 
-module.exports = { lineHash };
+module.exports = { lineHash, HEADERS };
 
 if (require.main === module) {
     try { main(process.argv.slice(2)); }

@@ -48,11 +48,10 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
     private sealed class Combatant {
         public ActorData Data;
         public string Name = string.Empty;
-        public bool Here;
     }
 
     private readonly Dictionary<uint, Combatant> combatants = [];
-    private readonly List<uint> gone = [];
+    private Combatant?[] places = []; // the same, by their slot in the game's list
     private readonly StatusTable statuses = new();
     private readonly MemoryLines memory = new(log);
     private readonly Dictionary<string, string> serverNames = []; // what the server calls things the game files keep secret
@@ -154,6 +153,7 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
             var e = d.Slice(4 + i * size, size);
             var count = Math.Min((int)e[0x15], 4);
             (words[0], words[1], words[2], words[3]) = ((uint)(e[0x13] << 8 | e[0x12]), 0, 0, (uint)count);
+            var used = count == 0 && words[0] == 0 ? 0 : 4 + count * 4; // ACT leaves them out when there is nothing in them
             for (var s = 0; s < count; s++) {
                 var fx = e.Slice(0x18 + s * 16, 16);
                 words[4 + s * 4] = (uint)(fx[0] << 24 | fx[1] << 16 | U16(fx, 2));
@@ -161,7 +161,7 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
                 words[6 + s * 4] = U32(fx, 8);
                 words[7 + s * 4] = U32(fx, 12);
             }
-            log.EffectResult(at, actor, Name(actor), U32(e, 0), U32(e, 8), new ResultState(U32(e, 12), U16(e, 16), MaxMp, e[0x14]), PlaceOf(actor), words[..(4 + count * 4)]);
+            log.EffectResult(at, actor, Name(actor), U32(e, 0), U32(e, 8), new ResultState(U32(e, 12), U16(e, 16), MaxMp, e[0x14]), PlaceOf(actor), words[..used]);
             for (var s = 0; s < count && Find(actor) is not null; s++) {
                 var fx = e.Slice(0x18 + s * 16, 16);
                 var status = new LogStatus(U16(fx, 2), U16(fx, 4), F32(fx, 8), U32(fx, 12));
@@ -261,8 +261,10 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         else Lost(at, actor, status);
     }
 
-    private void Gained(DateTimeOffset at, uint actor, in LogStatus s) =>
-        log.StatusGained(at, s.Id, StatusName(s.Id), s.Seconds == 0 ? 9999 : MathF.Abs(s.Seconds), s.Source, Name(s.Source), actor, Name(actor), s.Stacks, MaxHpOf(actor) ?? 0, MaxHpOf(s.Source));
+    /// <param name="again">Said once more of an actor who has changed. Then ACT gives a source it doesn't know 0 HP, not none.</param>
+    private void Gained(DateTimeOffset at, uint actor, in LogStatus s, bool again = false) =>
+        log.StatusGained(at, s.Id, StatusName(s.Id), s.Seconds == 0 ? 9999 : MathF.Abs(s.Seconds), s.Source, Name(s.Source), actor, Name(actor), s.Stacks, MaxHpOf(actor) ?? 0,
+            MaxHpOf(s.Source) ?? (again ? 0 : null));
 
     private void Lost(DateTimeOffset at, uint actor, in LogStatus s) =>
         log.StatusLost(at, s.Id, StatusName(s.Id), s.Source, Name(s.Source), actor, Name(actor), s.Stacks, MaxHpOf(actor) ?? 0, MaxHpOf(s.Source));
@@ -307,16 +309,6 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
             log.Map(at, map, region, place, sub);
         }
 
-        foreach (var c in combatants.Values) c.Here = false;
-        foreach (ref readonly var a in actors) if (combatants.TryGetValue(a.Id, out var c)) c.Here = true;
-        foreach (var (id, c) in combatants) if (!c.Here) gone.Add(id);
-        foreach (var id in gone) {
-            if (!newZone) log.RemoveCombatant(at, Line(combatants[id]));
-            combatants.Remove(id);
-            statuses.Forget(id);
-        }
-        gone.Clear();
-
         if (state.Player != me) {
             me = state.Player;
             foreach (ref readonly var a in actors) {
@@ -325,18 +317,13 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
                 break;
             }
         }
-        foreach (ref readonly var a in actors) {
-            if (a.Kind is not (Player or Monster)) continue;
-            var id = a.Id;
-            var known = combatants.TryGetValue(id, out var c);
-            c ??= combatants[id] = new Combatant();
-            ref readonly var old = ref c.Data;
-            var changed = !known || old.Job != a.Job || old.Level != a.Level || old.NameId != a.NameId || !SameName(old, a);
-            c.Data = a;
-            if (!changed && !newZone) continue;
-            c.Name = Text(a);
-            log.AddCombatant(at, Line(c));
-            if (known) statuses.Again(id, names.IsCompanyBuff, (bool gained, in LogStatus s) => Say(at, id, gained, s));
+        if (actors.Length > 0 && actors[^1].Slot >= places.Length) Array.Resize(ref places, actors[^1].Slot + 1);
+        ActorData nobody = default;
+        var next = 0;
+        for (var slot = 0; slot < places.Length; slot++) {
+            ref readonly var a = ref nobody;
+            if (next < actors.Length && actors[next].Slot == slot) a = ref actors[next++];
+            Look(at, slot, a, newZone);
         }
 
         if (newZone || state.Job != scanned.Job || !Stats(state).SequenceEqual(Stats(scanned))) log.PlayerStats(at, state.Job, Stats(state), state.ContentId);
@@ -346,6 +333,34 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         started = true;
         foreach (var (type, name, version) in LogIdentity.ExtraLines) log.LineRegistered(DateTimeOffset.Now, type, "OverlayPlugin", name, version);
         Finder(state, zone.ToString("X4"));
+    }
+
+    /// <summary>
+    /// One slot of the game's list of actors. ACT compares slot by slot, so an actor's leaving (04) is only written when its
+    /// slot is empty at this look. With somebody else in it already, there is only the newcomer's line (03).
+    /// </summary>
+    private void Look(DateTimeOffset at, int slot, in ActorData a, bool newZone) {
+        var c = places[slot];
+        var empty = a.Kind is not (Player or Monster);
+        if (c is not null && (empty || c.Data.Id != a.Id)) {
+            if (empty && !newZone) log.RemoveCombatant(at, Line(c));
+            var gone = c.Data.Id;
+            if (Find(gone) == c) { // and not in another slot by now
+                combatants.Remove(gone);
+                statuses.Forget(gone);
+            }
+            c = places[slot] = null;
+        }
+        if (empty) return;
+        var (id, known) = (a.Id, c is not null);
+        c ??= places[slot] = combatants[id] = new Combatant();
+        ref readonly var old = ref c.Data;
+        var changed = !known || old.Job != a.Job || old.Level != a.Level || old.NameId != a.NameId || !SameName(old, a);
+        c.Data = a;
+        if (!changed && !newZone) return;
+        c.Name = Text(a);
+        log.AddCombatant(at, Line(c));
+        if (known) statuses.Again(id, names.IsCompanyBuff, (bool _, in LogStatus s) => Gained(at, id, s, again: true));
     }
 
     private void Finder(in FrameData s, string id) =>

@@ -47,6 +47,7 @@ public unsafe struct FrameData {
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 public unsafe struct ActorData {
     public uint Id, Owner, BaseId, NameId, PcTarget, NpcTarget, CastId, CastTarget;
+    public ushort Slot; // where it is in the game's list of actors. They come in this order
     public byte Kind, Status, Job, Level, WeaponId, IsCasting, CastKind;
     public short Transformation;
     public ushort HomeWorld, CurrentWorld, Gp, MaxGp, Cp, MaxCp;

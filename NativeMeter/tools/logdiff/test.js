@@ -107,6 +107,16 @@ selfAndMutated(ref, 3);
     assert.equal(late.total.missing, 0);
     assert.equal(late.total.ref, rows.length - 500);
 }
+{
+    // The computer's clock is 17.5 s behind the server's: neither a header nor a 265 of ours says when ours began.
+    const slow = at(20000 - 17500);
+    const begun = rows.slice(4).findIndex(r => r[1] >= at(20000)) + 4;
+    const result = run(ref, write('clock.log', numbered([['253', slow, 'This is a test'], ['251', slow, 'Found it'],
+        rows[begun], ['256', slow, '265'], ['265', slow, '1AF', 'Somewhere'], ...rows.slice(begun + 1)])));
+    assert.deepEqual([result.total.missing, result.total.extra, result.total.ref], [0, 0, rows.length - begun]);
+    assert.equal(result.window.from, rows[begun][1]);
+    assert.deepEqual(result.headers['251'], { ref: 0, ours: 1, same: 0 });
+}
 console.log('made-up log: ok');
 
 // ---- a real log

@@ -49,9 +49,9 @@ public sealed unsafe class LineBuilderTests {
         builder.Take(new FeedHeader { Kind = FeedKind.Frame, Actor = Me, At = At }, (byte[])[.. MemoryMarshal.AsBytes(new ReadOnlySpan<FrameData>([state])), .. MemoryMarshal.AsBytes(actors.AsSpan())]);
     }
 
-    private static ActorData Actor(uint id, string name, byte level = 80) {
+    private static ActorData Actor(uint id, string name, byte level = 80, ushort? slot = null, byte kind = 1) {
         var a = new ActorData {
-            Id = id, Owner = 0xE0000000, Kind = 1, Job = 0x24, Level = level, HomeWorld = 75, CurrentWorld = 75, Hp = 28288, MaxHp = 28288, Mp = 10000, MaxMp = 10000,
+            Id = id, Slot = slot ?? (ushort)(id - Me), Owner = 0xE0000000, Kind = kind, Job = 0x24, Level = level, HomeWorld = 75, CurrentWorld = 75, Hp = 28288, MaxHp = 28288, Mp = 10000, MaxMp = 10000,
             X = -108.26f, Y = 18.04f, Z = 6.82f, Heading = -1.46f, CastTarget = 0xE0000000, NpcTarget = 0xE0000000,
         };
         System.Text.Encoding.UTF8.GetBytes(name).CopyTo(new Span<byte>(a.Name, 64));
@@ -70,6 +70,31 @@ public sealed unsafe class LineBuilderTests {
         Assert.Equal(["03|10000002|Potato Chippy|24|51|0000|4B|Malboro|0|0|28288|28288|10000|10000|||-108.26|6.82|18.04|-1.46"], Lines("03", "04"));
         Frame(Actor(Me, "Tini Poutini"));
         Assert.StartsWith("04|10000002|Potato Chippy|", Assert.Single(Lines("03", "04")));
+    }
+
+    /// <summary>As IINACT did among a hundred actors, the most the game shows: whoever leaves is replaced at once, and has no 04.</summary>
+    [Fact]
+    public void LeavingIsOnlySaidWhenTheSlotIsEmpty() {
+        const uint a = 0x40000001, b = 0x40000002, c = 0x40000003, d = 0x40000004;
+        string[] Who() => [.. Lines("03", "04").Select(l => l[..11])];
+        Frame(Actor(Me, "Me"), Actor(a, "A", slot: 2, kind: 2), Actor(b, "B", slot: 4, kind: 2), Actor(c, "C", slot: 6, kind: 2));
+        Lines();
+        // One has gone, another is in the next one's slot; slot by slot
+        Frame(Actor(Me, "Me"), Actor(d, "D", slot: 4, kind: 2), Actor(c, "C", slot: 6, kind: 2));
+        Assert.Equal(["04|40000001", "03|40000004"], Who());
+        // Nothing is known any more of the one whose slot was taken. Back again, it is new.
+        Packet(PacketKind.Vitals, b, "0100000010270000");
+        Assert.Equal("39|40000002||", Assert.Single(Lines("39"))[..13]);
+        Frame(Actor(Me, "Me"), Actor(b, "B", slot: 2, kind: 2), Actor(d, "D", slot: 4, kind: 2), Actor(c, "C", slot: 6, kind: 2));
+        Assert.Equal(["03|40000002"], Who());
+        // In another slot at the next look: new there, and gone where it was, but still known
+        Frame(Actor(Me, "Me"), Actor(b, "B", slot: 2, kind: 2), Actor(c, "C", slot: 4, kind: 2));
+        Assert.Equal(["03|40000003", "04|40000003"], Who());
+        Packet(PacketKind.Vitals, c, "0100000010270000");
+        Assert.StartsWith("39|40000003|C|", Assert.Single(Lines("39")));
+        // Something that isn't a fighter is nobody
+        Frame(Actor(Me, "Me"), Actor(a, "A", slot: 2, kind: 3), Actor(c, "C", slot: 4, kind: 2));
+        Assert.Equal(["04|40000002"], Who());
     }
 
     /// <summary>The parser's looks are frames apart, and what changes between two of them must not be lost.</summary>
@@ -106,6 +131,9 @@ public sealed unsafe class LineBuilderTests {
         Packet(PacketKind.EffectResult, Other, result); // the same again is no news
         const string landed = "37|10000002|Potato Chippy|0003A4B9|28288|28288|9700|10000|0||-108.26|6.82|18.04|-1.46|2400|0|0|01|09C6|0|40A00000|10000002";
         Assert.Equal([landed, "26|9C6|Phantom Flurry|5.00|10000002|Potato Chippy|10000002|Potato Chippy|00|28288|28288", landed], Lines("37", "26", "30"));
+        // A hit that kills has no words of its own
+        Packet(PacketKind.EffectResult, Other, "01000000b9a403000200001000000000806e0000" + new string('0', 144));
+        Assert.Equal(["37|10000002|Potato Chippy|0003A4B9|0|28288|0|10000|0||-108.26|6.82|18.04|-1.46"], Lines("37"));
     }
 
     [Fact]
@@ -125,6 +153,11 @@ public sealed unsafe class LineBuilderTests {
         Lines();
         Frame(Actor(Other, "Potato Chippy", level: 81));
         Assert.Equal(["26|30|Well Fed|487.95|10000002|Potato Chippy|10000002|Potato Chippy|29CE|28288|28288"], Lines("26", "30"));
+        // A source nobody knows has no HP the first time, and 0 when it is said again.
+        Packet(PacketKind.StatusList, Other, head + "30000000000000000" + "00000e0" + string.Concat(Enumerable.Repeat(none, 29)) + "00000000");
+        Assert.Equal("26|30|Well Fed|9999.00|E0000000||10000002|Potato Chippy|00|28288|", Lines("26").Single());
+        Frame(Actor(Other, "Potato Chippy", level: 82));
+        Assert.Equal("26|30|Well Fed|9999.00|E0000000||10000002|Potato Chippy|00|28288|0", Lines("26").Single());
         Frame();
         Frame(Actor(Other, "Potato Chippy", level: 82));
         Assert.Empty(Lines("26", "30"));

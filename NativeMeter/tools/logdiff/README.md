@@ -15,8 +15,8 @@ node mutate.js <in.log> <out.log>
 
 ## What it reports
 
-Only the time both files cover is compared. Lines 249, 250, 253 and 256 carry the time their file was started, so they
-are listed on their own. Per type:
+Only the time both files cover is compared: from the later first line to the earlier last line, headers left out. Lines
+249, 250, 251, 253 and 256 carry the computer's clock, not the game server's, so they are listed on their own. Per type:
 
 | Column | Meaning |
 |---|---|

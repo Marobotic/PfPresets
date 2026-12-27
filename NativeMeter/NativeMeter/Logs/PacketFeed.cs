@@ -157,11 +157,12 @@ internal sealed unsafe class PacketFeed : IDisposable {
         ReadPlayer(ref state);
 
         var used = sizeof(FrameData);
-        foreach (var entry in GameObjectManager.Instance()->Objects.IndexSorted) {
-            var actor = entry.Value;
+        var actors = GameObjectManager.Instance()->Objects.IndexSorted;
+        for (var slot = 0; slot < actors.Length; slot++) {
+            var actor = actors[slot].Value;
             if (actor == null || actor->EntityId is 0 or Nobody) continue;
             if (used + sizeof(ActorData) > frame.Length) Array.Resize(ref frame, frame.Length * 2);
-            MemoryMarshal.Write(frame.AsSpan(used), ReadActor(actor));
+            MemoryMarshal.Write(frame.AsSpan(used), ReadActor(actor, slot));
             used += sizeof(ActorData);
             state.Actors++;
         }
@@ -169,9 +170,9 @@ internal sealed unsafe class PacketFeed : IDisposable {
         feed.Add(new FeedHeader { Kind = FeedKind.Frame, Actor = state.Player, At = ServerNow }, frame.AsSpan(0, used));
     }
 
-    private static ActorData ReadActor(GameObject* o) {
+    private static ActorData ReadActor(GameObject* o, int slot) {
         var a = new ActorData {
-            Id = o->EntityId, Owner = o->OwnerId, BaseId = o->BaseId, Kind = (byte)o->ObjectKind, Status = *((byte*)o + 0x98), RenderFlags = (int)o->RenderFlags,
+            Slot = (ushort)slot, Id = o->EntityId, Owner = o->OwnerId, BaseId = o->BaseId, Kind = (byte)o->ObjectKind, Status = *((byte*)o + 0x98), RenderFlags = (int)o->RenderFlags,
             X = o->Position.X, Y = o->Position.Y, Z = o->Position.Z, Heading = o->Rotation, Radius = o->HitboxRadius,
         };
         o->Name.CopyTo(new Span<byte>(a.Name, 64));
