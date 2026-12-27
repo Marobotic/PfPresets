@@ -62,8 +62,11 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     /// <summary>The newest logs, newest first.</summary>
     public IReadOnlyList<LogFile> Files { get; private set; } = [];
 
+    /// <summary>The ones FFLogs takes: not our own.</summary>
+    private IEnumerable<LogFile> Accepted => Files.Where(f => !f.Ours);
+
     /// <summary>ACT or IINACT is writing a log right now.</summary>
-    public bool IsLogging => Files.Any(f => f.Growing);
+    public bool IsLogging => Accepted.Any(f => f.Growing);
 
     /// <summary>Whether the app is there. Null before the first look, and on a Mac, where it can't be told from here.</summary>
     public bool? Installed { get; private set; }
@@ -101,12 +104,12 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
 
     /// <summary>Every frame while a page shows <see cref="Duties"/>.</summary>
     public void ReadDuties() {
-        if (Files.Count == 0 || !reading.IsCompleted || DateTime.UtcNow < nextRead || stop.IsCancellationRequested) return;
-        if (Duties is not null && !IsLogging && Files[0].WrittenUtc < nextRead - ReadEvery) return;
+        if (Accepted.FirstOrDefault() is not { } newest || !reading.IsCompleted || DateTime.UtcNow < nextRead || stop.IsCancellationRequested) return;
+        if (Duties is not null && !IsLogging && newest.WrittenUtc < nextRead - ReadEvery) return;
         nextRead = DateTime.UtcNow + ReadEvery;
         reading = Task.Factory.StartNew(() => {
             var found = new List<LogDuty>();
-            foreach (var file in Files.Take(LogsRead)) {
+            foreach (var file in Accepted.Take(LogsRead)) {
                 try {
                     found.AddRange(LogFights.Find(file.Path, file.Growing, _ => { }, stop.Token));
                 } catch (OperationCanceledException) {
@@ -214,7 +217,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
 
     /// <summary>The log that has this time in it, or null.</summary>
     public LogFile? LogOf(DateTime from, DateTime to) =>
-        Files.FirstOrDefault(f => f.BeganUtc < to && (f.Growing || f.WrittenUtc > from) && f.BeganUtc != default);
+        Accepted.FirstOrDefault(f => f.BeganUtc < to && (f.Growing || f.WrittenUtc > from) && f.BeganUtc != default);
 
     /// <summary>Uploads one run. Every other duty of that log stays here. <see cref="Job"/> says how it goes.</summary>
     /// <param name="onlySome">Not all of its pulls: then the player ticks them in the app, because a log can't be cut that finely.</param>
@@ -257,7 +260,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     /// <param name="territory">The duty's territory.</param>
     /// <param name="since">When the player went in.</param>
     public void GoLive(uint territory, DateTime since) {
-        if (Files.FirstOrDefault(f => f.Growing) is not { } file) return;
+        if (Accepted.FirstOrDefault(f => f.Growing) is not { } file) return;
         Do(new UploadJob(since, DateTime.UtcNow, true, false, UploadStep.Preparing, Path: ForApp(LiveFolder)), async ending => {
             if (NeedsApp(e => Send(e))) return;
             await Send(ending);

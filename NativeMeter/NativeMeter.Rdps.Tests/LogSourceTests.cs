@@ -187,28 +187,45 @@ public sealed class LogSourceTests : IDisposable {
     [Fact]
     public void TheFoldersAreActsIinactsAndTheChosenOne() {
         string Make(params string[] path) => Directory.CreateDirectory(Path.Combine([dir, .. path])).FullName;
-        IReadOnlyList<(string, bool)> All(string chosen) => LogFolders.All(chosen, Path.Combine(dir, "configs"), Path.Combine(dir, "roaming"), Path.Combine(dir, "documents"));
+        IReadOnlyList<(string, bool, bool)> All(string chosen) => LogFolders.All(chosen, Path.Combine(dir, "configs"), Path.Combine(dir, "roaming"), Path.Combine(dir, "documents"));
 
         Assert.Empty(All(""));
         var act = Make("roaming", "Advanced Combat Tracker", "FFXIVLogs");
         var iinact = Make("documents", "IINACT");
-        Assert.Equal([(iinact, true), (act, false)], All(""));
+        Assert.Equal([(iinact, true, false), (act, false, false)], All(""));
 
         // IINACT keeps to its own setting only while that folder is there.
         Make("configs");
         var setting = Path.Combine(dir, "configs", "IINACT.json");
         File.WriteAllText(setting, """{"$type":"IINACT.Configuration, IINACT","LogFilePath":"C:\\gone\\logs"}""");
-        Assert.Equal([(iinact, true), (act, false)], All(""));
+        Assert.Equal([(iinact, true, false), (act, false, false)], All(""));
         var set = Make("elsewhere");
         File.WriteAllText(setting, $$"""{"LogFilePath":{{System.Text.Json.JsonSerializer.Serialize(set)}},"Version":1}""");
-        Assert.Equal([(set, true), (act, false)], All(""));
+        Assert.Equal([(set, true, false), (act, false, false)], All(""));
         File.WriteAllText(setting, "{ damaged");
-        Assert.Equal([(iinact, true), (act, false)], All(""));
+        Assert.Equal([(iinact, true, false), (act, false, false)], All(""));
 
         var chosen = Make("chosen");
-        Assert.Equal([(iinact, true), (act, false), (chosen, false)], All(chosen));
-        Assert.Equal([(iinact, true), (act, false)], All(act + Path.DirectorySeparatorChar)); // the same folder twice
-        Assert.Equal([(iinact, true), (act, false)], All(Path.Combine(dir, "gone")));
+        Assert.Equal([(iinact, true, false), (act, false, false), (chosen, false, false)], All(chosen));
+        Assert.Equal([(iinact, true, false), (act, false, false)], All(act + Path.DirectorySeparatorChar)); // the same folder twice
+        Assert.Equal([(iinact, true, false), (act, false, false)], All(Path.Combine(dir, "gone")));
+
+        // Ours is known as ours even when somebody chooses its folder.
+        var ours = Make("configs", "PfPresets", "logs");
+        Assert.Equal(ours, LogFolders.OurFolder(Path.Combine(dir, "configs", "PfPresets")));
+        Assert.Equal([(ours, true, true), (iinact, true, false), (act, false, false)], All(ours));
+    }
+
+    /// <summary>Everything about uploading asks for <see cref="LogFile.Ours"/>, because of what <see cref="LogIdentity"/> says in such a log.</summary>
+    [Fact]
+    public void OurOwnLogsAreListedAndMarked() {
+        var configs = Path.Combine(dir, "configs");
+        var folder = LogFolders.OurFolder(Path.Combine(configs, "PfPresets"));
+        using (var sink = new LogFileSink(folder)) new NetworkLog(sink).Header(DateTimeOffset.Now, 253, LogIdentity.Version);
+        using var list = new LogList();
+        var file = Assert.Single(list.Look(DateTime.UtcNow, "", configs), f => f.Path.StartsWith(folder));
+        Assert.True(file.Ours);
+        Assert.DoesNotContain(list.Look(DateTime.UtcNow, folder, configs, ours: false), f => f.Ours);
     }
 
     // ------------------------------------------------------------- FFLogs' uploader

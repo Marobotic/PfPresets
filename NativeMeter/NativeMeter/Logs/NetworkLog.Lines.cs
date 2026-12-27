@@ -89,7 +89,7 @@ public sealed partial class NetworkLog {
 
     private void Status(int type, DateTimeOffset at, uint status, string statusName, float seconds, uint source, string sourceName,
         uint target, string targetName, uint stacks, uint targetMaxHp, uint? sourceMaxHp) =>
-        Start(type, at).X(status, 2).T(statusName).R(seconds).X(source, 8).T(sourceName).X(target, 8).T(targetName).X(stacks, 2)
+        Start(type, at).X(status, 2).T(statusName).R(seconds).X(source, 4).T(sourceName).X(target, 8).T(targetName).X(stacks, 2)
             .D(targetMaxHp).Optional(sourceMaxHp).End();
 
     /// <param name="padding">Leftover packet bytes the ACT plugin also prints. Nothing reads them; use 0.</param>
@@ -100,7 +100,7 @@ public sealed partial class NetworkLog {
         Start(28, at).T(placed ? "Add" : "Delete").D(mark).X(by, 8).T(byName).R(x).R(y).R(z).End();
 
     public void Sign(DateTimeOffset at, bool placed, uint sign, uint by, string byName, uint target, string targetName) =>
-        Start(29, at).T(placed ? "Add" : "Delete").D(sign).X(by, 8).T(byName).X(target, 8).T(targetName).End();
+        Start(29, at).T(placed ? "Add" : "Delete").D(sign).X(by, 4).T(byName).X(target, 8).T(targetName).End();
 
     /// <param name="words">The packet: the job in the first byte, then the gauge as it lies in the game's memory.</param>
     public void Gauge(DateTimeOffset at, uint id, ReadOnlySpan<uint> words) {

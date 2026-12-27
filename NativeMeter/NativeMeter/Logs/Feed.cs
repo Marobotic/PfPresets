@@ -101,6 +101,9 @@ public sealed class Feed {
         filled.Set();
     }
 
+    /// <summary>Ends the wait of <see cref="Take"/>.</summary>
+    public void Wake() => filled.Set();
+
     /// <summary>Everything put in since the last call. Good until the next one. One reader only.</summary>
     public ReadOnlySpan<byte> Take(TimeSpan wait) {
         filled.WaitOne(wait);

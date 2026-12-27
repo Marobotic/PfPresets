@@ -16,5 +16,8 @@ public sealed class Configuration(string toggleHotkey, Action<string> save) {
     /// <summary>A folder with logs besides ACT's and IINACT's own, or empty.</summary>
     public string LogFolder { get; set; } = string.Empty;
 
+    /// <summary>Write a log of our own, in ACT's format.</summary>
+    public bool WriteLog { get; set; }
+
     public void Save() => save(ToggleHotkey);
 }

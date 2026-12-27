@@ -584,6 +584,9 @@ namespace PfPresets
         /// </summary>
         public bool MeterUseLog { get; set; }
 
+        /// <summary>Whether the meter writes a log of its own in ACT's format, for as long as it runs.</summary>
+        public bool MeterWriteLog { get; set; }
+
         /// <summary>Whether the small window asks, on going into a raid or trial while a log is being written, to send it to FFLogs live.</summary>
         public bool FightsAskLive { get; set; } = true;
 

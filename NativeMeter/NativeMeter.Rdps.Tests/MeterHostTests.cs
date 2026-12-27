@@ -84,10 +84,10 @@ namespace NativeMeter.Rdps.Tests {
             await StartsStayAt(1);
             Assert.Equal((false, ""), (seen!.UseLog, seen.LogFolder));
 
-            (config.MeterUseLog, config.MeterLogFolder) = (true, "D:\\logs");
+            (config.MeterUseLog, config.MeterLogFolder, config.MeterWriteLog) = (true, "D:\\logs", true);
             host.Apply();
             await StartsStayAt(1);
-            Assert.Equal((true, "D:\\logs"), (seen.UseLog, seen.LogFolder));
+            Assert.Equal((true, "D:\\logs", true), (seen.UseLog, seen.LogFolder, seen.WriteLog));
         }
 
         [Fact]
@@ -165,7 +165,7 @@ namespace PfPresets {
     public sealed class Configuration {
         public bool MeterEnabled = true, MeterImported = true;
         public string MeterHotkey = "", MeterLogFolder = "";
-        public bool MeterUseLog;
+        public bool MeterUseLog, MeterWriteLog;
         public void Save() { }
     }
 }
@@ -187,6 +187,7 @@ namespace NativeMeter {
         public string Hotkey => config.ToggleHotkey;
         public Configuration Config => config;
         public Logs.ActLogs? Logs => null;
+        public string? OwnLogProblem => null;
         public Data.HistoryStore? History => null;
         public void ShowBattle(string id) { }
         public (Data.MeterSnapshot Snapshot, bool Show) Now => (Data.MeterSnapshot.Empty, false);

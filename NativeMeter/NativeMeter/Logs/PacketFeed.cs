@@ -84,7 +84,10 @@ internal sealed unsafe class PacketFeed : IDisposable {
     private byte[] frame = new byte[sizeof(FrameData) + 128 * sizeof(ActorData)];
     private long lastPoll;
     private int sinceScan = byte.MaxValue;
-    private DateTime nextErrorLog;
+    private readonly HashSet<string> failed = [];
+
+    /// <summary>Nothing is copied for now.</summary>
+    public bool Paused { get; set; }
 
     /// <summary>What keeps the log from being written, or null.</summary>
     public string? Problem { get; }
@@ -161,12 +164,12 @@ internal sealed unsafe class PacketFeed : IDisposable {
     }
 
     private void Packet(PacketKind kind, uint actor, ReadOnlySpan<byte> data) {
-        if (serverMs != 0) feed.Add(new FeedHeader { Kind = FeedKind.Packet, Packet = kind, Actor = actor, At = serverMs }, data);
+        if (serverMs != 0 && !Paused) feed.Add(new FeedHeader { Kind = FeedKind.Packet, Packet = kind, Actor = actor, At = serverMs }, data);
     }
 
     /// <summary>An actor control, from the hook the meter has on them.</summary>
-    public void Control(uint actor, in ControlData control) {
-        if (serverMs != 0) feed.Add(new FeedHeader { Kind = FeedKind.Control, Actor = actor, At = serverMs }, MemoryMarshal.AsBytes(new ReadOnlySpan<ControlData>(in control)));
+    public void Control(uint actor, ControlData control) {
+        if (serverMs != 0 && !Paused) feed.Add(new FeedHeader { Kind = FeedKind.Control, Actor = actor, At = serverMs }, MemoryMarshal.AsBytes(new ReadOnlySpan<ControlData>(in control)));
     }
 
     /// <summary>
@@ -211,7 +214,7 @@ internal sealed unsafe class PacketFeed : IDisposable {
 
     /// <summary>Every frame. IINACT looks at the actors every 20 ms, and copies them for its parser every 4th frame in a duty and every 11th outside.</summary>
     public void Update() {
-        if (serverMs == 0) return;
+        if (serverMs == 0 || Paused) return;
         var scan = sinceScan >= (condition[ConditionFlag.BoundByDuty56] ? 3 : 10);
         sinceScan = scan ? 0 : sinceScan + 1;
         var now = Environment.TickCount64;
@@ -300,7 +303,7 @@ internal sealed unsafe class PacketFeed : IDisposable {
 
     private void OnChat(IHandleableChatMessage message) {
         try {
-            if (serverMs == 0) return;
+            if (serverMs == 0 || Paused) return;
             var kind = (uint)message.LogKind;
             if (message.LogKind == XivChatType.SystemMessage) kind |= (uint)message.TargetKind << 7 | (uint)message.SourceKind << 11;
             var sender = Encoding.UTF8.GetBytes(message.Sender.TextValue + "\0");
@@ -326,9 +329,6 @@ internal sealed unsafe class PacketFeed : IDisposable {
     }
 
     private void LogError(string what, Exception ex) {
-        var now = DateTime.UtcNow;
-        if (now < nextErrorLog) return;
-        nextErrorLog = now.AddMinutes(1);
-        log.Error(ex, $"[NativeMeter.Log] {what} failed (said once a minute at most)");
+        if (failed.Add(what)) log.Error(ex, $"[NativeMeter.Log] {what} failed (said once)");
     }
 }

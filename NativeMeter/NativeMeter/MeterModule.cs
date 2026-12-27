@@ -53,6 +53,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     private CombatTracker? tracker;
     private LiveMeter? live;
     private ActLogs? logs;
+    private LineCapture? ownLog;
     private BattleRecordAddon? battleRecord;
     private PartyListNumbers? partyListNumbers;
     private BattleRecordDtr? dtrEntry;
@@ -144,6 +145,8 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         // Hooks off first. Each step is isolated so one failure can't leave hooks or listeners behind.
         await Framework.RunOnFrameworkThread(() => {
             Framework.Update -= OnFrameworkUpdate;
+            Try("own log", () => ownLog?.Dispose());
+            ownLog = null;
             Try("callouts", () => callouts?.Dispose());
             callouts = null;
             Try("combat tracker", () => tracker?.Dispose()); // ends the fight that is running, and the meter still saves it
@@ -207,6 +210,12 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             Log.Error(ex, "[NativeMeter] Following ACT's log failed");
         }
         try {
+            WriteOwnLog();
+        } catch (Exception ex) {
+            config.WriteLog = false; // until it is switched on again: whatever it is, it would be the same in the next frame
+            Log.Error(ex, "[NativeMeter] Writing our own log failed");
+        }
+        try {
             live?.Tick(tracker!.Now);
         } catch (Exception ex) {
             Log.Error(ex, "[NativeMeter] Meter tick failed");
@@ -215,6 +224,17 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             callouts?.Update();
         } catch (Exception ex) {
             Log.Error(ex, "[NativeMeter] Callouts update failed");
+        }
+    }
+
+    private void WriteOwnLog() {
+        if (config.WriteLog) {
+            ownLog ??= new LineCapture(tracker!, GameInterop, SigScanner, Condition, ChatGui, DataManager, Log,
+                new LogFileSink(LogFolders.OurFolder(PluginInterface.GetPluginConfigDirectory())));
+            ownLog.Update();
+        } else if (ownLog is not null) {
+            ownLog.Dispose();
+            ownLog = null;
         }
     }
 
@@ -311,6 +331,9 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
 
     /// <summary>ACT's logs. Null before <see cref="LoadAsync"/>.</summary>
     public ActLogs? Logs => logs;
+
+    /// <summary>Why our own log isn't being written although it should be, or null.</summary>
+    public string? OwnLogProblem => ownLog?.Problem;
 
     /// <summary>Every saved battle. Null before <see cref="LoadAsync"/>.</summary>
     public Data.HistoryStore? History { get; private set; }
