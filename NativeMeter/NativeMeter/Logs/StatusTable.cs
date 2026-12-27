@@ -12,7 +12,7 @@ public readonly record struct LogStatus(uint Id, uint Stacks, float Seconds, uin
 /// </summary>
 public sealed class StatusTable {
     private const float MoreTime = 2; // seconds
-    private const uint Nobody = 0xE0000000;
+    private const int Unplaced = 30; // the server has yet to say which slot it gets
 
     private sealed class Entry {
         public LogStatus Status;
@@ -44,8 +44,18 @@ public sealed class StatusTable {
         foreach (var n in news) write(n.Gained, n.Status);
     }
 
-    /// <summary>One status that a hit has put on an actor. True if it is news.</summary>
-    public bool Result(uint actor, in LogStatus status, int slot, long at) => Take(Of(actor), status, slot, at);
+    /// <summary>One status that a hit has put on an actor. Whatever was in its slot until now is gone.</summary>
+    public void Result(uint actor, in LogStatus status, int slot, long at, News write) {
+        var known = Of(actor);
+        for (var i = 0; i < known.Count; i++) {
+            var old = known[i].Status;
+            if (known[i].Slot != slot || slot >= Unplaced || old.Id == status.Id && old.Source == status.Source) continue;
+            known.RemoveAt(i);
+            write(false, old);
+            break;
+        }
+        if (Take(known, status, slot, at)) write(true, status);
+    }
 
     /// <summary>Statuses an actor already has when it comes into view.</summary>
     public void Known(uint actor, in LogStatus status, int slot, long at) => Take(Of(actor), status, slot, at);
@@ -59,15 +69,6 @@ public sealed class StatusTable {
         }
         status = default;
         return false;
-    }
-
-    /// <summary>The server says that one is gone. False if that is known already.</summary>
-    public bool Lose(uint actor, uint id, uint source, out LogStatus status) {
-        var known = Of(actor);
-        var i = known.FindIndex(e => e.Status.Id == id && (e.Status.Source == source || source is 0 or Nobody));
-        status = i < 0 ? default : known[i].Status;
-        if (i >= 0) known.RemoveAt(i);
-        return i >= 0;
     }
 
     public void Forget(uint actor) => actors.Remove(actor);

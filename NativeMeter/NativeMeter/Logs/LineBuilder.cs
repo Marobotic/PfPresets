@@ -41,7 +41,7 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
     private const int CombatPollMs = 100, CombatEndsMs = 5000;
 
     // ActorControl categories
-    private const uint Death = 6, CancelCast = 15, LoseEffect = 21, UpdateEffect = 22, TargetIcon = 34, Tether = 35, Targetable = 54,
+    private const uint Death = 6, CancelCast = 15, UpdateEffect = 22, TargetIcon = 34, Tether = 35, Targetable = 54,
         DirectorUpdate = 109, TargetSign = 502, LimitBreakGauge = 505, LogMessage = 527, LogMessageParams = 528, FateAdd = 2370, FateRemove = 2357, FateUpdate = 2364;
     private const uint CommandWipe = 0x4000000F, CommandReset = 0x40000010;
 
@@ -164,7 +164,7 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
             for (var s = 0; s < count && Find(actor) is not null; s++) {
                 var fx = e.Slice(0x18 + s * 16, 16);
                 var status = new LogStatus(U16(fx, 2), U16(fx, 4), F32(fx, 8), U32(fx, 12));
-                if (status.Id != 0 && statuses.Result(actor, status, fx[0], ms)) Gained(at, actor, status);
+                if (status.Id != 0) statuses.Result(actor, status, fx[0], ms, (bool gained, in LogStatus s) => Say(at, actor, gained, s));
             }
         }
     }
@@ -195,10 +195,7 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         }
         log.StatusList(at, actor, Name(actor), U32(d, 0), U32(d, 4), new ResultState(U32(d, 8), U16(d, 12), U16(d, 14), U16(d, 16)), PlaceOf(actor), words[..used]);
         if (Find(actor) is null) return; // ACT keeps no statuses of somebody it hasn't seen
-        statuses.List(actor, slots.AsSpan(0, count), ms, names.IsCompanyBuff, (bool gained, in LogStatus status) => {
-            if (gained) Gained(at, actor, status);
-            else Lost(at, actor, status);
-        });
+        statuses.List(actor, slots.AsSpan(0, count), ms, names.IsCompanyBuff, (bool gained, in LogStatus s) => Say(at, actor, gained, s));
     }
 
     private void Vitals(DateTimeOffset at, uint actor, ReadOnlySpan<byte> d) =>
@@ -232,8 +229,6 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         switch (c.Category) {
             case Death: log.Death(at, actor, Name(actor), c.P1, Name(c.P1)); break;
             case CancelCast: log.CastCancelled(at, actor, Name(actor), c.P3, ActionName(c.P3, c.P2), c.P4 == 1); break;
-            // With a 0 here the actor's whole list follows, and ACT waits for that.
-            case LoseEffect when c.P4 != 0: if (statuses.Lose(actor, c.P1, c.P3, out var lost)) Lost(at, actor, lost); break;
             case UpdateEffect: if (statuses.Stacks(actor, c.P2, c.P3, out var changed)) Gained(at, actor, changed); break;
             case TargetIcon: log.HeadMarker(at, actor, Name(actor), c.P1, c.P2, controlPadding); break;
             case Tether: log.Tether(at, actor, Name(actor), c.P3, Name(c.P3), c.P2); break;
@@ -259,6 +254,11 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
     }
 
     private void Fate(DateTimeOffset at, string change, in ControlData c) => log.Fate(at, change, c.P1, c.P2, c.P3, c.P4, c.P5, c.P6);
+
+    private void Say(DateTimeOffset at, uint actor, bool gained, in LogStatus status) {
+        if (gained) Gained(at, actor, status);
+        else Lost(at, actor, status);
+    }
 
     private void Gained(DateTimeOffset at, uint actor, in LogStatus s) =>
         log.StatusGained(at, s.Id, StatusName(s.Id), s.Seconds == 0 ? 9999 : MathF.Abs(s.Seconds), s.Source, Name(s.Source), actor, Name(actor), s.Stacks, MaxHpOf(actor) ?? 0, MaxHpOf(s.Source));

@@ -113,10 +113,9 @@ public sealed class RealLogTests(ITestOutputHelper output) {
             var at = DateTimeOffset.Parse(f[1]).ToUnixTimeMilliseconds();
             if (f[0] == "01") table.Clear();
             if (f[0] == "04") table.Forget(H(f[2]));
-            if (f[0] is "26" or "30") { // by itself: the server said only this, or the actor had it on coming into view
+            if (f[0] == "26") { // by itself: the server said only that the stacks changed, or the actor had it on coming into view
                 var alone = new LogStatus(H(f[2]), H(f[9]), f[4] == "9999.00" ? 0 : float.Parse(f[4]), H(f[5]));
-                if (f[0] == "30") table.Lose(H(f[7]), alone.Id, alone.Source, out _);
-                else if (!table.Stacks(H(f[7]), alone.Id, alone.Stacks, out _)) table.Known(H(f[7]), alone, 60, at);
+                if (!table.Stacks(H(f[7]), alone.Id, alone.Stacks, out _)) table.Known(H(f[7]), alone, 60, at);
             }
             if (f[0] is not ("37" or "38") || f[3].Length == 0) continue; // ACT hadn't seen the actor yet
 
@@ -130,19 +129,14 @@ public sealed class RealLogTests(ITestOutputHelper output) {
             } else {
                 for (var w = 19; w + 3 < f.Length - 1 + 0; w += 4) {
                     var s = new LogStatus(H(f[w]) & 0xFFFF, H(f[w + 1]) & 0xFFFF, BitConverter.UInt32BitsToSingle(H(f[w + 2])), H(f[w + 3]));
-                    if (s.Id != 0 && table.Result(actor, s, (int)(H(f[w]) >> 24), at)) Say(true, s);
+                    if (s.Id != 0) table.Result(actor, s, (int)(H(f[w]) >> 24), at, Say);
                 }
             }
             var real = new List<string>();
             for (var j = i + 1; j < lines.Count && lines[j][0] is "26" or "30" && lines[j][1] == f[1] && lines[j][7] == f[2]; j++) real.Add($"{lines[j][0]} {lines[j][2]} {lines[j][5]}");
-            // One that the server announced by itself in the same millisecond stays for the next round.
             var also = real.Except(ours).ToList();
             i += real.Count;
-            foreach (var a in also) {
-                if (a.Split(' ') is ["30", var id, var from]) table.Lose(actor, H(id), H(from), out _);
-            }
             right += ours.Intersect(real).Count();
-            if (f[0] == "37") also.RemoveAll(a => a[0] == '3'); // no result takes a status away: the server said that by itself
             missing += also.Count;
             var tooMany = ours.Except(real).ToList();
             extra += tooMany.Count;
@@ -150,7 +144,7 @@ public sealed class RealLogTests(ITestOutputHelper output) {
             if ((also.Count > 0 || tooMany.Count > 0) && examples.Count < 12) examples.Add($"{f[1][11..23]} {f[0]} {f[2]}: missing [{string.Join(", ", also)}] extra [{string.Join(", ", tooMany)}]");
         }
         output.WriteLine($"{file}: {right} right, {missing} missing, {extra} extra, {order} in another order\n" + string.Join("\n", examples));
-        Assert.True(missing + extra + order <= right * 0.02 + 5, $"{right} right, {missing} missing, {extra} extra, {order} in another order\n" + string.Join("\n", examples));
+        Assert.True(missing + extra + order <= right * 0.015 + 5, $"{right} right, {missing} missing, {extra} extra, {order} in another order\n" + string.Join("\n", examples));
     }
 
     private static readonly HashSet<uint> CompanyBuffs = [0x161, 0x162, 0x163, 0x164, 0x165, 0x168, 0x169, 0x16A, 0x16C, 0x16D, 0x16E, 0x16F, 0x170, 0x19D, 0x19E, 0x386, 0xB74];
