@@ -96,6 +96,29 @@ public class TriggerSetTests {
         Assert.Equal(7000, With("""{"triggers":{"TitanEx Mountain Buster":{"Duration":"7"}}}""")[0].DurationMs);
     }
 
+    /// <summary>Quasar Setup throws when Sophia's copies stand where it doesn't know them.</summary>
+    [Fact]
+    public void ATriggerThatThrowsIsToldOnceAMinuteAndTheOthersCarryOn() {
+        using var engine = Entered(ZoneOf("ContainmentBayP1T6Extreme"), "{}", "ContainmentBayP1T6Extreme");
+        var failed = new List<string>();
+        engine.TriggerFailed = (id, error) => failed.Add($"{id}: {error.Split('\n')[0]}");
+        void Quasar(long at) => engine.Line(EventLines.Ability(false, 0x40000001, "Sophia", 0x19A8, EventLines.NoTarget, "", 1, 50, 0, 0), at);
+        Quasar(1000);
+        Quasar(10_000);
+        Assert.StartsWith("SophiaEX Quasar Setup: ", Assert.Single(failed));
+        engine.Line(EventLines.Cast(0x40000001, "Sophia", 0x19B0, 0x40000001, "Sophia", 3, 0, 0, 0, 0), 11_000);
+        Assert.Equal("SophiaEX Thunder 2", Assert.Single(Fired(engine)).TriggerId);
+        Quasar(70_000);
+        Assert.Equal(2, failed.Count);
+    }
+
+    /// <summary>What the settings page offers: a set whose every type of line the game capture writes.</summary>
+    [Fact]
+    public void ASetNeedsTheLinesOfItsTriggersAndOfWhoIsWhere() {
+        Assert.Empty(TriggerSets.All.Single(s => s.Id == CalloutEngine.DancingMad).Needs.Except(EventLines.Types));
+        Assert.All(TriggerSets.All.Where(s => s.Events.Contains("getCombatants")), s => Assert.Empty(new[] { 24, 38, 39 }.Except(s.Needs)));
+    }
+
     [Fact]
     public void WhoIsWhereComesFromTheLog() {
         var who = new Combatants();

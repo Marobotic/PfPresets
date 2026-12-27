@@ -29,6 +29,23 @@ const queue: { id: string; type: Text; text: string; ms: number }[] = [];
 // Copy of the unexported helper in popup-text.ts.
 const triggerUpperCase = (s: string): string => s.replace(/[^\u03b1\u03b2\u03b3\u03b4]/g, (x) => x.toUpperCase());
 
+// A trigger that throws. cactbot prints it, and for the part of a trigger that comes after a wait not even that; here it
+// goes to the plugin's log, at most once a minute for each trigger.
+const lastFailed: { [id: string]: number } = {};
+const failed = (trigger: ProcessedTrigger, e: unknown) => {
+  if (e === null || typeof e !== 'object')
+    return; // a fight that ended lets go of what was waiting: no error
+  const id = trigger.id ?? 'without a name', now = Date.now();
+  if (now - (lastFailed[id] ?? -Infinity) < 60000)
+    return;
+  lastFailed[id] = now;
+  const text = `${String(e)}\n${(e as Error).stack ?? ''}`;
+  console.error(`Error in trigger: ${id}: ${text}`);
+  g.__failed?.(id, text);
+};
+const watched = (trigger: ProcessedTrigger, wait: Promise<void> | undefined) =>
+  wait && { then: (go: () => void) => wait.then(go).catch((e) => failed(trigger, e)) } as unknown as Promise<void>;
+
 class Runner extends PopupText {
   byType = new Map<string, ProcessedTrigger[]>();
   override HookOverlays(): void {/* the plugin calls in directly */}
@@ -57,6 +74,19 @@ class Runner extends PopupText {
       if (this.netTriggers === mine)
         this.netTriggers = all;
     }
+  }
+  override OnTriggerInternal(...args: Parameters<PopupText['OnTriggerInternal']>): void {
+    try {
+      super.OnTriggerInternal(...args);
+    } catch (e) {
+      failed(args[0], e);
+    }
+  }
+  override _onTriggerInternalDelaySeconds(h: Parameters<PopupText['_onTriggerInternalDelaySeconds']>[0]) {
+    return watched(h.trigger, super._onTriggerInternalDelaySeconds(h));
+  }
+  override _onTriggerInternalPromise(h: Parameters<PopupText['_onTriggerInternalPromise']>[0]) {
+    return watched(h.trigger, super._onTriggerInternalPromise(h));
   }
   override _createTextFor(
     h: Parameters<PopupText['_createTextFor']>[0],

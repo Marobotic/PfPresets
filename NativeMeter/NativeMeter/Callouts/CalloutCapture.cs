@@ -122,8 +122,11 @@ internal sealed unsafe class CalloutCapture : IDisposable {
 
     private void CastDetour(uint entityId, ActorCastPacket* packet) {
         Guard("cast", () => {
-            if (worker.Filter is { } f && f.Wants(20, packet->ActionId))
-                Send(EventLines.Cast(entityId, NameOf(entityId), packet->ActionId, packet->TargetEntityId, NameOf(packet->TargetEntityId), packet->CastTime));
+            if (worker.Filter is { } f && f.Wants(20, packet->ActionId)) {
+                var (at, rotation) = PlaceOf(entityId);
+                Send(EventLines.Cast(entityId, NameOf(entityId), packet->ActionId, packet->TargetEntityId, NameOf(packet->TargetEntityId), packet->CastTime,
+                    at.X, at.Z, at.Y, rotation));
+            }
         });
         castHook!.OriginalDisposeSafe(entityId, packet);
     }
@@ -135,11 +138,12 @@ internal sealed unsafe class CalloutCapture : IDisposable {
         var action = header->ActionId;
         if (f.Wants(21, action)) {
             var caster = NameOf(casterId);
+            var (at, rotation) = PlaceOf(casterId);
             var count = Math.Min((int)header->NumTargets, 32);
-            if (count == 0) Send(EventLines.Ability(false, casterId, caster, action, EventLines.NoTarget, string.Empty));
+            if (count == 0) Send(EventLines.Ability(false, casterId, caster, action, EventLines.NoTarget, string.Empty, at.X, at.Z, at.Y, rotation));
             for (var i = 0; i < count; i++) {
                 var target = targets[i].ObjectId;
-                Send(EventLines.Ability(count > 1, casterId, caster, action, target, NameOf(target)));
+                Send(EventLines.Ability(count > 1, casterId, caster, action, target, NameOf(target), at.X, at.Z, at.Y, rotation));
             }
         }
         if (f.Wants(264, action))
@@ -205,7 +209,7 @@ internal sealed unsafe class CalloutCapture : IDisposable {
             if (obj != null && obj->NameString is { Length: > 0 } name) {
                 seenObjects.Add(entityId);
                 spawnedNow.Add(entityId);
-                Send(EventLines.Added(entityId, name, position.X, position.Z, position.Y, rotation));
+                Send(Added(obj, name, position, rotation));
             }
             if (tether != 0) Send(EventLines.SpawnExtra(entityId, tetherTarget, tether, animation));
         });
@@ -290,7 +294,7 @@ internal sealed unsafe class CalloutCapture : IDisposable {
                         if (f.Wants(261, obj->BaseId)) Send(EventLines.ObjectAdded(id, obj->BaseId, p.X, p.Z));
                     } else if (obj->NameString is { Length: > 0 } name) {
                         seenObjects.Add(id);
-                        Send(EventLines.Added(id, name, p.X, p.Z, p.Y, obj->Rotation));
+                        Send(Added(obj, name, p, obj->Rotation));
                     }
                 }
                 if (!PositionsFromPackets && o.ObjectKind == ObjectKind.BattleNpc) {
@@ -327,6 +331,16 @@ internal sealed unsafe class CalloutCapture : IDisposable {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private static string Added(GameObject* obj, string name, Vector3 at, float rotation) {
+        var (job, level, nameId) = obj->IsCharacter() ? (((Character*)obj)->ClassJob, ((Character*)obj)->Level, ((Character*)obj)->NameId) : default;
+        return EventLines.Added(obj->EntityId, name, job, level, nameId, obj->BaseId, at.X, at.Z, at.Y, rotation);
+    }
+
+    private static (Vector3 At, float Rotation) PlaceOf(uint id) {
+        var obj = GameObjectManager.Instance()->Objects.GetObjectByEntityId(id);
+        return obj == null ? default : (obj->Position, obj->Rotation);
+    }
 
     private static string NameOf(uint id) {
         if (id is 0 or EventLines.NoTarget) return string.Empty;

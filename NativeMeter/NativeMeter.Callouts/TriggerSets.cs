@@ -9,6 +9,11 @@ namespace NativeMeter.Callouts;
 public sealed record TriggerSet(
     string Id, string File, uint[] ZoneIds, string ZoneLabel, string Expansion, string Category,
     int Triggers, int TimelineTriggers, int[] LineTypes, string[] Events) {
+    internal bool LooksUpCombatants => Events.Contains("getCombatants");
+
+    /// <summary>Every type of log line it takes to run this set: without one of them, warnings would be missing.</summary>
+    public IEnumerable<int> Needs => LooksUpCombatants ? LineTypes.Union(Combatants.LineTypes) : LineTypes;
+
     public bool AppliesTo(uint zone) => ZoneIds.Length == 0 || ZoneIds.Contains(zone);
 }
 

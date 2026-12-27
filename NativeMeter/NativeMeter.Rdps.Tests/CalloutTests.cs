@@ -66,7 +66,7 @@ public class CalloutTests {
         worker.Post((e, at) => e.Player("Test Player", 3, at));
         Assert.True(SpinWait.SpinUntil(() => worker.Filter is not null, 20_000));
         worker.PostLine(EventLines.Tether(0x40000001, "Graven Image", 0x10000001, "Test Player", 0x2D)); // called after 0.1 s
-        worker.PostLine(EventLines.Cast(0x40000001, "Kefka", 0xC622, 0x40000001, "Kefka", 4.7f));
+        worker.PostLine(EventLines.Cast(0x40000001, "Kefka", 0xC622, 0x40000001, "Kefka", 4.7f, 100, 100, 0, 0));
         Callout? got = null;
         Assert.True(SpinWait.SpinUntil(() => worker.TryTake(out got!), 5_000));
         Assert.Equal("big AoE!", got!.Text, ignoreCase: true);

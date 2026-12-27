@@ -68,7 +68,7 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
     private void Run(string settingsJson) {
         CalloutEngine? engine = null;
         try {
-            engine = new CalloutEngine(settingsJson, on);
+            engine = new CalloutEngine(settingsJson, on) { TriggerFailed = (id, error) => log($"trigger \"{id}\" failed", new InvalidOperationException(error)) };
             var fired = new List<Callout>();
             var token = stop.Token;
             while (!token.IsCancellationRequested) {

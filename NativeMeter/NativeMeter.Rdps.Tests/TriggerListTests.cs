@@ -5,11 +5,13 @@ namespace NativeMeter.Rdps.Tests;
 
 public class TriggerListTests {
     [Fact]
-    public void TheListShipsReadableAndNewestFirst() {
+    public void TheListIsReadableAndNewestFirst() {
         var sets = TriggerList.All;
         Assert.Equal(sets.Count, sets.Select(s => s.Id).Distinct().Count());
         Assert.All(sets, s => Assert.NotEmpty(s.ZoneLabel));
-        Assert.Equal(("Dawntrail", "Ultimate"), (sets[0].Expansion, sets[0].Category));
+        Assert.Equal(("Every duty", "General"), (sets[0].Expansion, sets[0].Category));
+        Assert.Equal(("Dawntrail", "Ultimate"), (sets[1].Expansion, sets[1].Category));
+        Assert.Equal(["Every duty", "Dawntrail", "Endwalker", "Shadowbringers", "Stormblood", "Heavensward", "A Realm Reborn"], sets.Select(s => s.Expansion).Distinct());
         Assert.Contains(sets, s => s.Id == "DancingMadUltimate");
         // Each expansion, and each kind within it, is in one piece: the page draws a heading where one starts.
         var groups = sets.Select(s => (s.Expansion, s.Category)).ToList();

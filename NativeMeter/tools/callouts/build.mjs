@@ -126,7 +126,7 @@ for (const name of names) {
   const file = `${set.id.replace(/\W+/g, '')}.js`; // "Jeuno: The First Walk"
   list.push({
     id: set.id, file, zoneIds: zones,
-    zoneLabel: set.zoneLabel?.en ?? (first === null ? 'Everywhere' : info?.name.en.replace(/<[^>]+>/g, '') ?? zoneKey[first]),
+    zoneLabel: set.zoneLabel?.en ?? (first === null ? 'Everywhere' : info?.name.en.replace(/<[^>]+>/g, '').replace(/ +/g, ' ') ?? zoneKey[first]),
     expansion: first === null ? 'Any' : expansions[info?.exVersion ?? Number(name.slice(0, 2)) - 2], category: category(name, first),
     triggers: triggers.length, timelineTriggers: timed.length, lineTypes: [...types].sort((a, b) => a - b),
     events: [

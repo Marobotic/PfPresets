@@ -6,15 +6,21 @@ namespace NativeMeter.Callouts;
 
 /// <summary>Every trigger set there is, in the order the settings page shows them.</summary>
 public static class TriggerList {
-    private static readonly string[] Expansions = ["Dawntrail", "Endwalker", "Shadowbringers", "Stormblood", "Heavensward", "A Realm Reborn"];
-    private static readonly string[] Categories = ["Ultimate", "Savage", "Extreme", "Raid", "Trial", "Dungeon", "Alliance", "Criterion", "Deep Dungeon", "Field", "General", "Other"];
+    private const string EveryDuty = "Every duty";
+    private static readonly string[] Expansions = [EveryDuty, "Dawntrail", "Endwalker", "Shadowbringers", "Stormblood", "Heavensward", "A Realm Reborn"];
+    /// <summary>What triggers.json calls a kind of duty, and what the page does.</summary>
+    private static readonly (string Category, string Name)[] Kinds = [
+        ("Ultimate", "Ultimate"), ("Savage", "Savage"), ("Extreme", "Extreme and Unreal"), ("Raid", "Raids"), ("Trial", "Trials"),
+        ("Alliance", "Alliance raids"), ("Criterion", "Variant and Criterion"), ("Dungeon", "Dungeons"), ("Deep Dungeon", "Deep dungeons"),
+        ("Field", "Open world"), ("General", "General"), ("Other", "Other"),
+    ];
 
-    /// <summary>Newest expansion first, then by kind, then in the order the duties came out (their zone ids).</summary>
+    /// <summary>The ones for every duty, then newest expansion first, by kind, and in the order the duties came out (their zone ids).</summary>
     public static IReadOnlyList<TriggerSet> All { get; } =
-        [.. TriggerSets.All
+        [.. TriggerSets.All.Select(set => set with { Expansion = set.ZoneIds.Length == 0 ? EveryDuty : set.Expansion, Category = Kinds.FirstOrDefault(k => k.Category == set.Category).Name ?? set.Category })
             .OrderBy(set => Place(Expansions, set.Expansion)).ThenBy(set => set.Expansion, StringComparer.Ordinal)
-            .ThenBy(set => Place(Categories, set.Category)).ThenBy(set => set.Category, StringComparer.Ordinal)
-            .ThenBy(set => set.ZoneIds.FirstOrDefault())];
+            .ThenBy(set => Place([.. Kinds.Select(k => k.Name)], set.Category)).ThenBy(set => set.Category, StringComparer.Ordinal)
+            .ThenBy(set => set.ZoneIds.FirstOrDefault()).ThenByDescending(set => set.ZoneIds.Length)]; // "All Floors" before the first ten
 
     // One this list doesn't know goes after the ones it does.
     private static int Place(string[] order, string name) => Array.IndexOf(order, name) is var at && at < 0 ? order.Length : at;
@@ -64,6 +70,8 @@ public interface ITriggerSettings {
     bool Show { get; set; }
     bool IsOn(string id);
     int OnCount(IReadOnlyList<TriggerSet> sets);
+    /// <summary>The game capture writes every type of line the set needs. One that can't run is not to be switched on.</summary>
+    bool CanRun(TriggerSet set);
     void SetOn(string id, bool on);
     int SizePercent { get; set; }
     /// <summary>The middle of the text and its top, as shares of the screen.</summary>

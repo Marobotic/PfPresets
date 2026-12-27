@@ -26,6 +26,7 @@ namespace PfPresets
         private readonly HashSet<string> triggerGroupsOpen = new();
 
         private static readonly string[] TriggerFilters = { "All", "On" };
+        private const string TriggerCantRun = "Can't be read yet";
 
         private void DrawTriggerSettings()
         {
@@ -182,12 +183,42 @@ namespace PfPresets
                 return;
             }
 
+            bool can = triggers.CanRun(set), on = triggers.IsOn(set.Id);
+            string tag = can ? string.Empty : TriggerCantRun;
+            float right = can || on ? FbSwitchW : 0f;
+            if (!can)
+                using (UiHelpFont.Push())
+                    right += ImGui.CalcTextSize(tag).X + 12f;
             string name;
             using (UiBodyFont.Push())
-                name = Fit(set.ZoneLabel, width - FbSwitchW - 40f);
+                name = Fit(set.ZoneLabel, width - right - 40f);
+
             ImGui.PushID(set.Id);
-            DrawSetting(name, () => triggers.IsOn(set.Id), v => triggers.SetOn(set.Id, v), string.Empty, last);
+            // One that was on already keeps its switch, to be turned off.
+            if (can || on)
+                DrawSetting(name, () => triggers.IsOn(set.Id), v => triggers.SetOn(set.Id, v), string.Empty, last, tag: tag);
+            else
+                DrawTriggerGreyRow(name, width, last);
             ImGui.PopID();
+        }
+
+        /// <summary>A duty that can't be switched on, with why where its switch would be.</summary>
+        private void DrawTriggerGreyRow(string name, float width, bool last)
+        {
+            var row = new SettingsRow(ImGui.GetCursorScreenPos(), SettingRowHeight, width, false, name, string.Empty);
+            var dl = ImGui.GetWindowDrawList();
+            uint grey = ImGui.ColorConvertFloat4ToU32(FbSlate400 with { W = 0.6f });
+            using (UiBodyFont.Push())
+                dl.AddText(new Vector2(row.Min.X, row.CentreY - ImGui.GetTextLineHeight() * 0.5f), grey, name);
+            using (UiHelpFont.Push())
+            {
+                Vector2 why = ImGui.CalcTextSize(TriggerCantRun);
+                dl.AddText(new Vector2(row.Min.X + width - why.X, row.CentreY - why.Y * 0.5f), grey, TriggerCantRun);
+            }
+            ImGui.InvisibleButton("##triggerGrey", new Vector2(width, SettingRowHeight));
+            if (ImGui.IsItemHovered())
+                PaddedTooltip("The meter doesn't read everything these triggers need yet, so warnings would be missing.");
+            EndSettingsRow(row, last);
         }
 
         // ── The text on screen ────────────────────────────────────

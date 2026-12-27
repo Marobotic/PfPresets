@@ -9,6 +9,8 @@ The build zips them into the DLL. The plugin runs them in Jint and loads only wh
 - Update after a cactbot change: `tools/callouts/build.sh`, then rebuild the plugin, run the tests and the two checks below.
 - What goes in: whole lines of the log (`CalloutWorker` is an `ILogLineSink`), and zone, player, party and combat, which
   are not log lines. "getCombatants" is answered from the log (`Combatants.cs`).
+- Which sets can run is decided by the lines the game capture writes (`EventLines.Types`); the settings page greys out the others.
+- A trigger that throws goes to the plugin's log, at most once a minute for each (`failed` in `entry.ts`); the others carry on.
 - Sets that only have a timeline bar are left out, and so are the sounds, the speech and the running countdown in a text.
 - Settings live in `pluginConfigs/PfPresets/callouts.json`: `sets` is what is turned on, `cactbot` has cactbot's own option names.
 

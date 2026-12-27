@@ -63,7 +63,10 @@ internal sealed class CalloutService(
         if (zone == seenZone && ReferenceEquals(on, seenSets)) return;
         var moved = zone != seenZone;
         (seenZone, seenSets) = (zone, on);
-        var here = zone == 0 ? [] : TriggerSets.For(zone, on);
+        var asked = zone == 0 ? [] : TriggerSets.For(zone, on);
+        var here = asked.Where(CanRun).ToArray();
+        // Only what was switched on when more could be read than now.
+        if (moved && asked.Length > here.Length) chat.PrintError($"Triggers for {Names(asked.Except(here))} can't run yet: the meter doesn't read everything they need.", "PF Analysis");
         if (!moved && here.SequenceEqual(running)) return;
         Stop();
         running = here;
@@ -118,6 +121,8 @@ internal sealed class CalloutService(
     public bool IsOn(string id) => settings.Sets.Contains(id);
 
     public int OnCount(IReadOnlyList<TriggerSet> sets) => sets.Count(set => IsOn(set.Id));
+
+    public bool CanRun(TriggerSet set) => set.Needs.All(EventLines.Types.Contains);
 
     public void SetOn(string id, bool on) {
         var others = settings.Sets.Where(set => set != id);

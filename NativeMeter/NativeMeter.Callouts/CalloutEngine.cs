@@ -49,11 +49,12 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
         public readonly Engine Js;
         public readonly JsValue Api, Line, Take, Tick, NextDue, SetNow;
 
-        public Script(string settingsJson, IEnumerable<TriggerSet> sets, long now, Func<string, string> host) {
+        public Script(string settingsJson, IEnumerable<TriggerSet> sets, long now, Func<string, string> host, Action<string, string> failed) {
             Js = new Engine(o => o.LimitRecursion(2000).DisableStringCompilation());
             if (!Runner.TryGetTarget(out var known) || known is not Prepared<Acornima.Ast.Script> runner) Runner.SetTarget(runner = Engine.PrepareScript(TriggerSets.Script("engine.js"), "engine.js"));
             Js.Execute(runner);
             Js.SetValue("__host", host);
+            Js.SetValue("__failed", failed);
             foreach (var set in sets) Js.Execute(TriggerSets.Script(set.File), set.File);
             Api = Js.GetValue("CALLOUTS");
             Line = Api.Get("line");
@@ -70,13 +71,16 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
 
     public uint CurrentZone { get; private set; }
 
+    /// <summary>A trigger threw (its id, the error): at most once a minute for each. The others carry on.</summary>
+    public Action<string, string>? TriggerFailed { get; set; }
+
     /// <summary>The sets loaded for the current zone.</summary>
     public IReadOnlyList<TriggerSet> Loaded => sets;
 
     /// <summary>The log line types these sets need; <see cref="Line"/> ignores all others.</summary>
     public static IReadOnlySet<int> LineTypesOf(IReadOnlyCollection<TriggerSet> sets) => sets.Count == 0
         ? new HashSet<int>()
-        : sets.SelectMany(s => s.LineTypes).Concat(AlwaysNeeded).Concat(TracksCombatants(sets) ? Combatants.LineTypes : []).ToHashSet();
+        : sets.SelectMany(s => s.Needs).Concat(AlwaysNeeded).ToHashSet();
 
     /// <summary>When the next delayed trigger is due (unix ms), or -1.</summary>
     public long NextDueMs => (long)Math.Ceiling(due);
@@ -97,9 +101,10 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
         due = -1;
         sets = wanted;
         lineTypes = LineTypesOf(sets);
-        tracksCombatants = TracksCombatants(sets);
+        tracksCombatants = sets.Any(s => s.LooksUpCombatants);
         if (sets.Length == 0) return;
-        script = new Script(settingsJson, sets, now, request => request.Contains("\"getCombatants\"") ? combatants.Answer(request) : "null");
+        script = new Script(settingsJson, sets, now, request => request.Contains("\"getCombatants\"") ? combatants.Answer(request) : "null",
+            (id, error) => TriggerFailed?.Invoke(id, error));
         Tell(now, "zone", id);
         if (party is not null) Tell(now, "party", party);
         if (inCombat) Tell(now, "combat", true);
@@ -160,8 +165,6 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
     public string Messages() => script is null ? string.Empty : script.Js.Evaluate("__log.join('\\n')").AsString();
 
     public void Dispose() => script?.Dispose();
-
-    private static bool TracksCombatants(IEnumerable<TriggerSet> sets) => sets.Any(s => s.Events.Contains("getCombatants"));
 
     private void Tell(long now, string name, params object[] args) {
         if (script is null) return;
