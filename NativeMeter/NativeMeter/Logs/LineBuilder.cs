@@ -61,10 +61,11 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
 
     private bool started; // the lines after the first zone are out
     private uint zone, map, me;
-    private FrameData last;
+    private FrameData last, scanned; // the frame before this one, and the one the parser last looked at
     private uint controlPadding;
 
-    private bool fighting, gameFighting, saidFighting; // ACT's idea of a fight, and the game's
+    private bool fighting, saidFighting, gameFighting; // ACT's idea of a fight, what the log last said of it, and the game's
+    private bool firstCombat = true; // the first line counts as a change of both
     private long nextCombatPoll, fightEndsAt = long.MaxValue;
 
     private static DateTimeOffset Local(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime();
@@ -140,7 +141,7 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
             var target = U32(d, targetsAt + i * 8);
             var effects = MemoryMarshal.Cast<byte, ulong>(d.Slice(effectsAt + i * 64, 64));
             log.Ability(at, use, room > 1, target, Name(target), i, effects, VitalsOf(target));
-            foreach (var e in effects) if ((byte)e is 3 or 5 or 6 && target != actor) StartFight();
+            foreach (var e in effects) if ((byte)e is 3 or 5 or 6 && target != actor) fighting = true;
         }
         (float, float, float)? ground = room == 1 ? null : (Coordinate(U16(d, targetsAt + room * 8)), Coordinate(U16(d, targetsAt + room * 8 + 4)), Coordinate(U16(d, targetsAt + room * 8 + 2)));
         log.AbilityExtra(at, actor, action, sequence, ground, Heading(U16(d, 0x1A)), U32(d, 0));
@@ -346,14 +347,13 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
             }
         }
 
-        if (newZone || state.Job != last.Job || !Stats(state).SequenceEqual(Stats(last))) log.PlayerStats(at, state.Job, Stats(state), state.ContentId);
+        if (newZone || state.Job != scanned.Job || !Stats(state).SequenceEqual(Stats(scanned))) log.PlayerStats(at, state.Job, Stats(state), state.ContentId);
         Party(at, state);
-        last = state;
+        scanned = state;
         if (started) return;
         started = true;
         foreach (var (type, name, version) in LogIdentity.ExtraLines) log.LineRegistered(DateTimeOffset.Now, type, "OverlayPlugin", name, version);
         Finder(state, zone.ToString("X4"));
-        saidFighting = !fighting; // the first time always counts as a change
     }
 
     private void Finder(in FrameData s, string id) =>
@@ -383,11 +383,6 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
 
     // ---------------------------------------------------------------- fights
 
-    private void StartFight() {
-        fighting = true;
-        if (!gameFighting) fightEndsAt = long.MaxValue;
-    }
-
     /// <summary>ACT's fight begins with a hit and ends five seconds after the game's, or with a wipe.</summary>
     private void Combat(long ms, DateTimeOffset at, bool inGame) {
         if (ms >= fightEndsAt) (fighting, fightEndsAt) = (false, long.MaxValue);
@@ -396,8 +391,6 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         if (inGame != gameFighting) fightEndsAt = inGame ? long.MaxValue : ms + CombatEndsMs;
         (saidFighting, gameFighting, firstCombat) = (fighting, inGame, false);
     }
-
-    private bool firstCombat = true;
 
     // ---------------------------------------------------------------- actors
 

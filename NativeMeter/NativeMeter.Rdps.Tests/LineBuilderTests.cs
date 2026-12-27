@@ -42,8 +42,10 @@ public sealed unsafe class LineBuilderTests {
         builder.Take(new FeedHeader { Kind = FeedKind.Control, Actor = actor, At = At }, MemoryMarshal.AsBytes(new ReadOnlySpan<ControlData>(
             [new ControlData { Category = category, P1 = p1, P2 = p2, P3 = p3, P4 = p4, Target = 0xE0000000 }])));
 
-    private void Frame(params ActorData[] actors) {
-        var state = new FrameData { Zone = 0x81, Map = 12, Player = Me, Job = 3, IsScan = 1, Actors = actors.Length };
+    private void Frame(params ActorData[] actors) => Frame(new FrameData { IsScan = 1 }, actors);
+
+    private void Frame(FrameData state, params ActorData[] actors) {
+        (state.Zone, state.Map, state.Player, state.Job, state.Actors) = (0x81, 12, Me, 3, actors.Length);
         builder.Take(new FeedHeader { Kind = FeedKind.Frame, Actor = Me, At = At }, (byte[])[.. MemoryMarshal.AsBytes(new ReadOnlySpan<FrameData>([state])), .. MemoryMarshal.AsBytes(actors.AsSpan())]);
     }
 
@@ -68,6 +70,23 @@ public sealed unsafe class LineBuilderTests {
         Assert.Equal(["03|10000002|Potato Chippy|24|51|0000|4B|Malboro|0|0|28288|28288|10000|10000|||-108.26|6.82|18.04|-1.46"], Lines("03", "04"));
         Frame(Actor(Me, "Tini Poutini"));
         Assert.StartsWith("04|10000002|Potato Chippy|", Assert.Single(Lines("03", "04")));
+    }
+
+    /// <summary>The parser's looks are frames apart, and what changes between two of them must not be lost.</summary>
+    [Fact]
+    public void WhatChangesBetweenTwoLooksIsStillSaid() {
+        Frame(Actor(Me, "Tini Poutini"));
+        Lines();
+        var changed = new FrameData { Waymarks = 1 };
+        (changed.Stats[0], changed.WaymarkAt[0], changed.WaymarkAt[2]) = (25, 100_000, 93_380);
+        Frame(changed, Actor(Me, "Tini Poutini"));
+        Assert.Equal(["28|Add|0|10000001|Tini Poutini|100.00|93.38|0.00"], Lines("12", "28"));
+        changed.IsScan = 1;
+        Frame(changed, Actor(Me, "Tini Poutini"));
+        Assert.Equal(["12|3|25|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0"], Lines("12", "28"));
+        changed.Waymarks = 0;
+        Frame(changed, Actor(Me, "Tini Poutini"));
+        Assert.Equal(["28|Delete|0|10000001|Tini Poutini|100.00|93.38|0.00"], Lines("12", "28"));
     }
 
     [Fact]
