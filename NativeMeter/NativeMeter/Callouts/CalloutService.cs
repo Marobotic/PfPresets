@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
+using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using NativeMeter.Combat;
@@ -30,6 +30,9 @@ internal sealed class CalloutService(
     private uint seenZone;
     private List<string>? seenSets;
     private TriggerSet[] running = [];
+
+    // Reading the list takes a tenth of a second the first time: not in the frame that needs it.
+    private readonly Task warm = Task.Run(() => TriggerList.All.Count);
 
     /// <summary>Checks only: this zone counts as Dancing Mad's, to compare the captured events outside the fight.</summary>
     internal uint TrialZone { get; set; }

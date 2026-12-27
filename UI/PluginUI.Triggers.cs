@@ -26,7 +26,8 @@ namespace PfPresets
         private readonly HashSet<string> triggerGroupsOpen = new();
 
         private static readonly string[] TriggerFilters = { "All", "On" };
-        private const string TriggerCantRun = "Can't be read yet";
+        private const string TriggerCantRun = "Not yet";
+        private bool? triggersMissing; // some can't run; that doesn't change while the plugin runs
 
         private void DrawTriggerSettings()
         {
@@ -91,8 +92,14 @@ namespace PfPresets
         {
             IReadOnlyList<TriggerSet> all = TriggerList.All;
 
+            triggersMissing ??= all.Any(set => !triggers.CanRun(set));
             using (UiHelpFont.Push())
-                ImGui.TextColored(FbSlate400, "The triggers come from cactbot.");
+            {
+                ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - SettingsPageMargin);
+                ImGui.TextColored(FbSlate400, "The triggers come from cactbot."
+                    + (triggersMissing == true ? $" \"{TriggerCantRun}\" means the meter doesn't read everything that duty's triggers need." : string.Empty));
+                ImGui.PopTextWrapPos();
+            }
             ImGui.Dummy(new Vector2(0, 10f));
 
             const float filterW = 132f, gap = 10f;
@@ -191,7 +198,7 @@ namespace PfPresets
                     right += ImGui.CalcTextSize(tag).X + 12f;
             string name;
             using (UiBodyFont.Push())
-                name = Fit(set.ZoneLabel, width - right - 40f);
+                name = Fit(set.ZoneLabel.Replace($" ({set.Category})", string.Empty), width - right - (can || on ? 40f : 12f)); // the group says "Savage" already
 
             ImGui.PushID(set.Id);
             // One that was on already keeps its switch, to be turned off.
@@ -217,7 +224,7 @@ namespace PfPresets
             }
             ImGui.InvisibleButton("##triggerGrey", new Vector2(width, SettingRowHeight));
             if (ImGui.IsItemHovered())
-                PaddedTooltip("The meter doesn't read everything these triggers need yet, so warnings would be missing.");
+                PaddedTooltip("The meter doesn't read everything these triggers need yet: warnings would be missing.");
             EndSettingsRow(row, last);
         }
 
