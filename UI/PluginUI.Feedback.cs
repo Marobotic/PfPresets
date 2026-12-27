@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -587,13 +588,14 @@ namespace PfPresets
         {
             var lines = new List<string>();
             string line = string.Empty;
-            foreach (string word in text.Split(' '))
+            // Behind a space, and behind a backslash: a folder has no spaces.
+            foreach (string piece in Regex.Split(text, @"(?<=[ \\])"))
             {
-                string candidate = line.Length == 0 ? word : line + " " + word;
-                if (line.Length > 0 && ImGui.CalcTextSize(candidate).X > width)
+                string candidate = line + piece;
+                if (line.Length > 0 && ImGui.CalcTextSize(candidate.TrimEnd()).X > width)
                 {
-                    lines.Add(line);
-                    line = word;
+                    lines.Add(line.TrimEnd());
+                    line = piece;
                 }
                 else
                 {
@@ -601,7 +603,7 @@ namespace PfPresets
                 }
             }
             if (line.Length > 0)
-                lines.Add(line);
+                lines.Add(line.TrimEnd());
             return lines;
         }
 
