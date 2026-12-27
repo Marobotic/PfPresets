@@ -1,31 +1,31 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
 using System.Text.Json;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
-using KamiToolKit.UI.Overlays.UiOverlay;
 using NativeMeter.Combat;
 
 namespace NativeMeter.Callouts;
 
 /// <summary>
-/// Dancing Mad (Ultimate) callouts as on-screen text. Everything (script, hooks, overlay) is created on
-/// entering the fight and removed on leaving, so it costs nothing elsewhere. Framework thread only.
+/// Dancing Mad (Ultimate) callouts as on-screen text. The script and hooks are created on entering the fight and
+/// removed on leaving, so it costs nothing elsewhere. The plugin draws <see cref="Lines"/>; this only keeps them.
+/// Framework thread only, but for <see cref="ITriggerSettings"/>.
 /// </summary>
 internal sealed class CalloutService(
     CombatTracker tracker, IGameInteropProvider interop, ISigScanner scanner, IObjectTable objects, IPartyList party,
     ICondition condition, IClientState clientState, IChatGui chat, IPluginLog log, IFramework framework, string configDirectory) : ITriggerSettings, IDisposable {
     private const int SampleMs = 8000;
+    private const int MovingMs = 600_000;
     /// <summary>The one set the engine runs so far.</summary>
     private const string DancingMad = "DancingMadUltimate";
 
     private readonly CalloutSettings settings = CalloutSettings.Load(configDirectory);
     private CalloutWorker? worker;
     private CalloutCapture? capture;
-    private OverlayController? overlay;
-    private CalloutNode? node;
-    private bool moving;
+    private readonly CalloutLines lines = new();
+    private volatile bool moving;
     private bool announced;
 
     /// <summary>Checks only: also run in this zone, to compare the captured events outside the fight.</summary>
@@ -48,16 +48,11 @@ internal sealed class CalloutService(
         }
         while (worker.TryTake(out var c)) {
             log.Information($"[NativeMeter.Callouts] {c.Kind} \"{c.Text}\" {c.DurationMs} ms ({c.TriggerId})");
-            node?.Show(c.Kind, c.Text, c.DurationMs);
+            lines.Show(c.Kind, c.Text, c.DurationMs, Environment.TickCount64);
         }
     }
 
-    public void Dispose() {
-        Stop();
-        overlay?.Dispose();
-        overlay = null;
-        node = null;
-    }
+    public void Dispose() => Stop();
 
     /// <summary>/nmeter callouts ...; returns the reply for chat.</summary>
     public string Command(string argument) {
@@ -68,7 +63,7 @@ internal sealed class CalloutService(
                 if (on) SetOn(DancingMad, true);
                 return on ? "Dancing Mad callouts are on." : "Triggers are off.";
             case "test":
-                ShowSample();
+                Sample();
                 return "Showing sample callouts.";
             case "move":
                 Move(!moving);
@@ -89,7 +84,7 @@ internal sealed class CalloutService(
     }
 
     // ── The Triggers settings page ───────────────────────────
-    // The page is drawn off the game's thread: what is saved changes at once, files and game nodes on the next frame.
+    // The page is drawn off the game's thread: what is saved changes at once, the file is written on the next frame.
 
     public bool Show {
         get => settings.Enabled;
@@ -113,38 +108,41 @@ internal sealed class CalloutService(
         get => (int)MathF.Round(settings.Scale * 100.0f);
         set {
             settings.Scale = value / 100.0f;
-            OnFrame(() => {
-                settings.Save();
-                if (node is not null) Place();
-            });
+            OnFrame(settings.Save);
         }
+    }
+
+    public (float CenterX, float Top) Place => (settings.CenterX, settings.Top);
+
+    public void MoveTo(float centerX, float top) {
+        (settings.CenterX, settings.Top) = (centerX, top);
+        OnFrame(settings.Save);
+    }
+
+    public void ResetPlace() {
+        var fresh = new CalloutSettings();
+        (settings.CenterX, settings.Top, settings.Scale) = (fresh.CenterX, fresh.Top, fresh.Scale);
+        OnFrame(settings.Save);
     }
 
     public bool Moving => moving;
 
     public void Move(bool on) {
         moving = on;
-        OnFrame(() => SetMoving(on));
+        if (on) ShowSample(MovingMs);
+        else lines.Clear();
     }
 
-    public void ResetPlace() {
-        var fresh = new CalloutSettings();
-        (settings.CenterX, settings.Top, settings.Scale) = (fresh.CenterX, fresh.Top, fresh.Scale);
-        OnFrame(() => {
-            settings.Save();
-            if (node is not null) Place();
-        });
+    public void Sample() {
+        if (!moving) ShowSample(SampleMs);
     }
 
-    public void Sample() => OnFrame(() => ShowSample());
+    public IReadOnlyList<CalloutLine> Lines => lines.At(Environment.TickCount64);
 
-    public (Vector2 Head, Vector2 Foot) Edges {
-        get {
-            var screen = Screen();
-            var head = new Vector2(screen.X * settings.CenterX, screen.Y * settings.Top);
-            return (head, head + new Vector2(0.0f, CalloutNode.Area.Y * settings.Scale));
-        }
-    }
+    public bool Running => worker is not null;
+
+    public bool Cutscene => condition[ConditionFlag.OccupiedInCutSceneEvent] || condition[ConditionFlag.WatchingCutscene]
+        || condition[ConditionFlag.WatchingCutscene78];
 
     private void OnFrame(Action action) => framework.RunOnFrameworkThread(() => {
         try {
@@ -156,7 +154,6 @@ internal sealed class CalloutService(
 
     private void Start() {
         announced = false;
-        EnsureOverlay();
         worker = new CalloutWorker(settings.Cactbot.ToJsonString(), CalloutEngine.ZoneId, (message, ex) => {
             if (ex is null) log.Information($"[NativeMeter.Callouts] {message}");
             else log.Error(ex, $"[NativeMeter.Callouts] {message}");
@@ -171,53 +168,15 @@ internal sealed class CalloutService(
         capture = null;
         worker?.Dispose();
         worker = null;
-        node?.Clear();
+        if (!moving) lines.Clear();
     }
 
-    private void EnsureOverlay() {
-        if (overlay is not null) return;
-        overlay = new OverlayController();
-        node = new CalloutNode { OnMoveComplete = _ => SavePosition() };
-        Place();
-        overlay.AddNode(node);
-    }
-
-    private void Place() {
-        var screen = Screen();
-        node!.Scale = new Vector2(settings.Scale, settings.Scale);
-        node.Position = new Vector2(screen.X * settings.CenterX - CalloutNode.Area.X * settings.Scale / 2.0f, screen.Y * settings.Top);
-    }
-
-    private void SavePosition() {
-        var screen = Screen();
-        if (node is null || screen.X <= 0 || screen.Y <= 0) return;
-        settings.CenterX = (node.Position.X + CalloutNode.Area.X * settings.Scale / 2.0f) / screen.X;
-        settings.Top = node.Position.Y / screen.Y;
-        settings.Save();
-    }
-
-    private void SetMoving(bool on) {
-        EnsureOverlay();
-        node!.EnableMoving = on;
-        if (on) ShowSample(600_000);
-        else {
-            node.Clear();
-            SavePosition();
-        }
-    }
-
-    private void ShowSample(int ms = SampleMs) {
-        EnsureOverlay();
-        Place();
-        node!.Clear();
-        node.Show(CalloutKind.Alarm, "TANK LB!!", ms);
-        node.Show(CalloutKind.Alert, "TANK CLEAVE ON YOU", ms);
-        node.Show(CalloutKind.Info, "Spread + Safe zone", ms);
-        node.Show(CalloutKind.Info, "Knockback from YOU, Alex (later)", ms);
-    }
-
-    private static unsafe Vector2 Screen() {
-        var stage = FFXIVClientStructs.FFXIV.Component.GUI.AtkStage.Instance();
-        return stage is null ? default : new Vector2(stage->ScreenSize.Width, stage->ScreenSize.Height);
+    private void ShowSample(int ms) {
+        var now = Environment.TickCount64;
+        lines.Clear();
+        lines.Show(CalloutKind.Alarm, "TANK LB!!", ms, now);
+        lines.Show(CalloutKind.Alert, "TANK CLEAVE ON YOU", ms, now);
+        lines.Show(CalloutKind.Info, "Spread + Safe zone", ms, now);
+        lines.Show(CalloutKind.Info, "Knockback from YOU, Alex (later)", ms, now);
     }
 }

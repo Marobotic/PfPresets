@@ -122,7 +122,7 @@ namespace PfPresets
             // or sheet, or the hotkey that is waiting for its keys.
             if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)
                 && !ImGui.IsAnyItemActive() && !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopup)
-                && activeSheet == SheetKind.None && !meterHotkeyWaiting)
+                && activeSheet == SheetKind.None && !meterHotkeyWaiting && ImGui.GetFrameCount() != triggerEscapeFrame)
             {
                 LeaveSettings();
             }

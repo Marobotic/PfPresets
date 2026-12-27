@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.ManagedFontAtlas;
 using NativeMeter.Callouts;
 
 namespace PfPresets
@@ -13,18 +14,16 @@ namespace PfPresets
     /// Settings &gt; Triggers: which duties put warnings on screen, and where those are shown.
     ///
     /// There are hundreds of duties, so they are folded away by expansion and kind, and only the search and "On" open
-    /// them by themselves. While the text is being placed, or a sample is up, the window gets out of its way.
+    /// them by themselves.
+    ///
+    /// The text itself is drawn here too, in the plugin's own heavy face with a dark outline: the game's faces are thin
+    /// at these sizes and were hard to read over a fight.
     /// </summary>
     public partial class PluginUI
     {
         private string triggerSearch = string.Empty;
         private int triggerFilter; // 0 all, 1 only those that are on
         private readonly HashSet<string> triggerGroupsOpen = new();
-
-        /// <summary>The window is away so the text can be seen, and comes back by itself.</summary>
-        private bool triggersHidWindow;
-        private DateTime triggerSampleUntil;
-        private const int TriggerSampleSeconds = 8;
 
         private static readonly string[] TriggerFilters = { "All", "On" };
 
@@ -43,17 +42,13 @@ namespace PfPresets
                 "Large warnings on screen when a boss is about to do something, for the duties you switch on below.");
 
             int size = triggers.SizePercent;
-            if (DrawStepperRow("Size", ref size, 50, 200, 10, "%", null, string.Empty))
+            if (DrawStepperRow("Size", ref size, 70, 200, 10, "%", null, string.Empty))
                 triggers.SizePercent = size;
 
             DrawTriggerPlaceRow(triggers);
 
             if (DrawButtonRow("Sample", string.Empty, "Show", FontAwesomeIcon.Eye, last: true))
-            {
                 triggers.Sample();
-                triggerSampleUntil = DateTime.UtcNow.AddSeconds(TriggerSampleSeconds);
-                HideWindowForTriggers();
-            }
             EndSettingsSection();
 
             DrawTriggerList(triggers);
@@ -77,25 +72,18 @@ namespace PfPresets
         private void DrawTriggerPlaceRow(ITriggerSettings triggers)
         {
             const float moveW = 92f, resetW = 92f, gap = 8f;
-            var row = BeginSettingsRow("Position", "Move shows sample text that you can drag to where you want it. Reset puts it back, at its first size.",
+            var row = BeginSettingsRow("Position", "Move shows sample text that you can drag to where you want it; Done locks it. Reset puts it back, at its first size.",
                 moveW + gap + resetW);
             float right = row.Min.X + row.Width;
             ImGui.SetCursorScreenPos(new Vector2(right - moveW - gap - resetW, row.CentreY - 15f));
             if (DrawIosButton("Reset", "##triggerReset", FontAwesomeIcon.Undo, new Vector2(resetW, 30f), primary: false))
                 triggers.ResetPlace();
             ImGui.SetCursorScreenPos(new Vector2(right - moveW, row.CentreY - 15f));
-            if (DrawIosButton("Move", "##triggerMove", FontAwesomeIcon.ArrowsAlt, new Vector2(moveW, 30f), primary: true))
-            {
-                triggers.Move(true);
-                HideWindowForTriggers();
-            }
+            bool moving = triggers.Moving;
+            if (DrawIosButton(moving ? "Done" : "Move", "##triggerMove", moving ? FontAwesomeIcon.Check : FontAwesomeIcon.ArrowsAlt,
+                    new Vector2(moveW, 30f), primary: true))
+                triggers.Move(!moving);
             EndSettingsRow(row, false);
-        }
-
-        private void HideWindowForTriggers()
-        {
-            triggersHidWindow = true;
-            isMainWindowVisible = false;
         }
 
         private void DrawTriggerList(ITriggerSettings triggers)
@@ -143,7 +131,7 @@ namespace PfPresets
                     var sets = kind.ToList();
                     string key = $"{expansion.Key}/{kind.Key}";
                     bool open = narrowed || triggerGroupsOpen.Contains(key);
-                    if (DrawTriggerGroupRow(kind.Key, key, triggers.OnCount(sets), sets.Count, open, !narrowed, lastKind && !open)
+                    if (DrawTriggerGroupRow(kind.Key, key, onlyOn ? 0 : triggers.OnCount(sets), sets.Count, open, !narrowed, lastKind && !open)
                         && !triggerGroupsOpen.Remove(key))
                         triggerGroupsOpen.Add(key);
                     if (!open)
@@ -202,53 +190,158 @@ namespace PfPresets
             ImGui.PopID();
         }
 
+        // ── The text on screen ────────────────────────────────────
+
+        // Positions, sizes and colours from cactbot's raidboss.css: alarms on top and largest, then alerts, then infos.
+        private static readonly (CalloutKind Kind, float Top, float Px, float Row, Vector4 Colour)[] TriggerStyles =
+        {
+            (CalloutKind.Alarm, 0f, 37f, 43f, new Vector4(1f, 0.2f, 0f, 1f)),
+            (CalloutKind.Alert, 90f, 27f, 32f, new Vector4(1f, 0.733f, 0f, 1f)),
+            (CalloutKind.Info, 155f, 22f, 26f, new Vector4(0.133f, 0.733f, 0.133f, 1f)),
+        };
+        private const float TriggerHeight = 210f, TriggerBoxWidth = 460f;
+        private const long TriggerPopMs = 300;
+
+        private readonly IFontHandle?[] triggerFonts = new IFontHandle?[3];
+        private int triggerFontPercent;
+        private Vector2 triggerDrag;
+        private int triggerEscapeFrame = -1;
+
         /// <summary>
-        /// The one thing on screen while the window is away for the text: what to do, and the way back. Esc goes back too.
+        /// The warnings, every frame. True in a cutscene Dalamud would have hidden us in, where nothing else of the plugin
+        /// is to be drawn: a fight's warnings go on through its cutscenes, the windows don't.
         /// </summary>
-        private void DrawTriggerMoveBar()
+        private bool DrawTriggers()
         {
             ITriggerSettings? triggers = Meter?.Triggers;
-            bool moving = triggers?.Moving == true;
-            bool sample = triggers != null && triggersHidWindow && !moving && DateTime.UtcNow < triggerSampleUntil;
-            if (!moving && !sample)
+            bool running = triggers?.Running == true;
+            pluginInterface.UiBuilder.DisableCutsceneUiHide = running;
+            if (triggers == null)
+                return false;
+
+            // Built as soon as there are triggers, so a fight's first warning is already in its face.
+            int percent = triggers.SizePercent;
+            bool ready = BuildTriggerFonts(percent);
+            float scale = percent / 100f;
+            var viewport = ImGui.GetMainViewport();
+            (float centreX, float top) = triggers.Place;
+            Vector2 head = viewport.Pos + viewport.Size * new Vector2(centreX, top);
+            if (triggers.Moving)
+                head = DrawTriggerMover(triggers, head, scale);
+            if (ready)
+                PaintTriggers(ImGui.GetForegroundDrawList(), triggers.Lines, head, scale);
+            return running && triggers.Cutscene;
+        }
+
+        /// <summary>One face for each kind at the size asked for, never a smaller one stretched. False while building.</summary>
+        /// <remarks>shortcut: the plugin's glyph ranges (Latin, Greek, Cyrillic, signs). Japanese or Chinese callouts
+        /// need their ranges added here once triggers are offered in those languages.</remarks>
+        private bool BuildTriggerFonts(int percent)
+        {
+            if (percent != triggerFontPercent)
             {
-                if (triggersHidWindow)
-                    ReturnFromTriggers();
-                return;
+                DisposeTriggerFonts();
+                triggerFontPercent = percent;
             }
 
-            var viewport = ImGui.GetMainViewport();
-            (Vector2 head, Vector2 foot) = triggers!.Edges;
-            // Under the text, or over it when it sits at the bottom of the screen.
-            bool under = foot.Y + 100f < viewport.Size.Y;
-            ImGui.SetNextWindowPos(viewport.Pos + (under ? foot + new Vector2(0f, 8f) : head - new Vector2(0f, 8f)),
-                ImGuiCond.Always, new Vector2(0.5f, under ? 0f : 1f));
-            const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize
-                | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove;
-            bool back = ImGui.IsKeyPressed(ImGuiKey.Escape, false);
-            if (ImGui.Begin("##PfPresetsTriggerMove", flags))
+            bool ready = true;
+            for (int i = 0; i < TriggerStyles.Length; i++)
+                ready &= Font(ref triggerFonts[i], TriggerStyles[i].Px * percent / 100f, FontWeight.SemiBold).Available;
+            return ready;
+        }
+
+        private void DisposeTriggerFonts()
+        {
+            for (int i = 0; i < triggerFonts.Length; i++)
             {
-                if (moving)
-                    ImGui.TextUnformatted("Drag the text where you want it.");
-                Vector2 size = new(moving ? MathF.Max(120f, ImGui.GetItemRectSize().X) : 140f, 32f);
-                back |= DrawIosButton(moving ? "Done" : "Back", "##triggerDone",
-                    moving ? FontAwesomeIcon.Check : FontAwesomeIcon.ChevronLeft, size, primary: true);
+                triggerFonts[i]?.Dispose();
+                triggerFonts[i] = null;
+            }
+        }
+
+        private void PaintTriggers(ImDrawListPtr dl, IReadOnlyList<CalloutLine> lines, Vector2 head, float scale)
+        {
+            long now = Environment.TickCount64;
+            float edge = MathF.Max(1.5f, 2f * scale);
+            uint black = ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, 1f));
+            for (int s = 0; s < TriggerStyles.Length; s++)
+            {
+                var style = TriggerStyles[s];
+                uint colour = ImGui.ColorConvertFloat4ToU32(style.Colour);
+                int row = 0;
+                using var face = triggerFonts[s]!.Push();
+                foreach (CalloutLine line in lines.Where(l => l.Kind == style.Kind))
+                {
+                    // A short swell as it arrives, so the eye catches it.
+                    long age = now - line.From;
+                    float pop = age < TriggerPopMs ? 1f + 0.2f * (1f - MathF.Abs(age / (TriggerPopMs / 2f) - 1f)) : 1f;
+                    float px = ImGui.GetFontSize() * pop;
+                    Vector2 extent = ImGui.CalcTextSize(line.Text) * pop;
+                    Vector2 at = head + new Vector2(-extent.X * 0.5f, (style.Top + (row++ + 0.5f) * style.Row) * scale - extent.Y * 0.5f);
+                    at = new Vector2(MathF.Round(at.X), MathF.Round(at.Y));
+                    for (int i = 0; i < 12; i++)
+                    {
+                        (float sin, float cos) = MathF.SinCos(i * MathF.Tau / 12f);
+                        dl.AddText(ImGui.GetFont(), px, at + new Vector2(cos, sin) * edge, black, line.Text);
+                    }
+                    dl.AddText(ImGui.GetFont(), px, at, colour, line.Text);
+                }
+            }
+        }
+
+        /// <summary>
+        /// The box the samples are dragged by, with Done under them, or over them where under is off the screen. Esc is Done too. Returns where the text is now.
+        /// </summary>
+        private Vector2 DrawTriggerMover(ITriggerSettings triggers, Vector2 head, float scale)
+        {
+            const float pad = 8f, doneW = 140f, doneH = 32f;
+            var viewport = ImGui.GetMainViewport();
+            var area = new Vector2(TriggerBoxWidth, TriggerHeight) * scale;
+            Vector2 at = head + triggerDrag;
+            bool under = at.Y + area.Y + doneH + pad * 2f <= viewport.Pos.Y + viewport.Size.Y;
+            Vector2 min = at - new Vector2(area.X * 0.5f, under ? pad : doneH + pad * 2f);
+            var size = new Vector2(area.X, area.Y + doneH + pad * 3f);
+            float dragTop = under ? 0f : doneH + pad;
+
+            ImGui.SetNextWindowPos(min, ImGuiCond.Always);
+            ImGui.SetNextWindowSize(size, ImGuiCond.Always);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
+            bool open = ImGui.Begin("##PfPresetsTriggerMove", PromptFlags);
+            ImGui.PopStyleVar(2);
+            if (open)
+            {
+                // Or the settings window, clicked, would cover it.
+                ImGuiP.BringWindowToDisplayFront(ImGuiP.GetCurrentWindow());
+                var dl = ImGui.GetWindowDrawList();
+                dl.AddRectFilled(min, min + size, ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, 0.35f)), Radius.Card);
+                dl.AddRect(min, min + size, ImGui.ColorConvertFloat4ToU32(Accent), Radius.Card, ImDrawFlags.None, 2f);
+
+                ImGui.SetCursorScreenPos(min + new Vector2(0f, dragTop));
+                ImGui.InvisibleButton("##triggerDrag", new Vector2(size.X, area.Y + pad * 2f));
+                if (ImGui.IsItemHovered() || ImGui.IsItemActive())
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
+                if (ImGui.IsItemActive())
+                    triggerDrag += ImGui.GetIO().MouseDelta;
+                if (ImGui.IsItemDeactivated() && viewport.Size.X > 0f && viewport.Size.Y > 0f)
+                {
+                    Vector2 share = (at - viewport.Pos) / viewport.Size;
+                    triggers.MoveTo(Math.Clamp(share.X, 0f, 1f), Math.Clamp(share.Y, 0f, 0.95f));
+                    triggerDrag = Vector2.Zero;
+                }
+
+                ImGui.SetCursorScreenPos(min + new Vector2((size.X - doneW) * 0.5f, under ? area.Y + pad * 2f : pad));
+                if (DrawIosButton("Done", "##triggerDone", FontAwesomeIcon.Check, new Vector2(doneW, doneH), primary: true))
+                    triggers.Move(false);
             }
             ImGui.End();
 
-            if (!back)
-                return;
-            if (moving)
+            if (ImGui.IsKeyPressed(ImGuiKey.Escape, false))
+            {
                 triggers.Move(false);
-            triggerSampleUntil = default;
-            if (triggersHidWindow)
-                ReturnFromTriggers();
-        }
-
-        private void ReturnFromTriggers()
-        {
-            triggersHidWindow = false;
-            isMainWindowVisible = true;
+                triggerEscapeFrame = ImGui.GetFrameCount();
+            }
+            return at;
         }
     }
 }

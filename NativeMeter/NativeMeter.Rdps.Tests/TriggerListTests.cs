@@ -41,3 +41,19 @@ public class TriggerListTests {
         }
     }
 }
+
+public class CalloutLinesTests {
+    [Fact]
+    public void TwoOfAKindAtMostTheOldestGoesAndEachLeavesInItsTime() {
+        var lines = new CalloutLines();
+        lines.Show(CalloutKind.Info, "one", 1000, 0);
+        lines.Show(CalloutKind.Info, "two", 5000, 0);
+        lines.Show(CalloutKind.Alarm, "alarm", 5000, 0);
+        lines.Show(CalloutKind.Info, "three", 5000, 10);
+        Assert.Equal(["two", "alarm", "three"], lines.At(10).Select(l => l.Text));
+        lines.Show(CalloutKind.Alert, "brief", 100, 20);
+        Assert.DoesNotContain(lines.At(200), l => l.Text == "brief");
+        lines.Clear();
+        Assert.Empty(lines.At(200));
+    }
+}

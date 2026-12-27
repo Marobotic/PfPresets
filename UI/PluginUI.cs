@@ -108,6 +108,7 @@ namespace PfPresets
 #if PFP_RATINGS
             DisposeProfileFonts();
             DisposeAnnounceFonts();
+            DisposeTriggerFonts();
             DisposePortraits();
 #endif
         }
@@ -137,6 +138,11 @@ namespace PfPresets
             var theme = PushPluginTheme();
             try
             {
+#if PFP_RATINGS
+                // Before anything else: in a fight's cutscene the warnings are all that is drawn.
+                if (DrawTriggers())
+                    return;
+#endif
                 // THE FIRST RUN OWNS THE SCREEN, and nothing else is submitted while it does.
                 //
                 // Checked here rather than inside the main window, which is where the card run this
@@ -181,7 +187,6 @@ namespace PfPresets
                 // and would flicker as the section scrolled in and out of view.
                 DrawClearAnnouncement();
                 DrawFightPrompt();
-                DrawTriggerMoveBar();
 #endif
                 // Erased entirely in an ordinary build - see PluginUI.AdminHooks.cs.
                 DrawPanelOverlay();

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Numerics;
 using System.Text.Json;
 
 namespace NativeMeter.Callouts;
@@ -11,6 +10,7 @@ namespace NativeMeter.Callouts;
 public sealed record TriggerInfo(string Id, uint[] ZoneIds, string ZoneLabel, string Expansion, string Category) {
     /// <summary>Every word typed is somewhere in the duty's name, its kind or its expansion.</summary>
     public bool Matches(string search) {
+        if (string.IsNullOrWhiteSpace(search)) return true; // asked of every set on every frame
         var all = $"{ZoneLabel} {Category} {Expansion}";
         return search.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => all.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
@@ -43,7 +43,38 @@ public static class TriggerList {
     }
 }
 
-/// <summary>What the Triggers settings page can read and change. Safe to call from the drawing thread.</summary>
+/// <summary>One warning on screen, until its time (Environment.TickCount64).</summary>
+public sealed record CalloutLine(CalloutKind Kind, string Text, long From, long Until);
+
+/// <summary>
+/// What is on screen, arranged as cactbot's overlay does it: at most two of a kind, the newest at the bottom.
+/// The game's thread adds, the drawing thread reads.
+/// </summary>
+public sealed class CalloutLines {
+    private const int Rows = 2;
+    private readonly List<CalloutLine> lines = [];
+
+    public void Show(CalloutKind kind, string text, int durationMs, long now) {
+        lock (lines) {
+            lines.RemoveAll(line => line.Until <= now);
+            if (lines.Count(line => line.Kind == kind) >= Rows) lines.Remove(lines.First(line => line.Kind == kind));
+            lines.Add(new CalloutLine(kind, text, now, now + durationMs));
+        }
+    }
+
+    public void Clear() {
+        lock (lines) lines.Clear();
+    }
+
+    public IReadOnlyList<CalloutLine> At(long now) {
+        lock (lines) {
+            lines.RemoveAll(line => line.Until <= now);
+            return [.. lines];
+        }
+    }
+}
+
+/// <summary>What the Triggers settings page and the text on screen can read and change. Safe to call from the drawing thread.</summary>
 public interface ITriggerSettings {
     /// <summary>The master switch.</summary>
     bool Show { get; set; }
@@ -51,11 +82,16 @@ public interface ITriggerSettings {
     int OnCount(IReadOnlyList<TriggerInfo> sets);
     void SetOn(string id, bool on);
     int SizePercent { get; set; }
-    /// <summary>The text is up with samples, to be dragged.</summary>
+    /// <summary>The middle of the text and its top, as shares of the screen.</summary>
+    (float CenterX, float Top) Place { get; }
+    void MoveTo(float centerX, float top);
+    void ResetPlace();
+    /// <summary>Samples are up, to be dragged.</summary>
     bool Moving { get; }
     void Move(bool on);
-    void ResetPlace();
     void Sample();
-    /// <summary>Screen pixels: the middle of the text's foot and its head, where a button can stand clear of it.</summary>
-    (Vector2 Head, Vector2 Foot) Edges { get; }
+    IReadOnlyList<CalloutLine> Lines { get; }
+    /// <summary>A fight's triggers are being read.</summary>
+    bool Running { get; }
+    bool Cutscene { get; }
 }
