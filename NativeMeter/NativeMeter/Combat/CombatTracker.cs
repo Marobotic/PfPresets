@@ -16,6 +16,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.Network;
 using Dalamud.Game.DutyState;
 using Dalamud.Utility;
+using NativeMeter.Logs;
 using CsObjectKind = FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind;
 using LuminaAction = Lumina.Excel.Sheets.Action;
 using TerritoryType = Lumina.Excel.Sheets.TerritoryType;
@@ -116,6 +117,14 @@ public sealed unsafe class CombatTracker : IDisposable {
     internal event Action<uint, uint, uint, uint, uint, uint>? ActorControlSeen {
         add { actorControlSeen += value; UpdateHooks(); }
         remove { actorControlSeen -= value; UpdateHooks(); }
+    }
+
+    private Action<uint, ControlData>? controlReceived;
+
+    /// <summary>The same with everything the log says about one. Not what a duty recording plays back.</summary>
+    internal event Action<uint, ControlData>? ControlReceived {
+        add { controlReceived += value; UpdateHooks(); }
+        remove { controlReceived -= value; UpdateHooks(); }
     }
 
     /// <summary>Encounter split and per-player totals. Read it on the framework thread.</summary>
@@ -238,9 +247,9 @@ public sealed unsafe class CombatTracker : IDisposable {
 
     // ---------------------------------------------------------------- hooks
 
-    /// <summary>The hooks are in while somebody needs them: the meter, or the callouts while a log stands in for it.</summary>
+    /// <summary>The hooks are in while somebody needs them: the meter, or the callouts and the log while another log stands in for it.</summary>
     private void UpdateHooks() {
-        var wanted = enabled && !disposed && (Capturing || actionEffectSeen is not null || actorControlSeen is not null);
+        var wanted = enabled && !disposed && (Capturing || actionEffectSeen is not null || actorControlSeen is not null || controlReceived is not null);
         if (wanted == hooked) return;
         hooked = wanted;
         if (wanted) {
