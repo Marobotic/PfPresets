@@ -23,8 +23,6 @@ internal sealed unsafe record PacketPlaces(nint Fetch, nint Record, nint Rsv, IR
     // Both as used by BossMod (BSD-3-Clause). It changes from build to build which one fits.
     private static readonly string[] FetchSignatures = ["E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 48 8D 4C 24 ?? FF 15", "E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 44 0F B6 64 24"];
     private const string RsvSignature = "44 8B 09 4C 8D 41 34 48 8D 51 04"; // BossMod's too
-    // Where a packet's number becomes the code for it: add, mov, cmp, ja, lea, movsxd, mov ecx,[rdx+rax*4+table].
-    private const string DispatchSignature = "41 83 C5 ?? 49 8B FC 41 81 FD ?? ?? ?? ?? 0F 87 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 49 63 C5 8B 8C 82 ?? ?? ?? ??";
 
     // The function a packet ends up in. ClientStructs knows these; those of effect results, yells and map effects are BossMod's.
     private static readonly (PacketKind Kind, Address Known)[] KnownHandlers = [
@@ -81,44 +79,11 @@ internal sealed unsafe record PacketPlaces(nint Fetch, nint Record, nint Rsv, IR
 
     private static nint Text(ISigScanner scanner, string signature) => InGame(scanner, PacketTable.Once(Code(scanner), signature));
 
-    /// <summary>
-    /// The game jumps from a packet's number to the code for it, and that code calls the function the packet is for, directly
-    /// or through one that only passes it on. The numbers change with every patch, the functions hardly ever.
-    /// </summary>
     private static Dictionary<ushort, PacketKind> FindPackets(ISigScanner scanner) {
-        var packets = new Dictionary<ushort, PacketKind>();
-        var known = new Dictionary<nint, PacketKind>();
-        foreach (var (kind, handler) in KnownHandlers) if (handler.Value != 0 && Text(scanner, handler.String) != 0) known[(nint)handler.Value] = kind;
-        foreach (var (kind, signature) in Handlers) if (Text(scanner, signature) is var at and not 0) known[at] = kind;
-
+        var known = new Dictionary<int, PacketKind>();
         var image = scanner.Module.BaseAddress;
-        // The game's code, without the last few bytes: what looks like a call may lead anywhere, and reading there would end the game.
-        // Not TextSectionBase: that is in the scanner's own copy.
-        nint from = image + (nint)scanner.TextSectionOffset, to = from + scanner.TextSectionSize - Further;
-        var code = (byte*)scanner.ScanText(DispatchSignature);
-        var first = -(sbyte)code[3];
-        var count = *(int*)(code + 10) + 1;
-        var table = (int*)(image + *(int*)(code + 33));
-        var starts = new SortedSet<int>(new ReadOnlySpan<int>(table, count).ToArray());
-        for (var i = 0; i < count; i++) {
-            var start = table[i];
-            var end = Math.Min(starts.GetViewBetween(start + 1, int.MaxValue) is { Count: > 0 } next ? next.Min : int.MaxValue, start + 0x200);
-            if (Handled(image + start, end - start, known, from, to, direct: false) is var kind and not PacketKind.None) packets[(ushort)(first + i)] = kind;
-        }
-        return packets;
-    }
-
-    private const int Further = 0x80; // how far into a function that may only pass the packet on
-
-    private static PacketKind Handled(nint code, int length, Dictionary<nint, PacketKind> known, nint from, nint to, bool direct) {
-        for (var p = (byte*)code; p < (byte*)code + length; p++) {
-            if (p[0] == 0xCC && p[1] == 0xCC) break; // between two functions
-            if (p[0] is not (0xE8 or 0xE9)) continue;
-            var target = (nint)p + 5 + *(int*)(p + 1);
-            if (known.TryGetValue(target, out var kind)) return kind;
-            if (p[0] == 0xE8 && !direct && target >= from && target <= to
-                && Handled(target, Further, known, from, to, direct: true) is var further and not PacketKind.None) return further;
-        }
-        return PacketKind.None;
+        foreach (var (kind, handler) in KnownHandlers) if (handler.Value != 0 && Text(scanner, handler.String) != 0) known[(int)((nint)handler.Value - image)] = kind;
+        foreach (var (kind, signature) in Handlers) if (Text(scanner, signature) is var at and not 0) known[(int)(at - image)] = kind;
+        return PacketTable.Read(Image(scanner), (int)scanner.TextSectionOffset, scanner.TextSectionSize, known);
     }
 }
