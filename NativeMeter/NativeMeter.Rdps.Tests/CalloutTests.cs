@@ -70,6 +70,25 @@ public class CalloutTests {
         Assert.Equal(File.ReadAllLines("Fixtures/dmu-p1.expected.txt"), fired.Select(c => $"{c.AtMs}\t{c.Kind.ToString().ToLowerInvariant()}\t{c.DurationMs}\t{c.TriggerId}\t{c.Text}"));
     }
 
+    /// <summary>Lines that come faster than the triggers read them end them, with a reason, before they fill the memory.</summary>
+    [Fact]
+    public void TheWorkerStopsWhenTooMuchIsWaiting() {
+        var logged = new List<string>();
+        using var busy = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        using var worker = new CalloutWorker("{}", [], 1, (message, _) => { lock (logged) logged.Add(message); });
+        worker.Post((_, _) => { busy.Set(); go.Wait(); });
+        Assert.True(busy.Wait(20_000));
+        for (var i = 0; i < 50_000; i++) worker.Post((_, _) => { });
+        Assert.Null(worker.Failure);
+        for (var i = 0; i < 1_000; i++) worker.Post((_, _) => { });
+        Assert.Equal("they can't keep up with the fight", worker.Failure);
+        go.Set();
+        Assert.True(worker.Ended.Wait(20_000));
+        Assert.Equal("they can't keep up with the fight", worker.Failure);
+        Assert.Contains("50000", Assert.Single(logged));
+    }
+
     [Fact]
     public void TheWorkerFiresDelayedCalloutsByItself() {
         using var worker = new CalloutWorker("{}", [CalloutEngine.DancingMad], CalloutEngine.ZoneId, (_, ex) => Assert.Null(ex));

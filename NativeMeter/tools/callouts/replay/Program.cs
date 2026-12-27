@@ -47,6 +47,7 @@ if (args[0] == "log") {
         foreach (var l in File.ReadLines(args[1])) {
             var f = l.Split('|', 3);
             if (f.Length < 3 || !DateTimeOffset.TryParse(f[1], out var stamp)) continue;
+            while (worker.Waiting > 10_000) Thread.Sleep(1);
             Volatile.Write(ref now, Math.Max(now, stamp.ToUnixTimeMilliseconds())); // as in events.js
             sink.Line(Encoding.UTF8.GetBytes(l), int.Parse(f[0]), stamp.UtcDateTime);
             count++;

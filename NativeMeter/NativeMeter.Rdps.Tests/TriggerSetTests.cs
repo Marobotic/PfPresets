@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -111,6 +112,45 @@ public class TriggerSetTests {
         Assert.Equal("SophiaEX Thunder 2", Assert.Single(Fired(engine)).TriggerId);
         Quasar(70_000);
         Assert.Equal(2, failed.Count);
+    }
+
+    /// <summary>The same trigger, with an error that never gets done being made.</summary>
+    [Theory]
+    [InlineData("while (true);")]
+    [InlineData("for (let i = 0; ; i++) { const twice = i * 2; }")]
+    [InlineData("const again = () => { [1, 2, 3].forEach((x) => x); }; do { again(); } while (true);")]
+    public void ATriggerThatNeverEndsIsAnErrorAndTheOthersCarryOn(string forever) {
+        using var engine = new CalloutEngine("{}", ["ContainmentBayP1T6Extreme"]) { Limit = TimeSpan.FromSeconds(0.3) };
+        engine.Zone(ZoneOf("ContainmentBayP1T6Extreme"), 0);
+        engine.Player("Test Player", 19, 0);
+        var script = typeof(CalloutEngine).GetField("script", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(engine)!;
+        ((Jint.Engine)script.GetType().GetField("Js")!.GetValue(script)!).Execute(
+            $"Object.setPrototypeOf(__shared['resources/not_reached'].UnreachableCode, function () {{ {forever} }});");
+        var failed = new List<string>();
+        engine.TriggerFailed = (id, error) => failed.Add($"{id}: {error.Split('\n')[0]}");
+        engine.Line($"21|0|40000001|Sophia|19A8||E0000000||{new string('|', 32)}1.00|50.00|0.00|0.00|{new string('|', 10)}", 1000);
+        Assert.StartsWith("SophiaEX Quasar Setup: Error: took longer than ", Assert.Single(failed));
+        engine.Line("20|0|40000001|Sophia|19B0||40000001|Sophia|3.000|0.00|0.00|0.00|0.00|", 11_000);
+        Assert.Equal("SophiaEX Thunder 2", Assert.Single(Fired(engine)).TriggerId);
+    }
+
+    /// <summary>The limit is for one line, not for all of them together, nor for the time between them.</summary>
+    [Fact]
+    public void AnEveningIsLongerThanTheLimitOfOneLine() {
+        using var engine = new CalloutEngine("{}", ["TheNavelExtreme"]) { Limit = TimeSpan.FromSeconds(0.2) };
+        engine.Zone(ZoneOf("TheNavelExtreme"), 0);
+        engine.Player("Test Player", 19, 0);
+        var failed = new List<string>();
+        engine.TriggerFailed = (id, error) => failed.Add($"{id}: {error}");
+        engine.Combat(true, 1000);
+        Thread.Sleep(500);
+        engine.Line("260|2026-12-24T19:53:36.1430000-05:00|1|1|1|1|0123456789abcdef", 1000);
+        for (var at = 2_000; at <= 30_000; at += 1_000) {
+            engine.Advance(at);
+            Thread.Sleep(20);
+        }
+        Assert.Empty(failed);
+        Assert.Contains(Fired(engine), c => c.TriggerId == "TitanEx Mountain Buster");
     }
 
     /// <summary>What the settings page offers: a set whose every type of line the game capture writes.</summary>

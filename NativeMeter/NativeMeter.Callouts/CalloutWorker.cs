@@ -11,6 +11,8 @@ namespace NativeMeter.Callouts;
 /// delayed callouts wake the thread on time.
 /// </summary>
 public sealed class CalloutWorker : ILogLineSink, IDisposable {
+    private const int MostWaiting = 50_000; // minutes of a raid: the triggers don't get through any more
+
     private readonly record struct Item(long At, Action<CalloutEngine, long> Work);
 
     private readonly BlockingCollection<Item> inbox = new(new ConcurrentQueue<Item>());
@@ -24,11 +26,12 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
     private readonly Lock zoneGate = new(); // the game's thread and the log's both say where the player is
     private volatile IReadOnlySet<int> lineTypes = CalloutEngine.LineTypesOf([]);
     private volatile uint zone;
-    private volatile bool ready;
+    private volatile bool ready, tooSlow;
+    private volatile string? failure;
     private long lines;
 
     /// <param name="on">Ids of the trigger sets the player has turned on.</param>
-    /// <param name="log">Called from the worker thread.</param>
+    /// <param name="log">Called from any thread.</param>
     /// <param name="clock">Unix ms. For a replay, whose lines come faster than they did.</param>
     public CalloutWorker(string settingsJson, IReadOnlyCollection<string> on, uint zoneId, Action<string, Exception?> log, Func<long>? clock = null) {
         this.on = [.. on];
@@ -44,11 +47,14 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
     /// <summary>How many lines the triggers were given.</summary>
     public long Lines => Interlocked.Read(ref lines);
 
+    /// <summary>How much is still to be read. A replay, which has the whole log at once, must not get too far ahead.</summary>
+    internal int Waiting => inbox.Count;
+
     /// <summary>Done once the thread has ended, some time after <see cref="Dispose"/>.</summary>
     public Task Ended => ended.Task;
 
     /// <summary>Why there are no callouts in this zone, or null while all is fine.</summary>
-    public string? Failure { get; private set; }
+    public string? Failure => tooSlow ? "they can't keep up with the fight" : failure;
 
     /// <summary>
     /// Loads the smallest set once and lets it go. The first load after the plugin starts takes seconds, nearly all of it for
@@ -62,7 +68,14 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
     }
 
     internal void Post(Action<CalloutEngine, long> work) {
-        if (!stop.IsCancellationRequested) inbox.Add(new Item(clock(), work));
+        if (stop.IsCancellationRequested) return;
+        if (Waiting < MostWaiting) {
+            inbox.Add(new Item(clock(), work));
+            return;
+        }
+        tooSlow = true;
+        stop.Cancel();
+        log($"callouts stopped: {MostWaiting} lines are waiting", null);
     }
 
     /// <summary>
@@ -117,7 +130,7 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
                 fired.Clear();
             }
         } catch (Exception ex) {
-            Failure = ex.Message;
+            failure = ex.Message;
             log("callouts stopped", ex);
         } finally {
             stop.Cancel(); // nobody takes anything out of the inbox any more
@@ -127,13 +140,13 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
     }
 
     private void LoadZone(CalloutEngine engine, uint id, long at) {
-        Failure = null;
+        failure = null;
         try {
             var sw = Stopwatch.StartNew();
             engine.Zone(id, at);
             if (engine.Loaded.Count > 0) log($"callouts for {string.Join(", ", engine.Loaded.Select(s => s.Id))} loaded in {sw.ElapsedMilliseconds} ms", null);
         } catch (Exception ex) {
-            Failure = ex.Message;
+            failure = ex.Message;
             throw;
         }
     }

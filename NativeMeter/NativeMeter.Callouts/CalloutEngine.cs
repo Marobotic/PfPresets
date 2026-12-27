@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Jint;
 using Jint.Native;
+using Jint.Runtime;
 
 namespace NativeMeter.Callouts;
 
@@ -43,11 +44,35 @@ public sealed class CalloutEngine : IDisposable {
     private readonly string settingsJson;
     private readonly IReadOnlyCollection<string> on;
 
+    /// <summary>
+    /// How long one line, or one trigger that was waiting, may take. Far more than any needs: it is for a trigger that never
+    /// ends. Loading a zone's sets has no limit, that can take long on a slow computer.
+    /// </summary>
+    internal TimeSpan Limit { get; init; } = TimeSpan.FromSeconds(10);
+
     /// <param name="settingsJson">cactbot's saved raidboss options (TriggerSetConfig, triggerSets, triggers), or "{}".</param>
     /// <param name="on">Ids of the sets the player has turned on.</param>
     public CalloutEngine(string settingsJson, IReadOnlyCollection<string> on) {
         (this.settingsJson, this.on) = (settingsJson, on);
         events = new LogEvents(this);
+    }
+
+    /// <summary>Ends what a trigger does as an error of that trigger, which the runner catches like any other. The rest of the line goes on, with as much time again.</summary>
+    private sealed class TimeLimit(TimeSpan limit) : Constraint {
+        private long until;
+
+        public Engine? Js;
+        public bool On;
+
+        public override bool IsAmortizable => true; // it only looks at the clock
+
+        public override void Reset() => until = Environment.TickCount64 + (long)limit.TotalMilliseconds;
+
+        public override void Check() {
+            if (!On || Environment.TickCount64 < until) return;
+            Reset();
+            throw new JavaScriptException(Js!.Intrinsics.Error, $"took longer than {limit.TotalSeconds} seconds");
+        }
     }
 
     /// <summary>The script engine with one zone's sets in it.</summary>
@@ -56,10 +81,12 @@ public sealed class CalloutEngine : IDisposable {
         private static readonly WeakReference<object> Runner = new(new object());
 
         public readonly Engine Js;
+        public readonly TimeLimit Limit;
         public readonly JsValue Api, Line, Take, Tick, NextDue, SetNow;
 
-        public Script(string settingsJson, IEnumerable<TriggerSet> sets, long now, Func<string, string> host, Action<string, string> failed) {
-            Js = new Engine(o => o.LimitRecursion(2000).DisableStringCompilation());
+        public Script(string settingsJson, IEnumerable<TriggerSet> sets, long now, TimeSpan limit, Func<string, string> host, Action<string, string> failed) {
+            Limit = new TimeLimit(limit);
+            Js = Limit.Js = new Engine(o => o.LimitRecursion(2000).DisableStringCompilation().Constraint(Limit));
             if (!Runner.TryGetTarget(out var known) || known is not Prepared<Acornima.Ast.Script> runner) Runner.SetTarget(runner = Engine.PrepareScript(TriggerSets.Script("engine.js"), "engine.js"));
             Js.Execute(runner);
             Js.SetValue("__host", host);
@@ -115,7 +142,7 @@ public sealed class CalloutEngine : IDisposable {
         lineTypes = ForTriggers(sets).ToHashSet();
         tracksCombatants = sets.Any(s => s.LooksUpCombatants);
         if (sets.Length == 0) return;
-        script = new Script(settingsJson, sets, now, request => request.Contains("\"getCombatants\"") ? combatants.Answer(request) : "null",
+        script = new Script(settingsJson, sets, now, Limit, request => request.Contains("\"getCombatants\"") ? combatants.Answer(request) : "null",
             (id, error) => TriggerFailed?.Invoke(id, error));
         Tell(now, "zone", id);
         if (party is not null) Tell(now, "party", party);
@@ -154,6 +181,7 @@ public sealed class CalloutEngine : IDisposable {
     /// <summary>Runs every delayed trigger due by <paramref name="now"/>, each at its own time.</summary>
     public void Advance(long now) {
         if (script is null) return;
+        script.Limit.On = true;
         while (due >= 0 && due <= now) {
             var at = due;
             script.Js.Invoke(script.Tick, at);
@@ -178,6 +206,7 @@ public sealed class CalloutEngine : IDisposable {
     private void Tell(long now, string name, params object[] args) {
         if (script is null) return;
         Advance(now);
+        script.Limit.On = false;
         Call(name, args);
         Collect(now);
     }
