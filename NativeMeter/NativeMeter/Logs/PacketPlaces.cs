@@ -79,6 +79,8 @@ internal sealed unsafe record PacketPlaces(nint Fetch, nint Record, nint Rsv, IR
         foreach (var (kind, find) in Handlers) if (find(scanner) is var at and not 0) known[at] = kind;
 
         var image = scanner.Module.BaseAddress;
+        // The game's code, without the last few bytes: what looks like a call may lead anywhere, and reading there would end the game.
+        nint from = scanner.TextSectionBase, to = from + scanner.TextSectionSize - Further;
         var code = (byte*)scanner.ScanText(DispatchSignature);
         var first = -(sbyte)code[3];
         var count = *(int*)(code + 10) + 1;
@@ -87,19 +89,21 @@ internal sealed unsafe record PacketPlaces(nint Fetch, nint Record, nint Rsv, IR
         for (var i = 0; i < count; i++) {
             var start = table[i];
             var end = Math.Min(starts.GetViewBetween(start + 1, int.MaxValue) is { Count: > 0 } next ? next.Min : int.MaxValue, start + 0x200);
-            if (Handled(image + start, end - start, known, direct: false) is var kind and not PacketKind.None) packets[(ushort)(first + i)] = kind;
+            if (Handled(image + start, end - start, known, from, to, direct: false) is var kind and not PacketKind.None) packets[(ushort)(first + i)] = kind;
         }
         return packets;
     }
 
-    private static PacketKind Handled(nint code, int length, Dictionary<nint, PacketKind> known, bool direct) {
+    private const int Further = 0x80; // how far into a function that may only pass the packet on
+
+    private static PacketKind Handled(nint code, int length, Dictionary<nint, PacketKind> known, nint from, nint to, bool direct) {
         for (var p = (byte*)code; p < (byte*)code + length; p++) {
             if (p[0] == 0xCC && p[1] == 0xCC) break; // between two functions
             if (p[0] is not (0xE8 or 0xE9)) continue;
             var target = (nint)p + 5 + *(int*)(p + 1);
             if (known.TryGetValue(target, out var kind)) return kind;
-            if (p[0] == 0xE8 && !direct && target > code - 0x4000000 && target < code + 0x4000000
-                && Handled(target, 0x80, known, direct: true) is var further and not PacketKind.None) return further;
+            if (p[0] == 0xE8 && !direct && target >= from && target <= to
+                && Handled(target, Further, known, from, to, direct: true) is var further and not PacketKind.None) return further;
         }
         return PacketKind.None;
     }
