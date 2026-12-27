@@ -98,10 +98,9 @@ public sealed class Feed {
             more.CopyTo(filling.AsSpan(used + size + data.Length));
             used = need;
         }
-        filled.Set();
     }
 
-    /// <summary>Ends the wait of <see cref="Take"/>.</summary>
+    /// <summary>Ends the wait of <see cref="Take"/>. Once a frame is enough, and far cheaper than for every packet.</summary>
     public void Wake() => filled.Set();
 
     /// <summary>Everything put in since the last call. Good until the next one. One reader only.</summary>

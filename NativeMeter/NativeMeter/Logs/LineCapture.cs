@@ -35,6 +35,7 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
         }
         packets.Paused = tracker.InPvP || Problem is not null;
         packets.Update();
+        feed.Wake();
     }
 
     private void Start() {
