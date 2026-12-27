@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -11,6 +12,8 @@ namespace NativeMeter.Callouts;
 /// </summary>
 internal sealed class CalloutSettings {
     public bool Enabled { get; set; } = true;
+    /// <summary>Ids of the trigger sets the player has turned on (<see cref="TriggerSets.All"/>). Nothing runs that isn't in here.</summary>
+    public List<string> Sets { get; set; } = [];
     /// <summary>Middle of the text, as a share of the screen width.</summary>
     public float CenterX { get; set; } = 0.5f;
     /// <summary>Top of the text, as a share of the screen height.</summary>
@@ -18,8 +21,6 @@ internal sealed class CalloutSettings {
     public float Scale { get; set; } = 1.0f;
     public JsonObject Cactbot { get; set; } = [];
 
-    private const string TriggerSet = "DancingMadUltimate";
-    private const string TriggerPrefix = "DMU ";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private string path = string.Empty;
 
@@ -27,14 +28,20 @@ internal sealed class CalloutSettings {
     public static CalloutSettings Load(string configDirectory) {
         var path = Path.Combine(configDirectory, "callouts.json");
         CalloutSettings? settings = null;
-        if (File.Exists(path)) settings = JsonSerializer.Deserialize<CalloutSettings>(File.ReadAllText(path), Json);
+        var changed = false;
+        if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject saved) {
+            settings = saved.Deserialize<CalloutSettings>(Json);
+            // From when there was only Dancing Mad: who had it on keeps it.
+            if (settings is { Enabled: true } && !saved.ContainsKey("sets")) {
+                settings.Sets = [CalloutEngine.DancingMad];
+                changed = true;
+            }
+        }
         var isNew = settings is null;
         settings ??= new CalloutSettings();
         settings.path = path;
-        if (isNew) {
-            settings.ImportFromCactbot(configDirectory);
-            settings.Save();
-        }
+        if (isNew) settings.ImportFromCactbot(configDirectory);
+        if (isNew || changed) settings.Save();
         return settings;
     }
 
@@ -45,23 +52,19 @@ internal sealed class CalloutSettings {
         File.Move(temp, path, true);
     }
 
-    /// <summary>Copies the Dancing Mad strategies and texts out of IINACT's saved cactbot options. False when there are none.</summary>
+    /// <summary>Copies the strategies and texts of all fights out of IINACT's saved cactbot options. False when there are none.</summary>
     public bool ImportFromCactbot(string configDirectory) {
         var file = Path.Combine(Path.GetDirectoryName(configDirectory.TrimEnd('\\', '/'))!, "IINACT", "RainbowMage.OverlayPlugin.config.json");
         if (!File.Exists(file)) return false;
         var raidboss = JsonNode.Parse(File.ReadAllText(file))?["EventSourceConfigs"]?["CactbotESConfig"]?["OverlayData"]?["options"]?["raidboss"];
         if (raidboss is null) return false;
 
-        var sets = new JsonObject();
-        if (raidboss["TriggerSetConfig"]?[TriggerSet] is { } set) sets[TriggerSet] = set.DeepClone();
-        var triggers = new JsonObject();
-        if (raidboss["triggers"] is JsonObject all) {
-            foreach (var (id, value) in all) {
-                if (id.StartsWith(TriggerPrefix, StringComparison.Ordinal) && value is not null) triggers[id] = value.DeepClone();
-            }
+        var found = new JsonObject();
+        foreach (var part in (string[])["TriggerSetConfig", "triggerSets", "triggers"]) {
+            if (raidboss[part] is JsonObject { Count: > 0 } options) found[part] = options.DeepClone();
         }
-        if (sets.Count == 0 && triggers.Count == 0) return false;
-        Cactbot = new JsonObject { ["TriggerSetConfig"] = sets, ["triggers"] = triggers };
+        if (found.Count == 0) return false;
+        Cactbot = found;
         return true;
     }
 }

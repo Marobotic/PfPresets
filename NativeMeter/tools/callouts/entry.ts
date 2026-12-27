@@ -1,24 +1,28 @@
-// Dancing Mad callouts for NativeMeter: cactbot's own trigger runner and trigger file (Apache-2.0),
-// with the drawing replaced by a queue the plugin reads.
+// Callouts for NativeMeter: cactbot's own trigger runner and timeline (Apache-2.0), with the drawing
+// replaced by a queue the plugin reads. The trigger sets are pieces of their own (build.mjs), handed in with __add.
 import logDefinitions from '../cactbot/resources/netlog_defs';
 import Util from '../cactbot/resources/util';
-import dancingMad from '../cactbot/ui/raidboss/data/07-dt/ultimate/dancing_mad';
-import { PopupText, ProcessedTrigger, Text, TextText } from '../cactbot/ui/raidboss/popup-text';
+import { RaidbossFileData } from '../cactbot/types/trigger';
+import { PopupText, PopupTextGenerator, ProcessedTrigger, Text, TextText } from '../cactbot/ui/raidboss/popup-text';
 import defaultOptions, { RaidbossOptions } from '../cactbot/ui/raidboss/raidboss_options';
-import { TimelineLoader } from '../cactbot/ui/raidboss/timeline';
+import { TimelineController, TimelineLoader, TimelineUI } from '../cactbot/ui/raidboss/timeline';
+import shared from './shared';
 
 type Saved = {
   TriggerSetConfig?: RaidbossOptions['TriggerSetConfig'];
-  triggers?: { [id: string]: { Output?: string; Duration?: number; DelayAdjust?: number; OutputStrings?: { [k: string]: string } } };
+  triggerSets?: { [id: string]: { Output?: string } };
+  triggers?: {
+    [id: string]: {
+      Output?: string;
+      Duration?: number | string;
+      BeforeSeconds?: number | string;
+      DelayAdjust?: number | string;
+      OutputStrings?: { [k: string]: string };
+    };
+  };
 };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const g = globalThis as any;
-
-const noTimeline = {
-  IsReady: () => true,
-  SetTimelines: () => {/* noop */},
-  StopCombat: () => {/* noop */},
-} as unknown as TimelineLoader;
 
 const queue: { id: string; type: Text; text: string; ms: number }[] = [];
 
@@ -27,7 +31,6 @@ const triggerUpperCase = (s: string): string => s.replace(/[^\u03b1\u03b2\u03b3\
 
 class Runner extends PopupText {
   byType = new Map<string, ProcessedTrigger[]>();
-  fast = true;
   override HookOverlays(): void {/* the plugin calls in directly */}
   override AddDebugInstructions(): void {/* noop */}
   override ReloadTimelines(): void {
@@ -43,21 +46,17 @@ class Runner extends PopupText {
     }
   }
   Line(raw: string): void {
-    if (this.fast) {
-      // Same as OnNetLog, but only looks at the triggers for this kind of line.
-      const code = raw.slice(0, raw.indexOf('|'));
-      const all = this.netTriggers;
-      this.netTriggers = this.byType.get(code) ?? [];
-      const mine = this.netTriggers;
-      try {
-        this.OnNetLog({ type: 'LogLine', line: [], rawLine: raw });
-      } finally {
-        if (this.netTriggers === mine)
-          this.netTriggers = all;
-      }
-      return;
+    // Same as OnNetLog, but only looks at the triggers for this kind of line.
+    const code = raw.slice(0, raw.indexOf('|'));
+    const all = this.netTriggers;
+    this.netTriggers = this.byType.get(code) ?? [];
+    const mine = this.netTriggers;
+    try {
+      this.OnNetLog({ type: 'LogLine', line: [], rawLine: raw });
+    } finally {
+      if (this.netTriggers === mine)
+        this.netTriggers = all;
     }
-    this.OnNetLog({ type: 'LogLine', line: [], rawLine: raw });
   }
   override _createTextFor(
     h: Parameters<PopupText['_createTextFor']>[0],
@@ -66,25 +65,47 @@ class Runner extends PopupText {
     _key: TextText,
     seconds: number,
   ): void {
+    // {{CD}} is where cactbot puts a running countdown; there is none here.
+    text = text.replaceAll('{{CD}}', '').trim();
     queue.push({
       id: h.trigger.id ?? '',
       type,
       text: type === 'info' ? text : triggerUpperCase(text),
-      ms: Math.round(seconds * 1000),
+      ms: Math.round(seconds * 1000) || 0, // a trigger without the numbers it hoped for makes this NaN
     });
   }
   setParty(list: { id: string; name: string; worldId: number; job: number; inParty: boolean }[]) {
     this.partyTracker.onPartyChanged({ type: 'PartyChanged', party: list });
   }
-  setPlayer(name: string, job: number) {
-    const detail = { name, job: Util.jobEnumToJob(job), currentHP: 1 };
+  setPlayer(name: string, job: number, currentHP: number) {
+    const detail = { name, job: Util.jobEnumToJob(job), currentHP };
     this.OnPlayerChange({ detail } as unknown as Parameters<PopupText['OnPlayerChange']>[0]);
   }
   info() {
     return {
       me: this.me, job: this.job, role: this.role, zone: this.zoneId, triggers: this.netTriggers.length,
-      config: this.triggerSetConfig,
+      sets: this.triggerSets.map((s) => s.id), config: this.triggerSetConfig,
     };
+  }
+}
+
+// cactbot's timeline without its bars: only the timeline triggers come out of it (as in html_timeline_ui.ts).
+class NoBars extends TimelineUI {
+  private popupText?: PopupTextGenerator;
+  override SetPopupTextInterface(p: PopupTextGenerator): void {
+    this.popupText = p;
+  }
+  override OnShowInfoText(text: string, now: number): void {
+    this.popupText?.Info(text, now);
+  }
+  override OnShowAlertText(text: string, now: number): void {
+    this.popupText?.Alert(text, now);
+  }
+  override OnShowAlarmText(text: string, now: number): void {
+    this.popupText?.Alarm(text, now);
+  }
+  override OnTrigger(...[trigger, matches, now]: Parameters<TimelineUI['OnTrigger']>): void {
+    this.popupText?.Trigger(trigger, matches, now);
   }
 }
 
@@ -118,18 +139,41 @@ const wants = () => {
   return JSON.stringify(out);
 };
 
+// The config page saves these as typed, so a number may come as text.
+const seconds = (v: number | string | undefined) => {
+  const n = parseFloat(String(v));
+  return isNaN(n) ? undefined : n;
+};
+const positive = (v: number | string | undefined) => {
+  const n = seconds(v);
+  return n !== undefined && n > 0 ? n : undefined;
+};
+
 let r: Runner;
-g.DMU = {
-  init(savedJson: string, fast = true) {
+let timeline: TimelineController;
+const files: RaidbossFileData = {};
+g.__shared = shared;
+g.__add = (name: string, file: RaidbossFileData[string]) => files[name] = file;
+g.CALLOUTS = {
+  init(savedJson: string) {
     const saved = JSON.parse(savedJson) as Saved;
     const auto: RaidbossOptions['PerTriggerAutoConfig'] = {};
     for (const [id, t] of Object.entries(saved.triggers ?? {})) {
+      if (typeof t !== 'object' || t === null)
+        continue;
+      const duration = positive(t.Duration), before = positive(t.BeforeSeconds), delay = seconds(t.DelayAdjust);
       auto[id] = {
         ...(t.OutputStrings ? { OutputStrings: t.OutputStrings } : {}),
-        ...(typeof t.Duration === 'number' ? { Duration: t.Duration } : {}),
-        ...(typeof t.DelayAdjust === 'number' ? { DelayAdjust: t.DelayAdjust } : {}),
+        ...(duration !== undefined ? { Duration: duration } : {}),
+        ...(before !== undefined ? { BeforeSeconds: before } : {}),
+        ...(delay !== undefined ? { DelayAdjust: delay } : {}),
         ...(t.Output === 'disabled' ? { TextAlertsEnabled: false } : {}),
       };
+    }
+    const setAuto: RaidbossOptions['PerTriggerSetAutoConfig'] = {};
+    for (const [id, s] of Object.entries(saved.triggerSets ?? {})) {
+      if (s?.Output === 'disabled')
+        setAuto[id] = { TextAlertsEnabled: false };
     }
     const options: RaidbossOptions = {
       ...defaultOptions,
@@ -137,19 +181,23 @@ g.DMU = {
       SoundAlertsEnabled: false,
       TriggerSetConfig: saved.TriggerSetConfig ?? {},
       PerTriggerAutoConfig: auto,
+      PerTriggerSetAutoConfig: setAuto,
     };
-    r = new Runner(options, noTimeline, { '07-dt/ultimate/dancing_mad.ts': dancingMad as never });
-    r.fast = fast;
+    timeline = new TimelineController(options, new NoBars(), files);
+    r = new Runner(options, new TimelineLoader(timeline), files);
+    timeline.SetPopupTextInterface(new PopupTextGenerator(r));
   },
   zone: (id: number) => r.OnChangeZone({ type: 'ChangeZone', zoneID: id, zoneName: `zone ${id}` }),
-  player: (name: string, job: number) => r.setPlayer(name, job),
+  player: (name: string, job: number, hp: number) => r.setPlayer(name, job, hp),
   party: (json: string) => r.setParty(JSON.parse(json)),
   combat: (on: boolean) => r.SetInCombat(on),
   line: (raw: string, now: number) => {
     g.__setNow(now);
     r.Line(raw);
+    timeline.OnNetLog({ type: 'LogLine', line: [], rawLine: raw });
   },
   take: () => queue.length === 0 ? '' : JSON.stringify(queue.splice(0)),
   wants,
+  definitions: logDefinitions, // for synth.mjs
   info: () => JSON.stringify(r.info()),
 };

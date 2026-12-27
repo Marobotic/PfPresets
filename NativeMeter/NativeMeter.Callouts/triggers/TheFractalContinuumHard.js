@@ -1,0 +1,112 @@
+(()=>{var m=__shared["resources/conditions"],conditions_default=m.default,{}=m;var m2=__shared["resources/responses"],responses_default=m2.default,{Responses,builtInResponseStr,severityList,severityMap,triggerFunctions,triggerOutputFunctions,triggerTextOutputFunctions}=m2;var m3=__shared["resources/zone_id"],zone_id_default=m3.default,{}=m3;var triggerSet={id:"TheFractalContinuumHard",zoneId:zone_id_default.TheFractalContinuumHard,timelineFile:"fractal_continuum_hard.txt",timelineTriggers:[{id:"Fractal Hard Diffractive Laser",regex:/Diffractive Laser/,beforeSeconds:4,response:Responses.tankBuster()}],triggers:[{id:"Fractal Hard Swipe Servo",type:"StartsUsing",netRegex:{id:"2AE5",source:"Servomechanical Minotaur",capture:!1},infoText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"swipe",de:"Hieb",fr:"Fauche",ja:"スワイプ",cn:"去目标背后",ko:"전방 피하기",tc:"去目標背後"}}},{id:"Fractal Hard Swipe Bio",type:"StartsUsing",netRegex:{id:"29A2",source:"Biomanufactured Minotaur",capture:!1},infoText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"swipe",de:"Hieb",fr:"Fauche",ja:"スワイプ",cn:"去目标背后",ko:"전방 피하기",tc:"去目標背後"}}},{id:"Fractal Hard Swing Servo",type:"StartsUsing",netRegex:{id:"2AE4",source:"Servomechanical Minotaur",capture:!1},alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Swing",de:"Schwung",fr:"Swing",ja:"スウィング",cn:"远离目标",ko:"밖으로",tc:"遠離目標"}}},{id:"Fractal Hard Swing Bio",type:"StartsUsing",netRegex:{id:"29A1",source:"Biomanufactured Minotaur",capture:!1},alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Swing",de:"Schwung",fr:"Swing",ja:"スウィング",cn:"远离目标",ko:"밖으로",tc:"遠離目標"}}},{id:"Fractal Hard Dragon Voice",type:"StartsUsing",netRegex:{id:"861",source:"Servomechanical Chimera",capture:!1},alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Dragon's Voice",de:"Stimme Des Drachen",fr:"Voix Du Dragon",ja:"雷電の咆哮",cn:"靠近奇美拉",ko:"뇌전의 포효",tc:"靠近奇美拉"}}},{id:"Fractal Hard Ram Voice Servo",type:"StartsUsing",netRegex:{id:"860",source:"Servomechanical Chimera",capture:!1},alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Ram's Voice",de:"Stimme Des Widders",fr:"Voix Du Bélier",ja:"氷結の咆哮",cn:"远离奇美拉",ko:"빙결의 포효",tc:"遠離奇美拉"}}},{id:"Fractal Hard Ram Voice Proto",type:"StartsUsing",netRegex:{id:"860",source:"Proto-Chimera",capture:!1},alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Ram's Voice",de:"Stimme Des Widders",fr:"Voix Du Bélier",ja:"氷結の咆哮",cn:"远离奇美拉",ko:"빙결의 포효",tc:"遠離奇美拉"}}},{id:"Fractal Hard Citadel Buster Motherbit",type:"StartsUsing",netRegex:{id:"27A5",source:"Motherbit",capture:!1},response:Responses.getBehind()},{id:"Fractal Hard Aetheroplasm",type:"StartsUsing",netRegex:{id:"2793",source:"The Ultima Warrior"},response:Responses.tankBuster()},{id:"Fractal Hard Citadel Buster Warrior",type:"StartsUsing",netRegex:{id:"2792",source:"The Ultima Warrior",capture:!1},response:Responses.awayFromFront()},{id:"Fractal Hard Ceruleum Vent",type:"StartsUsing",netRegex:{id:"2794",source:"The Ultima Warrior",capture:!1},response:Responses.knockback()},{id:"Fractal Hard Ratzon",type:"HeadMarker",netRegex:{id:"0046"},condition:conditions_default.targetIsYou(),alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Puddle on YOU",de:"Fläche auf DIR",fr:"Zone au sol sur VOUS",ja:"自分に円範囲",cn:"圈圈点名",ko:"나에게 장판",tc:"圈圈點名"}}},{id:"Fractal Hard Dischord Collect",type:"HeadMarker",netRegex:{id:["004D","004E"]},run:(data,matches)=>{data.dischord??(data.dischord={}),data.dischord[matches.id]=matches.target}},{id:"Fractal Hard Dischord Resolve",type:"HeadMarker",netRegex:{id:["004D","004E"]},condition:conditions_default.targetIsYou(),delaySeconds:.5,infoText:(data,matches,output)=>{let partnerId=matches.id==="004D"?"004E":"004D",partner=data.dischord?.[partnerId];if(partner!==void 0)return output.text({player:data.party.member(partner)})},outputStrings:{text:{en:"Stack with ${player}",de:"Sammeln mit ${player}",fr:"Packez-vous avec ${player}",ja:"${player}と頭割り",cn:"靠近${player}集合",ko:"${player} 쉐어징",tc:"靠近 ${player} 集合"}}},{id:"Fractal Hard Dischord Cleanup",type:"HeadMarker",netRegex:{id:["004D","004F"],capture:!1},delaySeconds:2,suppressSeconds:2,run:data=>{delete data.dischord}},{id:"Fractal Hard Mass Aetheroplasm",type:"HeadMarker",netRegex:{id:"003E"},response:Responses.stackMarkerOn()},{id:"Fractal Hard Infinite Elements",type:"GainsEffect",netRegex:{effectId:["477","478"]},condition:conditions_default.targetIsYou(),delaySeconds:8,infoText:(_data,matches,output)=>matches.effectId==="477"?output.standOnRedCircle():output.standOnBlueCircle(),outputStrings:{standOnRedCircle:{en:"Stand on red circle",de:"Im roten Kreis stehen",fr:"Restez dans le cercle rouge",ja:"赤い輪に",cn:"站在红圈",ko:"빨간 원 밟기",tc:"站在紅圈"},standOnBlueCircle:{en:"Stand on blue circle",de:"Im blauen Kreis stehen",fr:"Restez dans le cercle bleu",ja:"青い輪に",cn:"站在蓝圈",ko:"파란 원 밟기",tc:"站在藍圈"}}},{id:"Fractal Hard Death Spin",type:"StartsUsing",netRegex:{id:["27AD","27AE"],source:"The Ultima Beast",capture:!1},response:Responses.outOfMelee()},{id:"Fractal Hard Aether Bend",type:"StartsUsing",netRegex:{id:["27AF","27B0"],source:"The Ultima Beast",capture:!1},response:Responses.getIn()},{id:"Fractal Hard Allagan Gravity",type:"StartsUsing",netRegex:{id:"27B5",source:"The Ultima Beast",capture:!1},response:Responses.spread()},{id:"Fractal Hard Demi Ultima",type:"StartsUsing",netRegex:{id:"27B2",source:"The Ultima Beast",capture:!1},response:Responses.aoe()},{id:"Fractal Hard Allagan Flare",type:"HeadMarker",netRegex:{id:"0057"},response:Responses.awayFrom()}],timelineReplace:[{locale:"de",replaceSync:{"Exhibit level VIII":"Ausstellungssektor VIII",Motherbit:"Mutterdrohne","Prototype Bit":"Drohnen-Prototyp","Successfully mimicking the Demon Zurvan":"Modell Zurvan (Patent 42) wird angewendet","The Genesis Engine":"Testkammer","The Ultima Beast":"ultimativ(?:e|er|es|en) Bestie","The Ultima Warrior":"ultimativ(?:e|er|es|en) Krieger","The reality augmentation bay":"Dilatationskammer","This humanoid prototype can perfectly replicate":"Als Referenz wurde die Kraft der Ikonen herangezogen","Utilizing our data on Sophia":"Nun folgt die Emulierung von Sophia","Vocal Guidance System":"Stimmleitsystem","Servomechanical Minotaur":"servomechanisch(?:e|er|es|en) Minotaurus","Servomechanical Chimera":"servomechanisch(?:e|er|es|en) Chimära","Proto-Chimera":"Proto-Chimära","Biomanufactured Minotaur":"Biotech-Minotaurus"},replaceText:{"Aether Bend":"Ätherbeugung","Aetherochemical Laser":"Ätherochemischer Laser","(?<! )Aetheroplasm":"Ätheroplasma","Allagan Flare":"Allagisches Flare","Allagan Gravity":"Allagische Schwerkraft","Ceruleum Vent":"Erdseim-Entlüfter","Citadel Buster":"Zitadellensprenger","Death Spin":"Strudel des Todes","Demi Ultima":"Demi-Ultima","Diffractive Laser":"Diffraktiver Laser","Dischordant Cleansing":"Dissonante Buße","Electrochemical Transfer":"Elektrochemischer Transfer","Flare Star":"Flare-Stern","Forborn Beast":"Verwilderung","Infinite Fire":"Endloses Feuer","Infinite Ice":"Endloses Eis","Light Pillar":"Lichtsäule","Mass Aetheroplasm":"Massives Ätheroplasma","Northern Star":"Nordstern","Primordial Aether":"Ur-Äther",Ratzon:"Ratzon","Southern Star":"Südstern"}},{locale:"fr",replaceSync:{"Exhibit level VIII":"Secteur d'exposition VIII",Motherbit:"drone mère","Prototype Bit":"proto-drone","Successfully mimicking the Demon Zurvan":"La restitution des techniques de Zurvan","The Genesis Engine":"Salle d'expérimentation","The Ultima Beast":"Ultima-monstre","The Ultima Warrior":"Ultima-guerrier","The reality augmentation bay":"Salle de distorsion de la réalité","This humanoid prototype can perfectly replicate":"Ce modèle exceptionnel est basé sur les non moins exceptionnelles divinités guerrières","Utilizing our data on Sophia":"Quoi de mieux pour dominer les divinités guerrières que de retourner leur puissance contre elles?♪","Vocal Guidance System":"système de guidage vocal","Servomechanical Minotaur":"minotaure servomécanique","Servomechanical Chimera":"chimère servomécanique","Proto-Chimera":"protochimère","Biomanufactured Minotaur":"minotaure biologique"},replaceText:{"Aether Bend":"Diffraction éthérée","Aetherochemical Laser":"Laser magismologique","(?<! )Aetheroplasm":"Éthéroplasma","Allagan Flare":"Brasier allagois","Allagan Gravity":"Gravité allagoise","Ceruleum Vent":"Exutoire à céruleum","Citadel Buster":"Casse-citadelle","Death Spin":"Tourbillon mortel","Demi Ultima":"Demi-Ultima","Diffractive Laser":"Laser diffractif","Dischordant Cleansing":"Purification discordante","Electrochemical Transfer":"Charge éléctro-chimique","Flare Star":"Astre flamboyant","Forborn Beast":"Bête ancestrale","Infinite Fire":"Feu infini","Infinite Ice":"Glace infinie","Light Pillar":"Colonne lumineuse","Mass Aetheroplasm":"Éthéroplasma géant","Northern Star":"Étoile du nord","Primordial Aether":"Éther primordial",Ratzon:"Ratzon","Southern Star":"Étoile du sud"}},{locale:"ja",replaceSync:{"Exhibit level VIII":"第VIII展示区",Motherbit:"マザービット","Prototype Bit":"プロトビット","Successfully mimicking the Demon Zurvan":"鬼神ズルワーン","The Genesis Engine":"起動試験室","The Ultima Beast":"アルテマビースト","The Ultima Warrior":"アルテマウォリアー","The reality augmentation bay":"現実拡張室","This humanoid prototype can perfectly replicate":"そこで考案されたのが、","Utilizing our data on Sophia":"闘神の力を以て、闘神を征す♪","Vocal Guidance System":"音声ガイダンス","Servomechanical Minotaur":"サーヴォ・ミノタウロス","Servomechanical Chimera":"サーヴォ・キマイラ","Proto-Chimera":"プロトキマイラ","Biomanufactured Minotaur":"バイオ・ミノタウロス"},replaceText:{"Aether Bend":"エーテルベント","Aetherochemical Laser":"魔科学レーザー","(?<! )Aetheroplasm":"エーテル爆雷","Allagan Flare":"アラガンフレア","Allagan Gravity":"アラガングラビデ","Ceruleum Vent":"セルレアムベント","Citadel Buster":"シタデルバスター","Death Spin":"デススピン","Demi Ultima":"デミアルテマ","Diffractive Laser":"拡散レーザー","Dischordant Cleansing":"不調和の罰","Electrochemical Transfer":"雷力供給","Flare Star":"フレアスター","Forborn Beast":"アクワイヤードビースト","Infinite Fire":"炎の刻印","Infinite Ice":"氷の刻印","Light Pillar":"リヒト・ゾイレ","Mass Aetheroplasm":"大型エーテル爆雷","Northern Star":"ノーザンスター","Primordial Aether":"プライマルエーテル",Ratzon:"ラツォン","Southern Star":"サザンスター"}},{locale:"cn",replaceSync:{"Exhibit level VIII":"第八展示区",Motherbit:"浮游炮主板","Prototype Bit":"原型浮游炮","Successfully mimicking the Demon Zurvan":"随着对鬼神祖尔宛力量的应用，","The Genesis Engine":"启动试验室","The Ultima Beast":"究极神兽","The Ultima Warrior":"究极战士","The reality augmentation bay":"现实增强室","This humanoid prototype can perfectly replicate":"我们研究出了如何利用斗神力量的方法！","Utilizing our data on Sophia":"利用斗神的力量去征服斗神！","Vocal Guidance System":"语音向导","Servomechanical Minotaur":"自控化弥诺陶洛斯","Servomechanical Chimera":"自控化奇美拉","Proto-Chimera":"原型奇美拉","Biomanufactured Minotaur":"生化弥诺陶洛斯"},replaceText:{"Aether Bend":"以太曲折","Aetherochemical Laser":"魔科学激光","(?<! )Aetheroplasm":"以太爆雷","Allagan Flare":"亚拉戈核爆","Allagan Gravity":"亚拉戈重力","Ceruleum Vent":"青磷放射","Citadel Buster":"攻城炮","Death Spin":"死亡回旋","Demi Ultima":"亚究极","Diffractive Laser":"扩散射线","Dischordant Cleansing":"不平衡之罚","Electrochemical Transfer":"雷力供给","Flare Star":"耀星","Forborn Beast":"后天野兽","Infinite Fire":"炎之刻印","Infinite Ice":"冰之刻印","Light Pillar":"光柱","Mass Aetheroplasm":"大型以太爆雷","Northern Star":"北极星","Primordial Aether":"荒蛮以太",Ratzon:"意志","Southern Star":"南极星"}},{locale:"tc",replaceSync:{"Exhibit level VIII":"第八展示區",Motherbit:"浮游砲主機板","Prototype Bit":"原型浮游砲","Successfully mimicking the Demon Zurvan":"隨著對鬼神祖爾宛力量的應用，","The Genesis Engine":"啟動試驗室","The Ultima Beast":"究極神獸","The Ultima Warrior":"究極戰士","The reality augmentation bay":"現實增強室","This humanoid prototype can perfectly replicate":"我們研究出了如何利用鬥神力量的方法！","Utilizing our data on Sophia":"利用鬥神的力量去征服鬥神！","Vocal Guidance System":"語音導覽員","Servomechanical Minotaur":"自控化米諾陶洛斯","Servomechanical Chimera":"自控化奇美拉","Proto-Chimera":"原型奇美拉","Biomanufactured Minotaur":"生化米諾陶洛斯"},replaceText:{"Aether Bend":"乙太曲折","Aetherochemical Laser":"魔科學雷射","(?<! )Aetheroplasm":"乙太爆雷","Allagan Flare":"亞拉戈火光","Allagan Gravity":"亞拉戈重力","Ceruleum Vent":"青磷放射","Citadel Buster":"攻城砲","Death Spin":"死亡迴旋","Demi Ultima":"亞究極","Diffractive Laser":"擴散雷射","Dischordant Cleansing":"不平衡之罰","Electrochemical Transfer":"雷力供給","Flare Star":"耀星","Forborn Beast":"後天野獸","Infinite Fire":"炎之刻印","Infinite Ice":"冰之刻印","Light Pillar":"光柱","Mass Aetheroplasm":"大型乙太爆雷","Northern Star":"北極星","Primordial Aether":"荒蠻乙太",Ratzon:"意志","Southern Star":"南極星"}},{locale:"ko",replaceSync:{"Exhibit level VIII":"제VIII전시구역",Motherbit:"마더 비트","Prototype Bit":"프로토 비트","Successfully mimicking the Demon Zurvan":"연구자들은 귀신 주르반","The Genesis Engine":"기동시험실","The Ultima Beast":"알테마 비스트","The Ultima Warrior":"알테마 워리어","The reality augmentation bay":"현실확장실","This humanoid prototype can perfectly replicate":"그래서 투신의 힘을 이용하는","Utilizing our data on Sophia":"투신의 힘으로 투신을 다스린다♪","Vocal Guidance System":"음성 안내 시스템","Servomechanical Minotaur":"자동제어 미노타우로스","Servomechanical Chimera":"자동제어 키마이라","Proto-Chimera":"프로토 키마이라","Biomanufactured Minotaur":"양산체 미노타우로스"},replaceText:{"Aether Bend":"에테르 굴절","Aetherochemical Laser":"마과학 레이저","(?<! )Aetheroplasm":"에테르 폭뢰","Allagan Flare":"알라그 플레어","Allagan Gravity":"알라그 그라비데","Ceruleum Vent":"청린 방출","Citadel Buster":"공성포","Death Spin":"죽음의 회전","Demi Ultima":"데미알테마","Diffractive Laser":"확산 레이저","Dischordant Cleansing":"부조화의 벌","Electrochemical Transfer":"뇌력 공급","Flare Star":"타오르는 별","Forborn Beast":"야수 각성","Infinite Fire":"불의 각인","Infinite Ice":"얼음의 각인","Light Pillar":"빛 기둥","Mass Aetheroplasm":"대형 에테르 폭뢰","Northern Star":"북극성","Primordial Aether":"야만신 에테르",Ratzon:"라촌","Southern Star":"남극성"}}]},fractal_continuum_hard_default=triggerSet;__add("04-sb/dungeon/fractal_continuum_hard.txt",`hideall "--Reset--"
+hideall "--sync--"
+0 "Start" SystemLogMessage { id: "7DC", param1: "612" }
+10.1 "Electrochemical Transfer" Ability { id: "27A4", source: "Motherbit" } window 11,5
+15.7 "--sync--" Ability { id: "27AB", source: "Prototype Bit" }
+18.8 "Aetherochemical Laser" # Ability { id: "27AA", source: "Prototype Bit" }
+20.1 "Diffractive Laser" Ability { id: "27A8", source: "Prototype Bit" }
+20.7 "--sync--" Ability { id: "27AB", source: "Prototype Bit" }
+22.8 "Aetherochemical Laser" # Ability { id: "27AA", source: "Prototype Bit" }
+29.8 "Allagan Gravity" Ability { id: "27A6", source: "Motherbit" }
+37.9 "Electrochemical Transfer" Ability { id: "27A4", source: "Motherbit" }
+43.5 "--sync--" Ability { id: "27AB", source: "Prototype Bit" }
+54.2 "Citadel Buster" Ability { id: "27A5", source: "Motherbit" } window 30,30
+77.9 "Electrochemical Transfer" Ability { id: "27A4", source: "Motherbit" } jump 10.1
+86.6 "Aetherochemical Laser"
+87.9 "Diffractive Laser"
+90.6 "Aetherochemical Laser"
+97.6 "Allagan Gravity"
+105.7 "Electrochemical Transfer"
+1000.0 "Start" SystemLogMessage { id: "7DC", param1: "95D" } window 1000,5
+1008.5 "Aetheroplasm" Ability { id: "2793", source: "The Ultima Warrior" } window 8.5,5
+1018.9 "Citadel Buster" Ability { id: "2792", source: "The Ultima Warrior" }
+1029.8 "Ceruleum Vent" Ability { id: "2794", source: "The Ultima Warrior" }
+1042.0 "Aetheroplasm" Ability { id: "2793", source: "The Ultima Warrior" } # skipped if boss is at or below 95% HP
+1053.4 "--sync--" BattleTalk2 { instanceContentTextId: "484D" } window 53.4,10 jump 1100
+1053.4 "--sync--" BattleTalk2 { instanceContentTextId: "484E" } window 53.4,10 jump 1200
+1053.4 "--sync--" BattleTalk2 { instanceContentTextId: "484F" } window 53.4,10 jump 1300
+1060.9 "Primordial Aether"
+1062.0 "Ceruleum Vent?"
+1063.5 "Infinite Fire/Infinite Ice?"
+1071.5 "Ceruleum Vent?"
+1072.5 "Citadel Buster?"
+1073.5 "Ratzon?"
+1078.6 "Citadel Buster?"
+1100.0 "--sync--" BattleTalk2 { instanceContentTextId: "484D" }
+1107.5 "Primordial Aether" Ability { id: "2796", source: "The Ultima Warrior" } window 10,10
+1119.1 "Citadel Buster" Ability { id: "2792", source: "The Ultima Warrior" }
+1120.1 "Ratzon" Ability { id: "2797", source: "The Ultima Warrior" }
+1125.2 "Citadel Buster" Ability { id: "2792", source: "The Ultima Warrior" }
+1139.2 "Mass Aetheroplasm" Ability { id: "2795", source: "The Ultima Warrior" }
+1149.7 "Aetheroplasm" Ability { id: "2793", source: "The Ultima Warrior" }
+1154.8 "--sync--" BattleTalk2 { instanceContentTextId: "484D" } window 50,10 jump 1100
+1154.8 "--sync--" BattleTalk2 { instanceContentTextId: "484E" } window 50,10 jump 1200
+1154.8 "--sync--" BattleTalk2 { instanceContentTextId: "484F" } window 50,10 jump 1300
+1162.3 "Primordial Aether"
+1163.4 "Ceruleum Vent?"
+1164.9 "Infinite Fire/Infinite Ice?"
+1172.9 "Ceruleum Vent?"
+1173.9 "Citadel Buster?"
+1174.9 "Ratzon?"
+1180.0 "Citadel Buster?"
+1200.0 "--sync--" BattleTalk2 { instanceContentTextId: "484E" }
+1207.5 "Primordial Aether" Ability { id: "2796", source: "The Ultima Warrior" } window 10,10
+1218.1 "Ceruleum Vent" Ability { id: "2794", source: "The Ultima Warrior" }
+1225.3 "Citadel Buster" Ability { id: "2792", source: "The Ultima Warrior" }
+1226.3 "Dischordant Cleansing" Ability { id: "279C", source: "The Ultima Warrior" }
+1231.4 "Citadel Buster" Ability { id: "2792", source: "The Ultima Warrior" }
+1232.3 "Dischordant Cleansing" Ability { id: "279A", source: "The Ultima Warrior" }
+1242.3 "Aetheroplasm" Ability { id: "2793", source: "The Ultima Warrior" }
+1248.5 "--sync--" BattleTalk2 { instanceContentTextId: "484D" } window 50,10 jump 1100
+1248.5 "--sync--" BattleTalk2 { instanceContentTextId: "484E" } window 50,10 jump 1200
+1248.5 "--sync--" BattleTalk2 { instanceContentTextId: "484F" } window 50,10 jump 1300
+1256.0 "Primordial Aether"
+1257.1 "Ceruleum Vent?"
+1258.6 "Infinite Fire/Infinite Ice?"
+1266.6 "Ceruleum Vent?"
+1267.6 "Citadel Buster?"
+1268.6 "Ratzon?"
+1273.7 "Citadel Buster?"
+1300.0 "--sync--" BattleTalk2 { instanceContentTextId: "484F" }
+1308.5 "Primordial Aether" Ability { id: "2796", source: "The Ultima Warrior" } window 10,10
+1311.1 "Infinite Fire/Infinite Ice" Ability { id: "279[DE]", source: "The Ultima Warrior" }
+1319.1 "Ceruleum Vent" Ability { id: "2794", source: "The Ultima Warrior" }
+1330.3 "Northern Star/Southern Star" Ability { id: "27A[01]", source: "The Ultima Warrior" }
+1336.4 "Mass Aetheroplasm" Ability { id: "2795", source: "The Ultima Warrior" }
+1343.0 "Citadel Buster" Ability { id: "2792", source: "The Ultima Warrior" }
+1354.0 "Aetheroplasm" Ability { id: "2793", source: "The Ultima Warrior" }
+1365.5 "--sync--" BattleTalk2 { instanceContentTextId: "484D" } window 50,10 jump 1100
+1365.5 "--sync--" BattleTalk2 { instanceContentTextId: "484E" } window 50,10 jump 1200
+1365.5 "--sync--" BattleTalk2 { instanceContentTextId: "484F" } window 50,10 jump 1300
+1373.0 "Primordial Aether"
+1374.1 "Ceruleum Vent?"
+1375.6 "Infinite Fire/Infinite Ice?"
+1383.6 "Ceruleum Vent?"
+1384.6 "Citadel Buster?"
+1385.6 "Ratzon?"
+1390.7 "Citadel Buster?"
+2000.0 "Start" SystemLogMessage { id: "7DC", param1: "95E" } window 2000,5
+2012.0 "Death Spin" Ability { id: "27AD", source: "The Ultima Beast" } window 12,5
+2025.6 "Aether Bend" Ability { id: "27AF", source: "The Ultima Beast" }
+2035.2 "--sync--" Ability { id: "27B6", source: "The Ultima Beast" }
+2044.1 "Flare Star" Ability { id: "27BD", source: "The Ultima Beast" }
+2044.3 "Allagan Gravity" Ability { id: "27B5", source: "The Ultima Beast" } window 30,30
+2057.9 "Light Pillar" Ability { id: "27B7", source: "The Ultima Beast" }
+2076.5 "Forborn Beast" Ability { id: "27B1", source: "The Ultima Beast" } window 76.5,5
+2085.0 "Demi Ultima" Ability { id: "27B2", source: "The Ultima Beast" }
+2102.9 "Aether Bend/Death Spin" Ability { id: "27(AD|B0)", source: "The Ultima Beast" }
+2113.4 "--sync--" Ability { id: "27B4", source: "The Ultima Beast" }
+2115.4 "Allagan Flare" Ability { id: "27B8", source: "The Ultima Beast" }
+2128.0 "--sync--" Ability { id: "27B6", source: "The Ultima Beast" } window 30,30
+2136.9 "Flare Star" Ability { id: "27BD", source: "The Ultima Beast" }
+2141.5 "--sync--" Ability { id: "27B4", source: "The Ultima Beast" }
+2143.5 "Allagan Flare" Ability { id: "27B8", source: "The Ultima Beast" }
+2158.1 "Aether Bend/Death Spin" Ability { id: "27(AD|B0)", source: "The Ultima Beast" }
+2168.7 "Light Pillar" Ability { id: "27B7", source: "The Ultima Beast" }
+2176.7 "Allagan Gravity" Ability { id: "27B5", source: "The Ultima Beast" }
+2196.2 "--sync--" Ability { id: "27B6", source: "The Ultima Beast" } window 30,30 jump 2128
+2205.1 "Flare Star"
+2211.7 "Allagan Flare"
+2226.3 "Aether Bend/Death Spin"
+3000.0 "--sync--" StartsUsing { id: "27B3", source: "The Ultima Beast" } window 1000,5
+3039.7 "Demi Ultima (Enrage)" Ability { id: "27B3", source: "The Ultima Beast" }`);__add("04-sb/dungeon/fractal_continuum_hard.ts",fractal_continuum_hard_default);})();

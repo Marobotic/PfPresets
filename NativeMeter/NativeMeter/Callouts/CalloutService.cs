@@ -27,7 +27,7 @@ internal sealed class CalloutService(
     internal uint TrialZone { get; set; }
 
     public void Update() {
-        var wanted = settings.Enabled && clientState.IsLoggedIn && (clientState.TerritoryType == CalloutEngine.ZoneId || (TrialZone != 0 && clientState.TerritoryType == TrialZone));
+        var wanted = settings.Enabled && settings.Sets.Contains(CalloutEngine.DancingMad) && clientState.IsLoggedIn && (clientState.TerritoryType == CalloutEngine.ZoneId || (TrialZone != 0 && clientState.TerritoryType == TrialZone));
         if (wanted && worker is null) Start();
         else if (!wanted && worker is not null) Stop();
 
@@ -57,6 +57,7 @@ internal sealed class CalloutService(
         switch (argument.ToLowerInvariant()) {
             case "on" or "off":
                 settings.Enabled = argument.Equals("on", StringComparison.OrdinalIgnoreCase);
+                if (settings.Enabled && !settings.Sets.Contains(CalloutEngine.DancingMad)) settings.Sets.Add(CalloutEngine.DancingMad);
                 settings.Save();
                 return settings.Enabled ? "Dancing Mad callouts are on." : "Dancing Mad callouts are off.";
             case "test":
@@ -71,9 +72,9 @@ internal sealed class CalloutService(
                     settings.Save();
                     Stop(); // starts again with the new settings on the next frame
                 }
-                return found ? "Copied your Dancing Mad settings from cactbot." : "No Dancing Mad settings found in cactbot.";
+                return found ? "Copied your callout settings from cactbot." : "No callout settings found in cactbot.";
             case "":
-                return $"Dancing Mad callouts are {(settings.Enabled ? "on" : "off")}{(worker is null ? " (they start when you enter the fight)" : ", running: " + capture!.Status())}. "
+                return $"Dancing Mad callouts are {(settings.Enabled && settings.Sets.Contains(CalloutEngine.DancingMad) ? "on" : "off")}{(worker is null ? " (they start when you enter the fight)" : ", running: " + capture!.Status())}. "
                     + "Options: on, off, test, move, import.";
             default:
                 return "Unknown option. Use /nmeter callouts on, off, test, move or import.";
@@ -83,7 +84,8 @@ internal sealed class CalloutService(
     private void Start() {
         announced = false;
         EnsureOverlay();
-        worker = new CalloutWorker(settings.Cactbot.ToJsonString(), CalloutEngine.ZoneId, (message, ex) => {
+        // Only this one for now: CalloutCapture writes just the lines Dancing Mad needs.
+        worker = new CalloutWorker(settings.Cactbot.ToJsonString(), [CalloutEngine.DancingMad], CalloutEngine.ZoneId, (message, ex) => {
             if (ex is null) log.Information($"[NativeMeter.Callouts] {message}");
             else log.Error(ex, $"[NativeMeter.Callouts] {message}");
         });

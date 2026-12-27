@@ -1,0 +1,139 @@
+(()=>{var m=__shared["resources/conditions"],conditions_default=m.default,{}=m;var m2=__shared["resources/responses"],responses_default=m2.default,{Responses,builtInResponseStr,severityList,severityMap,triggerFunctions,triggerOutputFunctions,triggerTextOutputFunctions}=m2;var m3=__shared["resources/zone_id"],zone_id_default=m3.default,{}=m3;var triggerSet={id:"BardamsMettle",zoneId:zone_id_default.BardamsMettle,timelineFile:"bardams_mettle.txt",timelineTriggers:[{id:"Bardam's Mettle Feathercut",regex:/Feathercut/,beforeSeconds:4,response:Responses.tankCleave()}],triggers:[{id:"Bardam's Mettle Rush",type:"Tether",netRegex:{id:["0039","0001"],source:"Garula"},condition:conditions_default.targetIsYou(),suppressSeconds:15,alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Run Away From Boss",de:"Renn weg vom Boss",fr:"Courez loin du boss",ja:"ボスから離れる",cn:"远离Boss",ko:"보스와 거리 벌리기",tc:"遠離Boss"}}},{id:"Bardam's Mettle War Cry + Earthquake",type:"Ability",netRegex:{id:"1EF9",source:"Garula",capture:!1},response:Responses.aoe()},{id:"Bardam's Mettle Dead Bardam",type:"Ability",netRegex:{id:"367",source:"Yol",capture:!1},suppressSeconds:99999,run:data=>data.deadBardam=!0},{id:"Bardam's Mettle Empty Gaze",type:"StartsUsing",netRegex:{id:"1F04",source:"Hunter Of Bardam",capture:!1},response:Responses.lookAway()},{id:"Bardam's Mettle Sacrifice",type:"StartsUsing",netRegex:{id:"1F01",source:"Bardam",capture:!1},suppressSeconds:1,infoText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Stand in a tower",de:"Im Turm stehen",fr:"Placez-vous dans une tour",ja:"塔を踏む",cn:"踩塔",ko:"장판 들어가기",tc:"踩塔"}}},{id:"Bardam's Mettle Comet",type:"StartsUsing",netRegex:{id:"257D",source:"Bardam",capture:!1},suppressSeconds:1,alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"8x puddles on YOU",de:"8x Fläche auf DIR",fr:"8x Zones au sol sur VOUS",ja:"8つ波動砲",cn:"躲避8连追踪AOE",ko:"8연속 장판 준비",tc:"躲避8連追蹤AOE"}}},{id:"Bardam's Mettle Meteor Impact",type:"StartsUsing",netRegex:{id:"2582",source:"Looming Shadow"},delaySeconds:(_data,matches)=>parseFloat(matches.castTime)-7,alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Hide behind boulder",de:"Hinter dem Brocken verstecken",fr:"Cachez-vous derrière le rocher",ja:"メテオの後ろに",cn:"站在陨石后",ko:"운석 뒤에 숨기",tc:"站在隕石後"}}},{id:"Bardam's Mettle Wind Unbound",type:"StartsUsing",netRegex:{id:"1F0A",source:"Yol",capture:!1},response:Responses.aoe()},{id:"Bardam's Mettle Flutterfall",type:"HeadMarker",netRegex:{id:"0017"},condition:(data,matches)=>data.me===matches.target&&data.deadBardam,response:Responses.spread()},{id:"Bardam's Mettle Eye Of The Fierce",type:"StartsUsing",netRegex:{id:"1F0D",source:"Yol",capture:!1},response:Responses.lookAway("alert")},{id:"Bardam's Mettle Wingbeat You",type:"HeadMarker",netRegex:{id:"0010"},condition:conditions_default.targetIsYou(),alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Knockback Laser on YOU",de:"Rückstoß-Laser auf DIR",fr:"Poussée laser sur VOUS",ja:"自分にノックバック",cn:"击退点名",ko:"날갯짓 대상자",tc:"擊退點名"}}},{id:"Bardam's Mettle Wingbeat Others",type:"HeadMarker",netRegex:{id:"0010"},condition:conditions_default.targetIsNotYou(),infoText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Avoid Laser",de:"Laser ausweichen",fr:"Évitez le laser",ja:"ノックバックレーザーを避ける",cn:"躲避击退点名",ko:"날갯짓 피하기",tc:"躲避擊退點名"}}}],timelineReplace:[{locale:"de",replaceSync:{"Yol(?! )":"Yol","Yol Feather":"Yol-Feder","Warrior Of Bardam":"Bardams Krieger","Voiceless Muse":"Stumme Muse","Throwing Spear":"Wurfspeer","Star Shard":"Sternensplitter","Rebirth Of Bardam The Brave":"Bardams Wiedergeburt","Looming Shadow":"Lauernd(?:e|er|es|en) Schatten","Hunter Of Bardam":"Bardams Jäger","Corpsecleaner Eagle":"Leichenputzer",Garula:"Garula","Bardam's Hunt":"Bardams Jagdgrund","(?<! )Bardam(?!( |s|'))":"Bardams Statue"},replaceText:{Wingbeat:"Flügelschlag","Wind Unbound":"Entfesselter Wind","War Cry":"Kampfgebrüll",Tremblor:"Erdbeben",Travail:"Probe",Sacrifice:"Opfer",Rush:"Stürmen",Reconstruct:"Rekonstruieren",Pinion:"Flotter Fittich","Meteor Impact":"Meteoreinschlag",Magnetism:"Magnetismus","Heavy Strike":"Schwerer Schlag",Heave:"Hochhieven",Flutterfall:"Federsturm",Feathercut:"Federschnitt","Eye of the Fierce":"Grimmiger Blick","Empty Gaze":"Stierer Blick",Earthquake:"Erdbeben","Crumbling Crust":"Zerberstende Erde","Comet Impact":"Kometeneinschlag","Comet(?! Impact)":"Komet",Charge:"Sturm","Bardam's Ring":"Bardams Ring"}},{locale:"fr",replaceSync:{"Yol(?! )":"Yol","Yol Feather":"plume de Yol","Warrior Of Bardam":"guerrier de Bardam","Voiceless Muse":"la Muse sans voix","Throwing Spear":"lance de jet","Star Shard":"éclat d'étoile","Rebirth Of Bardam The Brave":"la Renaissance de Bardam le Brave","Looming Shadow":"ombre grandissante","Hunter Of Bardam":"chasseur de Bardam","Corpsecleaner Eagle":"aigle charognard",Garula:"Garula","Bardam's Hunt":"la Chasse de Bardam","(?<! )Bardam(?!( |s|'))":"Bardam"},replaceText:{Wingbeat:"Battement d'ailes","Wind Unbound":"Relâche de vent","War Cry":"Cri désorientant",Tremblor:"Tremblement de terre",Travail:"Labeur",Sacrifice:"Sacrifice",Rush:"Ruée",Reconstruct:"Reconstruction",Pinion:"Rémiges","Meteor Impact":"Impact de météore",Magnetism:"Magnétisme","Heavy Strike":"Frappe lourde",Heave:"Soulèvement",Flutterfall:"Tempête de plumes",Feathercut:"Coupe de plumes","Eye of the Fierce":"Œil de rapace","Empty Gaze":"Œil terne",Earthquake:"Tremblement de terre","Crumbling Crust":"Croûte croulante","Comet Impact":"Impact de comète","Comet(?! Impact)":"Comète",Charge:"Charge","Bardam's Ring":"Anneau de Bardam"}},{locale:"ja",replaceSync:{"Yol(?! )":"ヨル","Yol Feather":"ヨルの羽根","Warrior Of Bardam":"バルダムズ・ウォーリアー","Voiceless Muse":"物言わぬ語り部","Throwing Spear":"投げ槍","Star Shard":"星片","Rebirth Of Bardam The Brave":"勇士バルダムの再誕地","Looming Shadow":"落下地点","Hunter Of Bardam":"バルダムズ・ハンター","Corpsecleaner Eagle":"スカヴェンジング・イーグル",Garula:"ガルラ","Bardam's Hunt":"戦士バルダムの狩場","(?<! )Bardam(?!( |s|'))":"バルダムの巨像"},replaceText:{Wingbeat:"ウィングガスト","Wind Unbound":"ウィンドアンバウンド","War Cry":"雄叫び",Tremblor:"地震",Travail:"試練",Sacrifice:"犠牲",Rush:"突進",Reconstruct:"破壊再生",Pinion:"フェザーダーツ","Meteor Impact":"メテオインパクト",Magnetism:"磁力","Heavy Strike":"ヘヴィストライク",Heave:"しゃくり上げ",Flutterfall:"フェザーストーム",Feathercut:"フェザーカッター","Eye of the Fierce":"猛禽の眼","Empty Gaze":"虚無の瞳",Earthquake:"地震","Crumbling Crust":"地盤崩し","Comet Impact":"コメットインパクト","Comet(?! Impact)":"コメット",Charge:"チャージ","Bardam's Ring":"バルダムリング"}},{locale:"cn",replaceSync:{"Yol(?! )":"胡鹰","Yol Feather":"胡鹰的羽毛","Warrior Of Bardam":"巴儿达木的战士","Voiceless Muse":"无声的叙事者","Throwing Spear":"投枪","Star Shard":"星体碎片","Rebirth Of Bardam The Brave":"勇猛巴儿达木的重生","Looming Shadow":"坠落地点","Hunter Of Bardam":"巴儿达木的猎人","Corpsecleaner Eagle":"清道雄鹰",Garula:"加鲁拉","Bardam's Hunt":"战士巴儿达木的猎场","(?<! )Bardam(?!( |s|'))":"巴儿达木巨像"},replaceText:{Wingbeat:"翼唤狂风","Wind Unbound":"无拘之风","War Cry":"吼叫",Tremblor:"地震",Travail:"试炼",Sacrifice:"牺牲",Rush:"突进",Reconstruct:"破坏再生",Pinion:"飞羽镖","Meteor Impact":"陨石冲击",Magnetism:"磁力","Heavy Strike":"灵极重击",Heave:"掀地",Flutterfall:"羽落如雨",Feathercut:"飞羽斩","Eye of the Fierce":"猛禽之眼","Empty Gaze":"空洞之瞳",Earthquake:"地震","Crumbling Crust":"地面崩裂","Comet Impact":"星屑冲击","Comet(?! Impact)":"彗星",Charge:"刺冲","Bardam's Ring":"巴儿达木之环"}},{locale:"tc",replaceSync:{"Yol(?! )":"胡鷹","Yol Feather":"胡鷹的羽毛","Warrior Of Bardam":"巴兒達木的戰士","Voiceless Muse":"無聲的敘事者","Throwing Spear":"投槍","Star Shard":"星體碎片","Rebirth Of Bardam The Brave":"勇猛巴兒達木的重生","Looming Shadow":"墜落地點","Hunter Of Bardam":"巴兒達木的獵人","Corpsecleaner Eagle":"清道雄鷹",Garula:"加魯拉","Bardam's Hunt":"戰士巴兒達木的獵場","(?<! )Bardam(?!( |s|'))":"巴兒達木魔像"},replaceText:{Wingbeat:"翼喚狂風","Wind Unbound":"無拘之風","War Cry":"吼叫",Tremblor:"地震",Travail:"試煉",Sacrifice:"犧牲",Rush:"突進",Reconstruct:"破壞再生",Pinion:"飛羽鏢","Meteor Impact":"隕石衝擊",Magnetism:"磁力","Heavy Strike":"靈極重擊",Heave:"掀地",Flutterfall:"羽落如雨",Feathercut:"飛羽斬","Eye of the Fierce":"猛禽之眼","Empty Gaze":"空洞之瞳",Earthquake:"地震","Crumbling Crust":"地面崩裂","Comet Impact":"星屑衝擊","Comet(?! Impact)":"隕星",Charge:"刺衝","Bardam's Ring":"巴兒達木之環"}},{locale:"ko",replaceSync:{"Yol(?! )":"욜","Yol Feather":"욜의 깃털","Warrior Of Bardam":"바르담 전사","Voiceless Muse":"말 없는 이야기꾼","Throwing Spear":"투척창","Star Shard":"별의 파편","Rebirth Of Bardam The Brave":"용사 바르담의 재탄생지","Looming Shadow":"낙하지점","Hunter Of Bardam":"바르담 사냥꾼","Corpsecleaner Eagle":"청소 독수리",Garula:"가루라","Bardam's Hunt":"전사 바르담의 사냥터","(?<! )Bardam(?!( |s|'))":"바르담 조각상"},replaceText:{Wingbeat:"날갯짓","Wind Unbound":"바람 해방","War Cry":"우렁찬 외침",Tremblor:"지진",Travail:"시련",Sacrifice:"희생",Rush:"돌진",Reconstruct:"파괴 재생",Pinion:"깃털 쏘기","Meteor Impact":"운석 낙하",Magnetism:"자력","Heavy Strike":"무거운 충격",Heave:"흐느낌",Flutterfall:"깃털 폭풍",Feathercut:"칼날 깃털","Eye of the Fierce":"맹금류의 눈","Empty Gaze":"허무한 눈동자",Earthquake:"대지진","Crumbling Crust":"지반 붕괴","Comet Impact":"혜성 낙하","Comet(?! Impact)":"혜성",Charge:"돌격","Bardam's Ring":"바르담의 고리"}}]},bardams_mettle_default=triggerSet;__add("04-sb/dungeon/bardams_mettle.txt",`hideall "--Reset--"
+hideall "--sync--"
+hideall "Travail"
+hideall "Reconstruct"
+0 "Start" SystemLogMessage { id: "7DC", param1: "7B8" }
+11.7 "Heave" Ability { id: "1EF7", source: "Garula" } window 11.7,5
+20.9 "--sync--" Ability { id: "1EF8", source: "Garula" }
+22.4 "Crumbling Crust" Ability { id: "1F13", source: "Garula" }
+34.1 "Rush" Ability { id: "1EF9", source: "Garula" }
+36.2 "War Cry" Ability { id: "1EFA", source: "Garula" }
+38.9 "Earthquake" Ability { id: "1EFB", source: "Garula" } window 15,15
+49.5 "Heave" Ability { id: "1EF7", source: "Garula" }
+58.7 "--sync--" Ability { id: "1EF8", source: "Garula" }
+60.2 "Crumbling Crust" Ability { id: "1F13", source: "Garula" }
+66.6 "Heave" Ability { id: "1EF7", source: "Garula" } jump 11.7
+77.3 "Crumbling Crust"
+89.0 "Rush"
+91.1 "War Cry"
+93.8 "Earthquake"
+1000.0 "Start" SystemLogMessage { id: "7DC", param1: "7B9" } window 1000,5
+1007.8 "Travail" Ability { id: "1EFF", source: "Bardam" } window 7.8,5
+1014.1 "Magnetism" Ability { id: "1F08", source: "Hunter Of Bardam" }
+1020.3 "Tremblor" Ability { id: "257C", source: "Bardam" }
+1022.8 "Empty Gaze" Ability { id: "1F04", source: "Hunter Of Bardam" }
+1025.0 "Travail" Ability { id: "1EFF", source: "Bardam" }
+1029.8 "Charge x3" # Ability { id: "257F", source: "Throwing Spear" }
+1038.8 "Empty Gaze" Ability { id: "1F04", source: "Hunter Of Bardam" }
+1038.9 "Charge" Ability { id: "257F", source: "Throwing Spear" }
+1044.6 "--sync--" Ability { id: "24EA", source: "Bardam" } window 15,15
+1052.3 "Travail" Ability { id: "1EFF", source: "Bardam" }
+1060.5 "Sacrifice" Ability { id: "1F01", source: "Bardam" }
+1060.7 "Travail" Ability { id: "1EFF", source: "Bardam" }
+1065.5 "Bardam's Ring" Ability { id: "2581", source: "Bardam" }
+1066.2 "Travail" Ability { id: "1EFF", source: "Bardam" }
+1076.4 "Comet x8" duration 12 # Ability { id: "257D", source: "Bardam" }
+1093.4 "Heavy Strike x3" Ability { id: "2577", source: "Hunter Of Bardam" } duration 4
+1099.0 "Travail" Ability { id: "1EFF", source: "Bardam" }
+1105.3 "Comet Impact" Ability { id: "2580", source: "Star Shard" }
+1109.3 "--sync--" Ability { id: "24EA", source: "Bardam" } window 15,15
+1116.9 "Travail" Ability { id: "1EFF", source: "Bardam" }
+1125.3 "Reconstruct" Ability { id: "1EFD", source: "Bardam" }
+1126.7 "--sync--" Ability { id: "258B", source: "Star Shard" }
+1128.3 "Travail" Ability { id: "1EFF", source: "Bardam" }
+1133.1 "Charge" Ability { id: "257F", source: "Throwing Spear" }
+1133.9 "Magnetism" Ability { id: "1F08", source: "Hunter Of Bardam" }
+1139.5 "Tremblor" Ability { id: "2585", source: "Hunter Of Bardam" }
+1140.0 "Heavy Strike x3" Ability { id: "2577", source: "Warrior Of Bardam" } duration 4
+1153.0 "Meteor Impact" Ability { id: "2582", source: "Looming Shadow" }
+1153.4 "--sync--" Ability { id: "258B", source: "Star Shard" }
+2000.0 "Start" SystemLogMessage { id: "7DC", param1: "7BA" } window 2000,5
+2008.1 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2015.2 "Wind Unbound" Ability { id: "1F0A", source: "Yol" }
+2023.9 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2025.8 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2027.2 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2033.9 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2034.7 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2042.2 "Wind Unbound" Ability { id: "1F0A", source: "Yol" } window 15,15
+2046.4 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2050.9 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2054.0 "Eye Of The Fierce" Ability { id: "1F0D", source: "Yol" }
+2059.2 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2060.9 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2069.3 "Wind Unbound" Ability { id: "1F0A", source: "Yol" }
+2071.4 "--untargetable--"
+2071.4 "--adds spawn--" AddedCombatant { name: "Corpsecleaner Eagle" } window 71.4,5
+2078.0 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2088.0 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2098.0 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2108.0 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2118.0 "Pinion" Ability { id: "1F11", source: "Yol Feather" } jump 2078
+2128.0 "Pinion"
+2138.0 "Pinion"
+2148.0 "Pinion"
+2189.7 "--targetable--" NameToggle { name: "Yol", toggle: "01" } window 120,5
+2196.8 "Feathercut" Ability { id: "1F09", source: "Yol" } window 125,5
+2204.0 "Wind Unbound" Ability { id: "1F0A", source: "Yol" }
+2212.7 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2214.5 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2215.8 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2222.6 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2223.3 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2230.7 "Wind Unbound" Ability { id: "1F0A", source: "Yol" } window 15,15
+2234.9 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2239.4 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2242.5 "Eye Of The Fierce" Ability { id: "1F0D", source: "Yol" }
+2247.7 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2249.4 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2253.8 "--untargetable--" NameToggle { name: "Yol", toggle: "00" } window 60,5
+2260.3 "Flutterfall" Ability { id: "1F10", source: "Yol" } window 60,5
+2267.5 "Wingbeat" Ability { id: "1F0F", source: "Yol" }
+2276.9 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2284.3 "Wingbeat" Ability { id: "1F0F", source: "Yol" }
+2284.7 "Pinion" Ability { id: "2593", source: "Yol Feather" }
+2293.8 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2301.2 "Wingbeat" Ability { id: "1F0F", source: "Yol" }
+2301.6 "Pinion" Ability { id: "2593", source: "Yol Feather" }
+2310.7 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2318.2 "Wingbeat" Ability { id: "1F0F", source: "Yol" }
+2318.6 "Pinion" Ability { id: "2593", source: "Yol Feather" } jump 2284.7
+2327.7 "Flutterfall"
+2335.1 "Wingbeat"
+2335.5 "Pinion"
+2344.6 "Flutterfall"
+2352.1 "Wingbeat"
+2352.5 "Pinion"
+2361.7 "--targetable--" NameToggle { name: "Yol", toggle: "01" } window 110,5
+2368.8 "Feathercut" Ability { id: "1F09", source: "Yol" } window 110,5
+2376.0 "Wind Unbound" Ability { id: "1F0A", source: "Yol" }
+2384.7 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2386.6 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2388.0 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2394.7 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2395.5 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2402.9 "Wind Unbound" Ability { id: "1F0A", source: "Yol" } window 15,15
+2407.1 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2411.6 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2414.7 "Eye Of The Fierce" Ability { id: "1F0D", source: "Yol" }
+2419.9 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2421.5 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2433.1 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2440.2 "Wind Unbound" Ability { id: "1F0A", source: "Yol" } window 15,15
+2448.9 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2450.7 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2452.1 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2458.9 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2459.6 "Flutterfall" Ability { id: "1F0C", source: "Yol" }
+2467.0 "Wind Unbound" Ability { id: "1F0A", source: "Yol" } window 15,15
+2471.1 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2475.7 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2478.7 "Eye Of The Fierce" Ability { id: "1F0D", source: "Yol" }
+2483.9 "Feathercut" Ability { id: "1F09", source: "Yol" }
+2485.7 "Pinion" Ability { id: "1F11", source: "Yol Feather" }
+2490.0 "--untargetable--" NameToggle { name: "Yol", toggle: "00" } window 130,5 jump 2253.8
+2496.5 "Flutterfall"
+2503.7 "Wingbeat"
+2513.1 "Flutterfall"
+2520.5 "Wingbeat"
+2520.9 "Pinion"`);__add("04-sb/dungeon/bardams_mettle.ts",bardams_mettle_default);})();

@@ -1,0 +1,162 @@
+(()=>{var m=__shared["resources/conditions"],conditions_default=m.default,{}=m;var m2=__shared["resources/responses"],responses_default=m2.default,{Responses,builtInResponseStr,severityList,severityMap,triggerFunctions,triggerOutputFunctions,triggerTextOutputFunctions}=m2;var m3=__shared["resources/zone_id"],zone_id_default=m3.default,{}=m3;var triggerSet={id:"AlexanderTheHeartOfTheCreatorSavage",zoneId:zone_id_default.AlexanderTheHeartOfTheCreatorSavage,timelineFile:"a11s.txt",timelineTriggers:[{id:"A11S Blastoff",regex:/Blastoff/,beforeSeconds:5,response:Responses.knockback()}],triggers:[{id:"A11S Left Laser Sword",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A7A",capture:!1},response:Responses.goRight()},{id:"A11S Right Laser Sword",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A79",capture:!1},response:Responses.goLeft()},{id:"A11S Optical Sight Clock",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A6C",capture:!1},infoText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Clock",de:"Uhr",fr:"Sens horaire",ja:"照準 (時針回り)",cn:"九连环",ko:"시계방향",tc:"九連環"}}},{id:"A11S Optical Sight Out",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A6D",capture:!1},response:Responses.getOut("info")},{id:"A11S Optical Sight Bait",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A6E",capture:!1},infoText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Bait Optical Sight",de:"Köder Visier",fr:"Attirez la Visée optique",ja:"照準AoEを誘導",cn:"诱导AOE",ko:"유도 장판",tc:"誘導AOE"}}},{id:"A11S Super Hawk Blaster",type:"HeadMarker",netRegex:{id:"005A"},condition:conditions_default.targetIsYou(),response:Responses.spread()},{id:"A11S Whirlwind",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A84",capture:!1},response:Responses.aoe()},{id:"A11S Spin Crusher",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A85",capture:!1},response:Responses.awayFromFront("info")},{id:"A11S EDD Add",type:"AddedCombatant",netRegex:{name:"E\\.D\\.D\\.",capture:!1},infoText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Kill Add",de:"Add besiegen",fr:"Tuez l'Add",ja:"イーディーディーを倒す",cn:"击杀小怪",ko:"쫄 없애기",tc:"擊殺小怪"}}},{id:"A11S Armored Pauldron Add",type:"AddedCombatant",netRegex:{name:"Armored Pauldron",capture:!1},infoText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Break Pauldron",de:"Schulterplatte zerstören",fr:"Brisez la Protection",ja:"アーマーを破壊する",cn:"击破护盾",ko:"견갑부 부수기",tc:"擊破護盾"}}},{id:"A11S GA-100",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A77"},alarmText:(data,matches,output)=>{if(data.me===matches.target)return output.gaOnYou()},infoText:(data,matches,output)=>{if(data.me!==matches.target)return output.gaOn({player:data.party.member(matches.target)})},outputStrings:{gaOn:{en:"GA-100 on ${player}",de:"GA-100 on ${player}",fr:"GA-100 sur ${player}",ja:"${player}にGA-100",cn:"GA-100点${player}",ko:'"${player}" GA-100',tc:"GA-100點 ${player}"},gaOnYou:{en:"GA-100 on YOU",de:"GA-100 auf DIR",fr:"GA-100 sur VOUS",ja:"自分にGA-100",cn:"GA-100点名",ko:"GA-100 대상자",tc:"GA-100點名"}}},{id:"A11S Limit Cut Collect",type:"HeadMarker",netRegex:{id:"00(?:4F|5[0-6])"},run:(data,matches)=>{let limitCutNumber={"004F":1,"0050":2,"0051":3,"0052":4,"0053":5,"0054":6,"0055":7,"0056":8}[matches.id];if(limitCutNumber&&(data.limitCutMap??(data.limitCutMap={}),data.limitCutMap[limitCutNumber]=matches.target,matches.target===data.me)){data.limitCutNumber=limitCutNumber;let limitCutDelayMap={"004F":8.8,"0050":9.3,"0051":11,"0052":11.5,"0053":13.2,"0054":13.7,"0055":15.5,"0056":16};data.limitCutDelay=limitCutDelayMap[matches.id]}}},{id:"A11S Limit Cut Number",type:"HeadMarker",netRegex:{id:"00(?:4F|5[0-6])"},condition:conditions_default.targetIsYou(),durationSeconds:data=>data.limitCutDelay??0,infoText:(data,_matches,output)=>output.text({num:data.limitCutNumber}),outputStrings:{text:{en:"${num}",de:"${num}",fr:"${num}",ja:"${num}",cn:"${num}",ko:"${num}",tc:"${num}"}}},{id:"A11S Limit Cut Mechanic",type:"HeadMarker",netRegex:{id:"00(?:4F|5[0-6])"},condition:conditions_default.targetIsYou(),delaySeconds:data=>(data.limitCutDelay??0)-5,alertText:(data,_matches,output)=>{if(!data.limitCutNumber||!data.limitCutMap)return;if(data.limitCutNumber%2===1)return output.knockbackCleave();let partner=data.limitCutMap[data.limitCutNumber-1];return partner===void 0?output.knockbackCharge():output.facePlayer({player:data.party.member(partner)})},outputStrings:{knockbackCleave:{en:"Knockback Cleave; Face Outside",de:"Rückstoß Cleave; nach Außen schauen",fr:"Poussée Cleave; Regardez vers l'extérieur",ja:"ノックバック ソード; 外を向く",cn:"击退顺劈; 面向外侧",ko:"넉백 소드; 바깥쪽 바라보기",tc:"擊退順劈; 面向外側"},knockbackCharge:{en:"Knockback Charge",de:"Rückstoß Charge",fr:"Poussée Charge",ja:"ノックバック チャージ",cn:"击退冲锋",ko:"넉백 차지",tc:"擊退衝鋒"},facePlayer:{en:"Face ${player}",de:"Schaue zu ${player}",fr:"Regardez ${player}",ja:"${player} に向かう",cn:"面向${player}",ko:'"${player}" 바라보기',tc:"面向 ${player}"}}},{id:"A11S Limit Cut Cleanup",type:"Ability",netRegex:{source:"Cruise Chaser",id:"1A80",capture:!1},delaySeconds:30,run:data=>{delete data.limitCutDelay,delete data.limitCutNumber,delete data.limitCutMap}},{id:"A11S Laser X Sword",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A7F"},alertText:(data,matches,output)=>{if(data.me===matches.target)return output.sharedTankbusterOnYou();if(data.role==="tank"||data.role==="healer"||data.job==="BLU")return output.sharedTankbusterOn({player:data.party.member(matches.target)})},outputStrings:{sharedTankbusterOnYou:{en:"Shared Tankbuster on YOU",de:"Geteilter Tankbuster auf DIR",fr:"Tank buster à partager sur VOUS",ja:"自分に頭割りタンクバスター",cn:"分摊死刑点名",ko:"쉐어 탱버 대상자",tc:"分攤死刑點名"},sharedTankbusterOn:{en:"Shared Tankbuster on ${player}",de:"Geteilter Tankbuster auf ${player}",fr:"Tank buster à partager sur ${player}",ja:"${player}に頭割りタンクバスター",cn:"分摊死刑点${player}",ko:'"${player}" 쉐어 탱버',tc:"分攤死刑點 ${player}"}}},{id:"A11S Propeller Wind",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A7F",capture:!1},alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Hide Behind Tower",de:"Hinter dem Tower verstecken",fr:"Cachez-vous derrière la tour",ja:"塔の後ろに",cn:"躲在塔后",ko:"기둥 뒤에 숨기",tc:"躲在塔後"}}},{id:"A11S Plasma Shield",type:"AddedCombatant",netRegex:{name:"Plasma Shield",capture:!1},alertText:(_data,_matches,output)=>output.text(),outputStrings:{text:{en:"Break Shield From Front",de:"Schild von vorne zerstören",fr:"Brisez le Bouclier par l'avant",ja:"シールドを正面から破壊する",cn:"正面击破护盾",ko:"정면에서 방어막 부수기",tc:"正面擊破護盾"}}},{id:"A11S Plasma Shield Shattered",type:"NetworkEffectResult",netRegex:{name:"Plasma Shield",currentHp:"0",capture:!1},response:Responses.spread()},{id:"A11S Blassty Charge",type:"StartsUsing",netRegex:{source:"Cruise Chaser",id:"1A83"},alarmText:(data,matches,output)=>{if(data.me===matches.target)return output.chargeOnYou()},alertText:(data,matches,output)=>{if(data.me!==matches.target)return output.chargeOn({player:data.party.member(matches.target)})},outputStrings:{chargeOn:{en:"Charge on ${player}",de:"Ansturm auf ${player}",fr:"Charge sur ${player}",ja:"${player}にチャージ",cn:"冲锋点${player}",ko:'"${player}" 돌진',tc:"衝鋒點 ${player}"},chargeOnYou:{en:"Charge on YOU",de:"Ansturm auf DIR",fr:"Charge sur VOUS",ja:"自分にチャージ",cn:"冲锋点名",ko:"돌진 대상자",tc:"衝鋒點名"}}}],timelineReplace:[{locale:"de",replaceSync:{"Armored Pauldron":"Schulterplatte",Claster:"Claster-Mecha","Cruise Chaser":"Chaser-Mecha","E\\\\.D\\\\.D\\\\.":"E\\.D\\.D\\.-Mecha",Multifield:"Schichtfeld","Plasma Shield":"Plasmaschild","The Main Generators":"Hauptantriebsraum","The plasma shield is shattered":"Die Schulterplatte ist zerstört"},replaceText:{"(?<! )Sword":"Schwert","(?<!Super )Hawk Blaster":"Jagdfalke","--invincible--":"--unverwundbar--","\\(bait\\)":"(ködern)","\\(clock/out\\)":"(im Uhrzeigersinn/Raus)","\\(everyone\\)":"(jeder)","\\(numbers\\)":"(Nummern)","\\(orbs\\)":"(Orbs)","\\(out/clock\\)":"(Raus/im Uhrzeigersinn)","\\(shield\\)":"(Schild)","\\?":" ?","Assault Cannon":"Sturmkanone","Blassty Blaster":"Blassty-Blaster","Blassty Charge":"Blassty-Ladung",Blastoff:"Absprengen","(?<!Blassty )Charge":"Sturm","E\\.D\\.D\\. Add":"E.D.D.-Mecha Add","E\\.D\\.D\\. Armored Pauldron":"E.D.D.-Mecha Schulterplatte","Eternal Darkness":"Ewiges Dunkel","GA-100":"GA-100","Lapis Lazuli":"Lapislazuli","Laser X Sword":"Laserschwert X","Left/Right Laser Sword":"Linkes/Rechtes Laserschwert","Limit Cut":"Grenzwertüberschreitung",Markers:"Markierungen",Multifield:"Schichtfeld","Optical Sight":"Visier","Perfect Landing":"Perfekte Landung",Photon:"Photon","Plasma Shield":"Plasmaschild",Plasmasphere:"Plasmasphäre","Propeller Wind":"Luftschraube","Spin Crusher":"Rotorbrecher","Super Hawk Blaster":"Super-Jagdfalke",Transform:"Diamorphose",Whirlwind:"Wirbelwind"}},{locale:"fr",replaceSync:{"Armored Pauldron":"Protection d'épaule",Claster:"Éclateur","Cruise Chaser":"Croiseur-chasseur","E\\\\.D\\\\.D\\\\.":"E\\.D\\.D\\.",Multifield:"Champ multistrate","Plasma Shield":"Bouclier plasma","The Main Generators":"la chambre du générateur principal","The plasma shield is shattered.*?":"Le bouclier plasma se brise.*?"},replaceText:{"(?<! )Sword":"Épée","(?<!Super )Hawk Blaster":"Canon faucon","--invincible--":"--invulnérable--","\\(bait\\)":"(attirez)","\\(clock/out\\)":"(sens horaire/extérieur)","\\(everyone\\)":"(tout les joueurs)","\\(numbers\\)":"(nombres)","\\(orbs\\)":"(orbes)","\\(out/clock\\)":"(extérieur/sens horaire)","\\(shield\\)":"(bouclier)","\\?":" ?","Assault Cannon":"Canon d'assaut","Blassty Blaster":"Canon Blassty","Blassty Charge":"Charge Blassty",Blastoff:"Lancement","(?<!Blassty )Charge":"Charge","E\\.D\\.D\\. Add":"Add E.D.D.","E\\.D\\.D\\. Armored Pauldron":"E.D.D. Protection d'épaule","Eternal Darkness":"Ténèbres éternelles","GA-100":"GA-100","Lapis Lazuli":"Lapis-lazuli","Laser X Sword":"Épée laser X","Left/Right Laser Sword":"Épée laser gauche/droite","Limit Cut":"Dépassement de limites",Markers:"Marqueurs",Multifield:"Champ multistrate","Optical Sight":"Visée optique","Perfect Landing":"Atterissage parfait",Photon:"Photon","Plasma Shield":"Bouclier plasma",Plasmasphere:"Sphère de plasma","Propeller Wind":"Vent turbine","Spin Crusher":"Écrasement tournoyant","Super Hawk Blaster":"Super canon faucon",Transform:"Transformation",Whirlwind:"Tornade"}},{locale:"ja",replaceSync:{"Armored Pauldron":"ショルダーアーマー",Claster:"クラスター","Cruise Chaser":"クルーズチェイサー","E\\\\.D\\\\.D\\\\.":"イーディーディー",Multifield:"積層科学フィールド","Plasma Shield":"プラズマシールド","The Main Generators":"中枢大動力室","The plasma shield is shattered":"プラズマシールドが壊れた！"},replaceText:{"(?<! )Sword":"ソード","(?<!Super )Hawk Blaster":"ホークブラスター","--invincible--":"--インビンシブル--","\\(bait\\)":"(誘導)","\\(clock/out\\)":"(時針回り/外へ)","\\(everyone\\)":"(全員)","\\(numbers\\)":"(数字)","\\(offtank\\)":"(ST)","\\(orbs\\)":"(玉)","\\(out/clock\\)":"(外へ/時針回り)","\\(shield\\)":"(シールド)","\\?":" ?","Assault Cannon":"アサルトカノン","Blassty Blaster":"ブラスティ・ブラスター","Blassty Charge":"ブラスティ・チャージ",Blastoff:"ブラストオフ","(?<!Blassty )Charge":"チャージ","E\\.D\\.D\\. Add":"雑魚: イーディーディー","E\\.D\\.D\\. Armored Pauldron":"イーディーディー ショルダーアーマー","Eternal Darkness":"暗黒の運命","GA-100":"GA-100","Lapis Lazuli":"ラピスラズリ","Laser X Sword":"レーザーエックススウォード","Left/Right Laser Sword":"左/右 ソード","Limit Cut":"リミッターカット",Markers:"マーク",Multifield:"積層科学フィールド","Optical Sight":"照準","Perfect Landing":"着陸",Photon:"フォトン","Plasma Shield":"プラズマシールド",Plasmasphere:"プラズマスフィア","Propeller Wind":"プロペラウィンド","Spin Crusher":"スピンクラッシャー","Super Hawk Blaster":"スーパーホークブラスター",Transform:"トランスフォーム・シューター",Whirlwind:"竜巻"}},{locale:"cn",replaceSync:{"Armored Pauldron":"肩部装甲",Claster:"舰载浮游炮","Cruise Chaser":"巡航驱逐者","E\\\\.D\\\\.D\\\\.":"护航机甲",Multifield:"层积科学结界","Plasma Shield":"等离子护盾","The Main Generators":"中枢大动力室"},replaceText:{"(?<! )Sword":"剑 ","(?<!Super )Hawk Blaster":"鹰式破坏炮","--invincible--":"--无敌--","\\(bait\\)":"(诱导)","\\(clock/out\\)":"(顺时针/外)","\\(everyone\\)":"(全员)","\\(numbers\\)":"(麻将)","\\(orbs\\)":"(球)","\\(out/clock\\)":"(外/顺时针)","\\(shield\\)":"(护盾)","\\?":" ?","Assault Cannon":"突击加农炮","Blassty Blaster":"摧毁者破坏炮","Blassty Charge":"摧毁者冲击",Blastoff:"准备升空","(?<!Blassty )Charge":"刺冲","E\\.D\\.D\\. Add":"护航机甲出现","E\\.D\\.D\\. Armored Pauldron":"护航机甲肩部装甲","Eternal Darkness":"黑暗命运","GA-100":"百式聚能炮","Lapis Lazuli":"天青石","Laser X Sword":"交叉光剑","Left/Right Laser Sword":"左/右光剑","Limit Cut":"限制器减档",Markers:"标记",Multifield:"层积科学结界","Optical Sight":"制导","Perfect Landing":"着陆",Photon:"光子炮","Plasma Shield":"等离子护盾",Plasmasphere:"等离子球","Propeller Wind":"螺旋桨强风","Spin Crusher":"回旋碎踢","Super Hawk Blaster":"超级鹰式破坏炮",Transform:"变形",Whirlwind:"龙卷风"}},{locale:"tc",replaceSync:{"Armored Pauldron":"肩部裝甲",Claster:"艦載浮游砲","Cruise Chaser":"巡航驅逐者","E\\\\.D\\\\.D\\\\.":"護航機甲",Multifield:"層積科學結界","Plasma Shield":"電漿護盾","The Main Generators":"中樞大動力室"},replaceText:{"(?<! )Sword":"劍 ","(?<!Super )Hawk Blaster":"鷹式破壞砲","--invincible--":"--無敵--","\\(bait\\)":"(誘導)","\\(clock/out\\)":"(順時針/外)","\\(everyone\\)":"(全員)","\\(numbers\\)":"(數字)","\\(orbs\\)":"(球)","\\(out/clock\\)":"(外/順時針)","\\(shield\\)":"(護盾)","\\?":" ?","Assault Cannon":"突擊加農砲","Blassty Blaster":"摧毀者破壞砲","Blassty Charge":"摧毀者衝擊",Blastoff:"準備升空","(?<!Blassty )Charge":"刺衝","E\\.D\\.D\\. Add":"護航機甲出現","E\\.D\\.D\\. Armored Pauldron":"護航機甲肩部裝甲","Eternal Darkness":"黑暗命運","GA-100":"百式聚能砲","Lapis Lazuli":"天青石","Laser X Sword":"交叉光劍","Left/Right Laser Sword":"左/右光劍","Limit Cut":"限制器減檔",Markers:"標記",Multifield:"層積科學結界","Optical Sight":"制導","Perfect Landing":"掃射著陸",Photon:"光子砲","Plasma Shield":"等離子護盾",Plasmasphere:"等離子球","Propeller Wind":"螺旋槳強風","Spin Crusher":"迴旋碎踢","Super Hawk Blaster":"超級鷹式破壞砲",Transform:"變形",Whirlwind:"龍捲風"}},{locale:"ko",replaceSync:{"Armored Pauldron":"견갑부",Claster:"클래스터","Cruise Chaser":"순항추격기","E\\\\.D\\\\.D\\\\.":"E\\.D\\.D\\.",Multifield:"적층과학 필드","Plasma Shield":"플라스마 방어막","The Main Generators":"중추 대동력실"},replaceText:{"(?<! )Sword":"알파검","(?<!Super )Hawk Blaster":"호크 블래스터","--invincible--":"--무적--","\\(bait\\)":"(유도)","\\(clock/out\\)":"(시계방향/밖)","\\(everyone\\)":"(모두)","\\(numbers\\)":"(주사위)","\\(orbs\\)":"(구슬)","\\(out/clock\\)":"(밖/시계방향)","\\(shield\\)":"(방어막)","Assault Cannon":"맹공포","Blassty Blaster":"블래스티 블래스터","Blassty Charge":"블래스티 돌진",Blastoff:"발진","(?<!Blassty )Charge":"돌격","E\\.D\\.D\\. Add":"E.D.D. 등장","E\\.D\\.D\\. Armored Pauldron":"E.D.D. 견갑부","Eternal Darkness":"암흑의 운명","GA-100":"GA-100","Lapis Lazuli":"청금석","Laser X Sword":"레이저 교차베기","Left/Right Laser Sword":"왼쪽/오른쪽 레이저 베기","Limit Cut":"리미터 해제",Markers:"징",Multifield:"적층과학 필드","Optical Sight":"조준","Perfect Landing":"착륙",Photon:"광자","Plasma Shield":"플라스마 방어막",Plasmasphere:"플라스마 구체","Propeller Wind":"추진 돌풍","Spin Crusher":"회전 분쇄","Super Hawk Blaster":"슈퍼 호크 블래스터",Transform:"비행형 변신",Whirlwind:"회오리바람"}}]},a11s_default=triggerSet;__add("03-hw/raid/a11s.txt",`hideall "--Reset--"
+hideall "--sync--"
+0.0 "--sync--" InCombat { inGameCombat: "1" } window 0,1
+6.2 "--sync--" StartsUsing { id: "1A7[A9]", source: "Cruise Chaser" } window 7,5
+9.2 "Left/Right Laser Sword" Ability { id: "1A7[A9]", source: "Cruise Chaser" }
+17.3 "Optical Sight (clock/out)" Ability { id: "1A6[CD]", source: "Cruise Chaser" }
+33.4 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+40.6 "Spin Crusher" Ability { id: "1A85", source: "Cruise Chaser" }
+45.8 "E.D.D. Add" AddedCombatant { name: "E\\\\.D\\\\.D\\\\." } window 50,5
+51.8 "--sync--" StartsUsing { id: "1A7[A9]", source: "Cruise Chaser" } window 40,5
+54.8 "Left/Right Laser Sword" Ability { id: "1A7[A9]", source: "Cruise Chaser" }
+55.8 "E.D.D. Armored Pauldron"
+64.0 "Spin Crusher" Ability { id: "1A85", source: "Cruise Chaser" }
+81.2 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+85.3 "--sync--" StartsUsing { id: "1A7[A9]", source: "Cruise Chaser" } window 30,5
+88.3 "Left/Right Laser Sword" Ability { id: "1A7[A9]", source: "Cruise Chaser" }
+101.6 "GA-100?" Ability { id: "1A76", source: "Cruise Chaser" }
+112.7 "--sync--" StartsUsing { id: "1A6E", source: "Cruise Chaser" } window 113,5
+114.7 "Optical Sight (bait)" Ability { id: "1A6E", source: "Cruise Chaser" }
+119.9 "Hawk Blaster" Ability { id: "1A6F", source: "Cruise Chaser" }
+129.8 "Optical Sight (clock/out)" Ability { id: "1A6[CD]", source: "Cruise Chaser" }
+137.9 "Super Hawk Blaster" Ability { id: "1A71", source: "Cruise Chaser" }
+143.9 "Optical Sight (out/clock)" Ability { id: "1A6[CD]", source: "Cruise Chaser" }
+150.9 "Super Hawk Blaster" Ability { id: "1A71", source: "Cruise Chaser" }
+159.9 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+168.1 "Left/Right Laser Sword" Ability { id: "1A7[A9]", source: "Cruise Chaser" }
+177.3 "--sync--" StartsUsing { id: "1A80", source: "Cruise Chaser" } window 180,5
+179.3 "Limit Cut (numbers)" Ability { id: "1A80", source: "Cruise Chaser" }
+179.9 "--invincible--"
+183.5 "Markers"
+192.1 "Sword 1" Ability { id: "1A81", source: "Cruise Chaser" }
+193.2 "Charge 2" Ability { id: "1A82", source: "Cruise Chaser" }
+195.4 "Sword 3" Ability { id: "1A81", source: "Cruise Chaser" }
+196.5 "Charge 4" Ability { id: "1A82", source: "Cruise Chaser" }
+198.7 "Sword 5" Ability { id: "1A81", source: "Cruise Chaser" }
+199.8 "Charge 6" Ability { id: "1A82", source: "Cruise Chaser" }
+202.0 "Sword 7" Ability { id: "1A81", source: "Cruise Chaser" }
+203.1 "Charge 8" Ability { id: "1A82", source: "Cruise Chaser" }
+205.2 "--targetable--"
+215.3 "Photon" Ability { id: "1A73", source: "Cruise Chaser" }
+222.4 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+229.6 "Left/Right Laser Sword" Ability { id: "1A7[A9]", source: "Cruise Chaser" }
+237.1 "Blastoff" Ability { id: "1A66", source: "Cruise Chaser" } window 240,10
+237.9 "--untargetable--"
+240.2 "Transform" Ability { id: "1A49", source: "Cruise Chaser" }
+247.9 "--sync--" Ability { id: "1A4A", source: "Cruise Chaser" }
+252.8 "Blassty Blaster" Ability { id: "1A69", source: "Cruise Chaser" }
+258.8 "Transform" Ability { id: "1A4E", source: "Cruise Chaser" }
+264.8 "Perfect Landing" Ability { id: "1A6B", source: "Cruise Chaser" }
+268.0 "--targetable--"
+270.1 "Limit Cut (orbs)" Ability { id: "1A80", source: "Cruise Chaser" }
+270.7 "--invincible--"
+273.2 "Lapis Lazuli x4"
+276.3 "--sync--" Ability { id: "1A7B", source: "Cruise Chaser" }
+276.8 "Plasmasphere x1"
+283.4 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+287.6 "--sync--" Ability { id: "1A5A", source: "Cruise Chaser" }
+292.7 "--sync--" Ability { id: "1A5B", source: "Claster" }
+295.7 "--sync--" Ability { id: "1A7B", source: "Cruise Chaser" }
+296.4 "Plasmasphere x2"
+297.4 "Assault Cannon" #Ability { id: "1A78", source: "Claster" }
+308.0 "Laser X Sword" Ability { id: "1A7F", source: "Cruise Chaser" }
+308.9 "--sync--" Ability { id: "1A5B", source: "Claster" }
+313.7 "Assault Cannon" #Ability { id: "1A78", source: "Claster" }
+315.1 "--sync--" Ability { id: "1A7B", source: "Cruise Chaser" }
+315.7 "Plasmasphere x2"
+321.7 "Assault Cannon" #Ability { id: "1A78", source: "Claster" }
+326.2 "Left/Right Laser Sword" Ability { id: "1A7[A9]", source: "Cruise Chaser" }
+338.3 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+344.4 "--targetable--"
+344.5 "--sync--" StartsUsing { id: "1A19", source: "Cruise Chaser" } window 350,10
+352.5 "Eternal Darkness" Ability { id: "1A19", source: "Cruise Chaser" }
+361.7 "Left/Right Laser Sword" Ability { id: "1A7[A9]", source: "Cruise Chaser" }
+370.8 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+378.9 "Spin Crusher" Ability { id: "1A85", source: "Cruise Chaser" }
+386.0 "Optical Sight (bait)" Ability { id: "1A6E", source: "Cruise Chaser" }
+391.2 "Hawk Blaster" Ability { id: "1A6F", source: "Cruise Chaser" }
+396.1 "Super Hawk Blaster" Ability { id: "1A71", source: "Cruise Chaser" }
+399.2 "--sync--" StartsUsing { id: "1A80", source: "Cruise Chaser" } window 50,10
+401.2 "Limit Cut (shield)" Ability { id: "1A80", source: "Cruise Chaser" }
+401.8 "--invincible--"
+406.6 "Plasma Shield"
+431.2 "Plasma Shield Enrage"
+431.2 "--sync--" StartsUsing { id: "1A83", source: "Cruise Chaser" } window 40,30
+435.2 "Blassty Charge" Ability { id: "1A83", source: "Cruise Chaser" }
+437.3 "--targetable--"
+439.5 "--sync--" StartsUsing { id: "1A73", source: "Cruise Chaser" } window 40,10
+442.5 "Photon (offtank)" Ability { id: "1A73", source: "Cruise Chaser" }
+450.9 "Laser X Sword" Ability { id: "1A7F", source: "Cruise Chaser" }
+458.7 "E.D.D. Add" AddedCombatant { name: "E\\\\.D\\\\.D\\\\." }
+462.0 "Photon (dps)" Ability { id: "1A73", source: "Cruise Chaser" }
+470.2 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+478.4 "--sync--" StartsUsing { id: "1A7[A9]", source: "Cruise Chaser" } window 80,5
+481.4 "Left/Right Laser Sword" Ability { id: "1A7[A9]", source: "Cruise Chaser" }
+487.5 "Photon (healer)" Ability { id: "1A73", source: "Cruise Chaser" }
+495.6 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+502.1 "Blastoff" Ability { id: "1A66", source: "Cruise Chaser" } window 260,10
+502.9 "--untargetable--"
+505.2 "Transform" Ability { id: "1A49", source: "Cruise Chaser" }
+513.0 "--sync--" Ability { id: "1A4A", source: "Cruise Chaser" }
+517.8 "Blassty Blaster" Ability { id: "1A69", source: "Cruise Chaser" }
+520.8 "Multifield x3" AddedCombatant { name: "Multifield" }
+523.9 "Transform" Ability { id: "1A4E", source: "Cruise Chaser" }
+529.9 "Perfect Landing" Ability { id: "1A6B", source: "Cruise Chaser" }
+532.7 "--targetable--"
+551.3 "GA-100" Ability { id: "1A76", source: "Cruise Chaser" }
+558.4 "Optical Sight (clock/out)" Ability { id: "1A6[CD]", source: "Cruise Chaser" }
+565.5 "Super Hawk Blaster" Ability { id: "1A71", source: "Cruise Chaser" }
+573.6 "Optical Sight (out/clock)" Ability { id: "1A6[CD]", source: "Cruise Chaser" }
+581.7 "Super Hawk Blaster" Ability { id: "1A71", source: "Cruise Chaser" }
+586.7 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+595.9 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+605.1 "Laser X Sword" Ability { id: "1A7F", source: "Cruise Chaser" }
+612.2 "Optical Sight (bait)" Ability { id: "1A6E", source: "Cruise Chaser" }
+617.4 "Hawk Blaster" Ability { id: "1A6F", source: "Cruise Chaser" }
+622.3 "Super Hawk Blaster" Ability { id: "1A71", source: "Cruise Chaser" }
+622.4 "--sync--" Ability { id: "1A5A", source: "Cruise Chaser" }
+626.6 "--sync--" Ability { id: "1A5B", source: "Claster" }
+628.6 "Photon (everyone)" Ability { id: "1A73", source: "Cruise Chaser" }
+633.1 "Assault Cannon" #Ability { id: "1A78", source: "Claster" }
+635.8 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+640.3 "Assault Cannon" #Ability { id: "1A78", source: "Claster" }
+647.4 "Assault Cannon" #Ability { id: "1A78", source: "Claster" }
+651.8 "Propeller Wind" Ability { id: "1A75", source: "Cruise Chaser" }
+655.0 "--sync--" StartsUsing { id: "1A80", source: "Cruise Chaser" } window 100,20
+657.0 "Limit Cut (numbers)" Ability { id: "1A80", source: "Cruise Chaser" }
+657.6 "--invincible--"
+661.2 "Markers"
+669.9 "Sword 1" Ability { id: "1A81", source: "Cruise Chaser" }
+671.0 "Charge 2" Ability { id: "1A82", source: "Cruise Chaser" }
+673.2 "Sword 3" Ability { id: "1A81", source: "Cruise Chaser" }
+674.3 "Charge 4" Ability { id: "1A82", source: "Cruise Chaser" }
+676.5 "Sword 5" Ability { id: "1A81", source: "Cruise Chaser" }
+677.6 "Charge 6" Ability { id: "1A82", source: "Cruise Chaser" }
+679.8 "Sword 7" Ability { id: "1A81", source: "Cruise Chaser" }
+680.9 "Charge 8" Ability { id: "1A82", source: "Cruise Chaser" }
+683.0 "--targetable--"
+693.2 "Laser X Sword" Ability { id: "1A7F", source: "Cruise Chaser" }
+697.2 "E.D.D. Add" AddedCombatant { name: "E\\\\.D\\\\.D\\\\." }
+705.4 "Photon (dps)" Ability { id: "1A73", source: "Cruise Chaser" }
+714.6 "Left/Right Laser Sword" Ability { id: "1A7[A9]", source: "Cruise Chaser" }
+722.7 "Photon (healer)" Ability { id: "1A73", source: "Cruise Chaser" }
+730.8 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+733.7 "--sync--" StartsUsing { id: "1A80", source: "Cruise Chaser" } window 70,20
+735.7 "Limit Cut (shield)" Ability { id: "1A80", source: "Cruise Chaser" }
+736.3 "--invincible--"
+741.1 "Plasma Shield"
+765.7 "Plasma Shield Enrage"
+765.7 "--sync--" StartsUsing { id: "1A83", source: "Cruise Chaser" } window 40,30
+769.7 "Blassty Charge" Ability { id: "1A83", source: "Cruise Chaser" }
+771.8 "--targetable--"
+779.7 "Spin Crusher" Ability { id: "1A85", source: "Cruise Chaser" }
+789.7 "Whirlwind" Ability { id: "1A84", source: "Cruise Chaser" }
+806.4 "Laser X Sword" Ability { id: "1A7F", source: "Cruise Chaser" }
+829.4 "GA-100" Ability { id: "1A76", source: "Cruise Chaser" } window 100,100 jump 551.3
+836.5 "Optical Sight (clock/out)"
+843.6 "Super Hawk Blaster"
+851.7 "Optical Sight (out/clock)"
+859.8 "Super Hawk Blaster"
+864.8 "Whirlwind"
+874.0 "Whirlwind"
+883.2 "Laser X Sword"`);__add("03-hw/raid/a11s.ts",a11s_default);})();

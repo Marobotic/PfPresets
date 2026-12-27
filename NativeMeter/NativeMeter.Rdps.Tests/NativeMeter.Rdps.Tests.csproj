@@ -32,6 +32,7 @@
     <Compile Include="../NativeMeter/Live/MeterModelBuilder.cs" Link="Linked/MeterModelBuilder.cs" />
     <!-- ACT's logs, all but the two parts that belong into the game. -->
     <Compile Include="../NativeMeter/Logs/*.cs" Exclude="../NativeMeter/Logs/ActLogs.cs;../NativeMeter/Logs/FfLogs.cs" LinkBase="Linked/Logs" />
+    <Compile Include="../NativeMeter/Callouts/CalloutSettings.cs" Link="Linked/CalloutSettings.cs" />
     <!-- What starts and stops the meter in PF Analysis. MeterHostTests.cs has stand-ins for everything around it. -->
     <Compile Include="../../Core/MeterHost.cs" Link="Linked/MeterHost.cs" />
     <Compile Include="../NativeMeter/Configuration.cs" Link="Linked/Configuration.cs" />
