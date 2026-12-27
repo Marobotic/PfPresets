@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using NativeMeter.Combat;
 
 namespace NativeMeter.Logs;
 
@@ -24,14 +26,23 @@ public interface ILogNames {
 /// frames (<see cref="FrameData.IsScan"/>), and here as well.
 /// </summary>
 public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
+    /// <summary>
+    /// The types of line there are in the log. Of those IINACT writes, these are not: 42 (a blue mage's chosen spells), 251
+    /// and the like (how ACT found its way in the game's memory) and 259 (critical engagements).
+    /// </summary>
+    public static readonly IReadOnlySet<int> Types = new[] {
+        0, 1, 2, 3, 4, 11, 12, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 249, 250, 253,
+        256, 257, 258, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274,
+    }.ToFrozenSet();
+
     private const uint Nobody = 0xE0000000;
     private const byte Player = 1, Monster = 2; // ObjectKind
     private const uint MaxMp = 10000; // ACT says so of everybody, crafters too
     private const int CombatPollMs = 100, CombatEndsMs = 5000;
 
     // ActorControl categories
-    private const uint Death = 6, CancelCast = 15, LoseEffect = 21, UpdateEffect = 22, HotDot = 23, TargetIcon = 34, Tether = 35, Targetable = 54,
-        DirectorUpdate = 109, TargetSign = 502, LimitBreakGauge = 505, LogMessage = 527, LogMessageParams = 528, Hot = 1540, Dot = 1541, FateAdd = 2370, FateRemove = 2357, FateUpdate = 2364;
+    private const uint Death = 6, CancelCast = 15, LoseEffect = 21, UpdateEffect = 22, TargetIcon = 34, Tether = 35, Targetable = 54,
+        DirectorUpdate = 109, TargetSign = 502, LimitBreakGauge = 505, LogMessage = 527, LogMessageParams = 528, FateAdd = 2370, FateRemove = 2357, FateUpdate = 2364;
     private const uint CommandWipe = 0x4000000F, CommandReset = 0x40000010;
 
     private sealed class Combatant {
@@ -215,14 +226,15 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
     // ---------------------------------------------------------------- actor controls
 
     private void Control(long ms, DateTimeOffset at, uint actor, in ControlData c) {
+        if (TickDecoding.Decode(c.Category, c.P1, c.P2, c.P3, c.P4, c.P5) is { } tick)
+            log.Tick(at, actor, Name(actor), tick.Kind == PeriodicKind.Hot, tick.StatusId, tick.Amount, VitalsOf(actor),
+                tick.SourceId, Name(tick.SourceId), tick.DamageType, VitalsOf(tick.SourceId));
         switch (c.Category) {
             case Death: log.Death(at, actor, Name(actor), c.P1, Name(c.P1)); break;
             case CancelCast: log.CastCancelled(at, actor, Name(actor), c.P3, ActionName(c.P3, c.P2), c.P4 == 1); break;
             // With a 0 here the actor's whole list follows, and ACT waits for that.
             case LoseEffect when c.P4 != 0: if (statuses.Lose(actor, c.P1, c.P3, out var lost)) Lost(at, actor, lost); break;
             case UpdateEffect: if (statuses.Stacks(actor, c.P2, c.P3, out var changed)) Gained(at, actor, changed); break;
-            case HotDot when c.P2 is 3 or 4: Tick(at, actor, c.P2 == 4, c.P1, c.P3, c.P4, c.P5); break;
-            case Hot or Dot: Tick(at, actor, c.Category == Hot, c.P1, c.P2, c.P3, c.P4); break;
             case TargetIcon: log.HeadMarker(at, actor, Name(actor), c.P1, c.P2, controlPadding); break;
             case Tether: log.Tether(at, actor, Name(actor), c.P3, Name(c.P3), c.P2); break;
             case Targetable: log.NameToggle(at, actor, Name(actor), actor, Name(actor), c.P1 != 0); break;
@@ -245,9 +257,6 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         }
         controlPadding = 0;
     }
-
-    private void Tick(DateTimeOffset at, uint actor, bool heal, uint status, uint amount, uint source, uint type) =>
-        log.Tick(at, actor, Name(actor), heal, status, amount, VitalsOf(actor), source, Name(source), type, VitalsOf(source));
 
     private void Fate(DateTimeOffset at, string change, in ControlData c) => log.Fate(at, change, c.P1, c.P2, c.P3, c.P4, c.P5, c.P6);
 

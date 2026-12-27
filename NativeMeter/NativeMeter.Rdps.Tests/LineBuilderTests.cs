@@ -120,6 +120,14 @@ public sealed unsafe class LineBuilderTests {
         ], Lines("24"));
     }
 
+    /// <summary>The types every trigger set together needs.</summary>
+    [Fact]
+    public void WhatTheTriggersNeedIsWritten() {
+        int[] needed = [0, 3, 4, .. Enumerable.Range(20, 8), 30, 33, 34, 35, 37, 38, 39, 41, 257, 260, 261, 263, 264, .. Enumerable.Range(266, 9)];
+        Assert.Empty(needed.Except(LineBuilder.Types));
+        Assert.All([42, 251, 259], t => Assert.DoesNotContain(t, LineBuilder.Types));
+    }
+
     [Fact]
     public void TheFeedGivesBackWhatWasPutIn() {
         var feed = new Logs.Feed();
