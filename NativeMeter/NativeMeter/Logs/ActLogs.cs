@@ -149,7 +149,7 @@ public sealed class ActLogs : IDisposable {
             try {
                 if (now >= nextLook) {
                     nextLook = now + LookEvery;
-                    list.Look(now, config.LogFolder, pluginConfigs);
+                    list.Look(now, config.LogFolder, pluginConfigs, ours: false); // what it says, the meter has read from the game already
                 }
                 Follow();
             } catch (Exception ex) { // whatever it is: uncaught on a thread of its own, it would take the game down

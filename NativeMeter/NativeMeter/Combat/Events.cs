@@ -156,7 +156,7 @@ public sealed record HealDone(
 public enum PeriodicKind : byte { Dot = 3, Hot = 4 }
 
 /// <summary>
-/// DoT/HoT tick (ActorControl category 23). For most DoTs the server sends one aggregated tick
+/// DoT/HoT tick (ActorControl categories 23, 1540 and 1541, see <see cref="TickDecoding"/>). For most DoTs the server sends one aggregated tick
 /// per target covering every DoT on it: <see cref="StatusId"/> is then 0 and
 /// <see cref="SourceId"/> may be invalid; the engine has to split it (see cactbot LogGuide, line 24).
 /// Ground-effect DoTs have their own packets and carry the status id.

@@ -85,7 +85,9 @@ namespace PfPresets
         private void DrawLogSettings()
         {
             BeginSettingsSection("Logs");
-            ActLogs? logs = Meter!.Logs;
+            if (Meter!.Running)
+                DrawOwnLogRow();
+            ActLogs? logs = Meter.Logs;
             bool older = logs != null && logsListed.Count > 0;
             DrawLogFolderRow(last: !older && logsListed.Count == 0);
             if (logsListed.Count > 0)
@@ -101,6 +103,20 @@ namespace PfPresets
                     DrawStatusRow(result, last: true);
             }
             EndSettingsSection();
+        }
+
+        private void DrawOwnLogRow()
+        {
+            DrawSetting("Write a combat log", () => config.MeterWriteLog,
+                v =>
+                {
+                    config.MeterWriteLog = v;
+                    Meter!.Apply();
+                },
+                "Writes down every fight the way ACT does, without needing ACT. Nothing is written in PvP. These logs stay on "
+                + "this computer and aren't for FFLogs.");
+            if (Meter!.OwnLogProblem is { } problem)
+                DrawStatusRow($"No log is being written: {problem}.", Negative);
         }
 
         /// <summary>ACT and IINACT keep every log, and an evening is a few hundred megabytes.</summary>

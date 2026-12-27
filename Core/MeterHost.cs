@@ -81,6 +81,9 @@ namespace PfPresets
         /// <summary>The on-screen triggers, for their settings page. Null while the meter is not up.</summary>
         public NativeMeter.Callouts.ITriggerSettings? Triggers => meter?.Triggers;
 
+        /// <summary>Why the meter's own log isn't being written although it should be, or null.</summary>
+        public string? OwnLogProblem => meter?.OwnLogProblem;
+
         /// <summary>Every saved battle. Null while the meter is not up.</summary>
         public HistoryStore? History => meter?.History;
 
@@ -212,6 +215,7 @@ namespace PfPresets
 
             settings!.UseLog = config.MeterUseLog;
             settings.LogFolder = config.MeterLogFolder;
+            settings.WriteLog = config.MeterWriteLog;
             meter.AddCommands();
             if (!meter.ReadsDamage)
                 Problem = "The meter can't read any damage since the last game update, so it stays empty. It needs an "
