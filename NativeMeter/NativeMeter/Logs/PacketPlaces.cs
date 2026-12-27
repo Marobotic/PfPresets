@@ -80,7 +80,8 @@ internal sealed unsafe record PacketPlaces(nint Fetch, nint Record, nint Rsv, IR
 
         var image = scanner.Module.BaseAddress;
         // The game's code, without the last few bytes: what looks like a call may lead anywhere, and reading there would end the game.
-        nint from = scanner.TextSectionBase, to = from + scanner.TextSectionSize - Further;
+        // Not TextSectionBase: that is in the scanner's own copy.
+        nint from = image + (nint)scanner.TextSectionOffset, to = from + scanner.TextSectionSize - Further;
         var code = (byte*)scanner.ScanText(DispatchSignature);
         var first = -(sbyte)code[3];
         var count = *(int*)(code + 10) + 1;
