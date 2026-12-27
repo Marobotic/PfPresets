@@ -26,8 +26,6 @@ namespace PfPresets
         private readonly HashSet<string> triggerGroupsOpen = new();
 
         private static readonly string[] TriggerFilters = { "All", "On" };
-        private const string TriggerCantRun = "Not yet";
-        private bool? triggersMissing; // some can't run; that doesn't change while the plugin runs
 
         private void DrawTriggerSettings()
         {
@@ -92,14 +90,8 @@ namespace PfPresets
         {
             IReadOnlyList<TriggerSet> all = TriggerList.All;
 
-            triggersMissing ??= all.Any(set => !triggers.CanRun(set));
             using (UiHelpFont.Push())
-            {
-                ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - SettingsPageMargin);
-                ImGui.TextColored(FbSlate400, "The triggers come from cactbot."
-                    + (triggersMissing == true ? $" \"{TriggerCantRun}\" means the meter doesn't read everything that duty's triggers need." : string.Empty));
-                ImGui.PopTextWrapPos();
-            }
+                ImGui.TextColored(FbSlate400, "The triggers come from cactbot.");
             ImGui.Dummy(new Vector2(0, 10f));
 
             const float filterW = 132f, gap = 10f;
@@ -190,8 +182,9 @@ namespace PfPresets
                 return;
             }
 
-            bool can = triggers.CanRun(set), on = triggers.IsOn(set.Id);
-            string tag = can ? string.Empty : TriggerCantRun;
+            CantRun? why = triggers.WhyNot(set);
+            bool can = why == null, on = triggers.IsOn(set.Id);
+            string tag = why?.Tag ?? string.Empty;
             float right = can || on ? FbSwitchW : 0f;
             if (!can)
                 using (UiHelpFont.Push())
@@ -205,12 +198,12 @@ namespace PfPresets
             if (can || on)
                 DrawSetting(name, () => triggers.IsOn(set.Id), v => triggers.SetOn(set.Id, v), string.Empty, last, tag: tag);
             else
-                DrawTriggerGreyRow(name, width, last);
+                DrawTriggerGreyRow(name, why!, width, last);
             ImGui.PopID();
         }
 
         /// <summary>A duty that can't be switched on, with why where its switch would be.</summary>
-        private void DrawTriggerGreyRow(string name, float width, bool last)
+        private void DrawTriggerGreyRow(string name, CantRun because, float width, bool last)
         {
             var row = new SettingsRow(ImGui.GetCursorScreenPos(), SettingRowHeight, width, false, name, string.Empty);
             var dl = ImGui.GetWindowDrawList();
@@ -219,12 +212,12 @@ namespace PfPresets
                 dl.AddText(new Vector2(row.Min.X, row.CentreY - ImGui.GetTextLineHeight() * 0.5f), grey, name);
             using (UiHelpFont.Push())
             {
-                Vector2 why = ImGui.CalcTextSize(TriggerCantRun);
-                dl.AddText(new Vector2(row.Min.X + width - why.X, row.CentreY - why.Y * 0.5f), grey, TriggerCantRun);
+                Vector2 why = ImGui.CalcTextSize(because.Tag);
+                dl.AddText(new Vector2(row.Min.X + width - why.X, row.CentreY - why.Y * 0.5f), grey, because.Tag);
             }
             ImGui.InvisibleButton("##triggerGrey", new Vector2(width, SettingRowHeight));
             if (ImGui.IsItemHovered())
-                PaddedTooltip("The meter doesn't read everything these triggers need yet: warnings would be missing.");
+                PaddedTooltip(because.Reason);
             EndSettingsRow(row, last);
         }
 

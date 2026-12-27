@@ -67,8 +67,9 @@ public sealed class Feed {
     private readonly AutoResetEvent filled = new(false);
     private byte[] filling = new byte[1 << 20], emptying = new byte[1 << 20];
     private int used;
+    private bool full;
 
-    /// <summary>Something did not fit, so the log has a hole from here on.</summary>
+    /// <summary>Something did not fit in what <see cref="Take"/> gave last, so the log has a hole there.</summary>
     public bool Overflowed { get; private set; }
 
     public void Add(in FeedHeader header, ReadOnlySpan<byte> data, ReadOnlySpan<byte> more = default) {
@@ -77,7 +78,7 @@ public sealed class Feed {
             var need = used + size + data.Length + more.Length;
             if (need > filling.Length) {
                 if (need > Most) {
-                    Overflowed = true;
+                    full = true;
                     return;
                 }
                 Array.Resize(ref filling, Math.Max(need, filling.Length * 2));
@@ -100,6 +101,7 @@ public sealed class Feed {
             (filling, emptying) = (emptying, filling);
             var length = used;
             used = 0;
+            (Overflowed, full) = (full, false);
             return emptying.AsSpan(0, length);
         }
     }

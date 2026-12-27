@@ -5,23 +5,24 @@ using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using NativeMeter.Combat;
+using NativeMeter.Logs;
 
 namespace NativeMeter.Callouts;
 
 /// <summary>
-/// The trigger sets that are on, as on-screen text. The script and hooks are created on entering a zone one of them is
-/// for and removed on leaving, so it costs nothing elsewhere. The plugin draws <see cref="Lines"/>; this only keeps them.
-/// Framework thread only, but for <see cref="ITriggerSettings"/>.
+/// The trigger sets that are on, as on-screen text. The script is there from entering a zone one of them is for until
+/// leaving it, and while it is, <see cref="Sink"/> wants the log's lines. The plugin draws <see cref="Lines"/>; this only
+/// keeps them. Framework thread only, but for <see cref="ITriggerSettings"/>.
 /// </summary>
+/// <param name="prepare">Gets ready what reads the game, before it is needed.</param>
 internal sealed class CalloutService(
-    CombatTracker tracker, IGameInteropProvider interop, ISigScanner scanner, IObjectTable objects, IPartyList party,
-    ICondition condition, IClientState clientState, IChatGui chat, IPluginLog log, IFramework framework, string configDirectory) : ITriggerSettings, IDisposable {
+    CombatTracker tracker, ICondition condition, IClientState clientState, IChatGui chat, IPluginLog log, IFramework framework,
+    string configDirectory, Action prepare) : ITriggerSettings, IDisposable {
     private const int SampleMs = 8000;
     private const int MovingMs = 600_000;
 
     private readonly CalloutSettings settings = CalloutSettings.Load(configDirectory);
     private CalloutWorker? worker;
-    private CalloutCapture? capture;
     private readonly CalloutLines lines = new();
     private volatile bool moving;
     private string? told;
@@ -30,19 +31,26 @@ internal sealed class CalloutService(
     private uint seenZone;
     private List<string>? seenSets;
     private TriggerSet[] running = [];
+    private List<string>? workerSets; // the ones the worker knows of, whatever their zone
+    private bool prepared;
 
     // Reading the list takes a tenth of a second the first time: not in the frame that needs it.
-    private readonly Task warm = Task.Run(() => TriggerList.All.Count);
+    private readonly Task<Dictionary<string, CantRun>> cantRun = Task.Run(() => TriggerList.All.Select(set => (set.Id, Why: WhyNot(set, tracker)))
+        .Where(set => set.Why is not null).ToDictionary(set => set.Id, set => set.Why!));
 
-    /// <summary>Checks only: this zone counts as Dancing Mad's, to compare the captured events outside the fight.</summary>
-    internal uint TrialZone { get; set; }
+    /// <summary>Who wants the log's lines, or null while no trigger set runs here.</summary>
+    public ILogLineSink? Sink => worker;
 
-    public void Update() {
+    /// <summary>Done once nothing of the last run goes on any more.</summary>
+    public Task Ended { get; private set; } = Task.CompletedTask;
+
+    /// <param name="problem">Why there are no lines, or null.</param>
+    public void Update(string? problem) {
         Follow();
         if (worker is null) return;
-        capture!.Update();
         if (worker.Failure is { } failure) Tell($"stopped: {failure}");
-        else if (told is null && worker.Filter is not null) Tell(capture.Problem() is { } off ? $"are running, but these are not being read: {off}" : "ready");
+        else if (problem is not null) Tell($"can't run: {problem}");
+        else if (told is null && worker.Ready) Tell("ready");
         while (worker.TryTake(out var c)) {
             log.Information($"[NativeMeter.Callouts] {c.Kind} \"{c.Text}\" {c.DurationMs} ms ({c.TriggerId})");
             lines.Show(c.Kind, c.Text, c.DurationMs, Environment.TickCount64);
@@ -61,19 +69,30 @@ internal sealed class CalloutService(
     /// <summary>Starts and stops with the zone and with what is on. A set for another zone changes nothing here.</summary>
     private void Follow() {
         var zone = settings.Enabled && clientState.IsLoggedIn ? clientState.TerritoryType : 0u;
-        if (TrialZone != 0 && zone == TrialZone) zone = CalloutEngine.ZoneId;
         var on = settings.Sets;
         if (zone == seenZone && ReferenceEquals(on, seenSets)) return;
         var moved = zone != seenZone;
         (seenZone, seenSets) = (zone, on);
         var asked = zone == 0 ? [] : TriggerSets.For(zone, on);
-        var here = asked.Where(CanRun).ToArray();
+        var here = asked.Where(set => WhyNot(set) is null).ToArray();
+        if (zone != 0 && on.Count > 0 && !prepared) { // somebody will want them: their first duty shouldn't wait for this
+            prepared = true;
+            prepare();
+            if (here.Length == 0) Ended = CalloutWorker.Warm();
+        }
         // Only what was switched on when more could be read than now.
-        if (moved && asked.Length > here.Length) chat.PrintError($"Triggers for {Names(asked.Except(here))} can't run yet: the meter doesn't read everything they need.", "PF Analysis");
+        if (moved) foreach (var set in asked.Except(here)) chat.PrintError($"Triggers for {set.ZoneLabel} can't run. {WhyNot(set)!.Reason}", "PF Analysis");
         if (!moved && here.SequenceEqual(running)) return;
+        if (worker is not null && here.Length > 0 && ReferenceEquals(on, workerSets)) { // the ones for every duty go on
+            running = here;
+            told = null;
+            if (!moving) lines.Clear();
+            worker.Zone(zone);
+            return;
+        }
         Stop();
         running = here;
-        if (here.Length > 0) Start(zone);
+        if (here.Length > 0) Start(zone, on);
     }
 
     private static string Names(IEnumerable<TriggerSet> sets) => string.Join(", ", sets.Select(set => set.ZoneLabel));
@@ -103,7 +122,7 @@ internal sealed class CalloutService(
                 }
                 return found ? "Copied your callout settings from cactbot." : "No callout settings found in cactbot.";
             case "":
-                return $"Triggers are {(settings.Enabled ? "on" : "off")}, for {OnCount(TriggerSets.All)} duties{(worker is null ? " (they start when you enter one)" : $". Running: {Names(running)}, {capture!.Status()}")}. "
+                return $"Triggers are {(settings.Enabled ? "on" : "off")}, for {OnCount(TriggerSets.All)} duties{(worker is null ? " (they start when you enter one)" : $". Running: {Names(running)}, {worker.Lines} lines read")}. "
                     + "Options: on, off, test, move, import.";
             default:
                 return "Unknown option. Use /nmeter callouts on, off, test, move or import.";
@@ -125,7 +144,12 @@ internal sealed class CalloutService(
 
     public int OnCount(IReadOnlyList<TriggerSet> sets) => sets.Count(set => IsOn(set.Id));
 
-    public bool CanRun(TriggerSet set) => set.Needs.All(EventLines.Types.Contains);
+    public CantRun? WhyNot(TriggerSet set) => cantRun.Result.GetValueOrDefault(set.Id);
+
+    private static CantRun? WhyNot(TriggerSet set, CombatTracker tracker) =>
+        !set.Needs.All(LineBuilder.Types.Contains) ? new CantRun("Not yet", "The meter doesn't read everything these triggers need yet: warnings would be missing.")
+        : set.ZoneIds.Length > 0 && set.ZoneIds.All(zone => tracker.ZoneFor(zone).IsPvP) ? new CantRun("Not in PvP", "Triggers don't run in PvP.")
+        : null;
 
     public void SetOn(string id, bool on) {
         var others = settings.Sets.Where(set => set != id);
@@ -181,22 +205,23 @@ internal sealed class CalloutService(
         }
     });
 
-    private void Start(uint zone) {
+    private void Start(uint zone, List<string> on) {
         told = null;
-        worker = new CalloutWorker(settings.Cactbot.ToJsonString(), [.. running.Select(set => set.Id)], zone, (message, ex) => {
+        workerSets = on;
+        worker = new CalloutWorker(settings.Cactbot.ToJsonString(), on, zone, (message, ex) => {
             if (ex is null) log.Information($"[NativeMeter.Callouts] {message}");
             else log.Error(ex, $"[NativeMeter.Callouts] {message}");
         });
-        capture = new CalloutCapture(worker, tracker, interop, scanner, objects, party, condition, log);
-        log.Information($"[NativeMeter.Callouts] Started: {capture.Status()}");
+        log.Information($"[NativeMeter.Callouts] Started: {Names(running)}");
     }
 
     private void Stop() {
-        if (capture is not null) log.Information($"[NativeMeter.Callouts] Stopped: {capture.Status()}");
-        capture?.Dispose();
-        capture = null;
-        worker?.Dispose();
-        worker = null;
+        if (worker is not null) {
+            log.Information($"[NativeMeter.Callouts] Stopped after {worker.Lines} lines");
+            worker.Dispose();
+            Ended = Task.WhenAll(Ended, worker.Ended);
+            worker = null;
+        }
         running = [];
         if (!moving) lines.Clear();
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Keys;
@@ -53,7 +54,11 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     private CombatTracker? tracker;
     private LiveMeter? live;
     private ActLogs? logs;
-    private LineCapture? ownLog;
+    private LineCapture? capture;
+    private LogFileSink? file;
+    private string? captureFailure;
+    private (object? File, object? Triggers) failedFor;
+    private readonly HashSet<string> said = [];
     private BattleRecordAddon? battleRecord;
     private PartyListNumbers? partyListNumbers;
     private BattleRecordDtr? dtrEntry;
@@ -76,8 +81,8 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             live = new LiveMeter(tracker, text, Log, PluginInterface.GetPluginConfigDirectory(), history,
                 () => ObjectTable.LocalPlayer?.Name.TextValue ?? string.Empty);
             logs = new ActLogs(tracker, history, text, config, ObjectTable, ClientState, Condition, Log, PluginInterface.ConfigFile.DirectoryName!);
-            Try("callouts", () => callouts = new CalloutService(tracker, GameInterop, SigScanner, ObjectTable, PartyList, Condition, ClientState, ChatGui, Log,
-                Framework, PluginInterface.GetPluginConfigDirectory()));
+            Try("callouts", () => callouts = new CalloutService(tracker, Condition, ClientState, ChatGui, Log, Framework, PluginInterface.GetPluginConfigDirectory(),
+                () => LineCapture.Prepare(SigScanner, Log)));
             // Subscribed after the tracker's own handler, so each frame's events are processed before the meter ticks.
             Framework.Update += OnFrameworkUpdate;
         });
@@ -143,11 +148,13 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         logs?.Dispose();
 
         // Hooks off first. Each step is isolated so one failure can't leave hooks or listeners behind.
+        var triggersEnded = Task.CompletedTask;
         await Framework.RunOnFrameworkThread(() => {
             Framework.Update -= OnFrameworkUpdate;
-            Try("own log", () => ownLog?.Dispose());
-            ownLog = null;
+            Try("log capture", () => capture?.Dispose());
+            capture = null;
             Try("callouts", () => callouts?.Dispose());
+            triggersEnded = callouts?.Ended ?? triggersEnded;
             callouts = null;
             Try("combat tracker", () => tracker?.Dispose()); // ends the fight that is running, and the meter still saves it
 
@@ -161,6 +168,12 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             Try("info bar", () => dtrEntry?.Dispose());
             dtrEntry = null;
         });
+
+        try {
+            await triggersEnded.WaitAsync(TimeSpan.FromSeconds(5)); // it may be in the middle of loading a duty's
+        } catch (TimeoutException) {
+            Log.Warning("[NativeMeter] The triggers' thread is still busy; it ends by itself");
+        }
 
         if (live is not null) {
             try {
@@ -207,34 +220,47 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         try {
             logs?.Update();
         } catch (Exception ex) {
-            Log.Error(ex, "[NativeMeter] Following ACT's log failed");
-        }
-        try {
-            WriteOwnLog();
-        } catch (Exception ex) {
-            config.WriteLog = false; // until it is switched on again: whatever it is, it would be the same in the next frame
-            Log.Error(ex, "[NativeMeter] Writing our own log failed");
+            Failed("Following ACT's log", ex);
         }
         try {
             live?.Tick(tracker!.Now);
         } catch (Exception ex) {
-            Log.Error(ex, "[NativeMeter] Meter tick failed");
+            Failed("The meter's tick", ex);
         }
         try {
-            callouts?.Update();
+            callouts?.Update(captureFailure ?? capture?.Problem);
         } catch (Exception ex) {
-            Log.Error(ex, "[NativeMeter] Callouts update failed");
+            Failed("Updating the triggers", ex);
         }
+        CaptureLines();
     }
 
-    private void WriteOwnLog() {
-        if (config.WriteLog) {
-            ownLog ??= new LineCapture(tracker!, GameInterop, SigScanner, Condition, ChatGui, DataManager, Log,
-                new LogFileSink(LogFolders.OurFolder(PluginInterface.GetPluginConfigDirectory())));
-            ownLog.Update();
-        } else if (ownLog is not null) {
-            ownLog.Dispose();
-            ownLog = null;
+    /// <summary>Once for each error, not once a frame.</summary>
+    private void Failed(string what, Exception ex) {
+        if (said.Add(what + ex.Message)) Log.Error(ex, $"[NativeMeter] {what} failed (said once)");
+    }
+
+    /// <summary>The log's lines are made while the log is to be written or a trigger set runs here, and otherwise nothing of it is in the game.</summary>
+    private void CaptureLines() {
+        if (!config.WriteLog) file = null;
+        else file ??= new LogFileSink(LogFolders.OurFolder(PluginInterface.GetPluginConfigDirectory()));
+        var triggers = callouts?.Sink;
+        if (captureFailure is not null && (file, triggers) == failedFor) return; // it would be the same in the next frame
+        captureFailure = null;
+        try {
+            if (file is null && triggers is null) {
+                capture?.Dispose();
+                capture = null;
+                return;
+            }
+            capture ??= new LineCapture(tracker!, GameInterop, SigScanner, Condition, ChatGui, DataManager, Log);
+            capture.Update(file, triggers);
+        } catch (Exception ex) {
+            captureFailure = "reading the game failed. /xllog says why";
+            failedFor = (file, triggers);
+            Log.Error(ex, "[NativeMeter] Reading the game for the log and the triggers failed");
+            Try("log capture", () => capture?.Dispose());
+            capture = null;
         }
     }
 
@@ -336,7 +362,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     public ActLogs? Logs => logs;
 
     /// <summary>Why our own log isn't being written although it should be, or null.</summary>
-    public string? OwnLogProblem => ownLog?.Problem;
+    public string? OwnLogProblem => config.WriteLog ? captureFailure ?? capture?.Problem ?? capture?.FileProblem : null;
 
     /// <summary>Every saved battle. Null before <see cref="LoadAsync"/>.</summary>
     public Data.HistoryStore? History { get; private set; }

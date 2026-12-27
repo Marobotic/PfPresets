@@ -18,9 +18,7 @@ public sealed record PartyMember(string Id, string Name, uint WorldId, uint Job,
 /// Not thread-safe: one thread owns it (see <see cref="CalloutWorker"/>).
 /// Time is whatever the caller passes in, so a log replay and a live fight take the same path.
 /// </summary>
-/// <param name="settingsJson">cactbot's saved raidboss options (TriggerSetConfig, triggerSets, triggers), or "{}".</param>
-/// <param name="on">Ids of the sets the player has turned on.</param>
-public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<string> on) : IDisposable {
+public sealed class CalloutEngine : IDisposable {
     /// <summary>Dancing Mad (Ultimate): the set the callouts started with.</summary>
     public const uint ZoneId = 1363;
     public const string DancingMad = "DancingMadUltimate";
@@ -30,6 +28,7 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
 
     private readonly List<Callout> pending = [];
     private readonly Combatants combatants = new();
+    private readonly LogEvents events;
     private TriggerSet[] sets = [];
     private IReadOnlySet<int> lineTypes = new HashSet<int>();
     private bool tracksCombatants;
@@ -40,6 +39,16 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
     private (string Name, uint Job, uint Hp)? player;
     private string? party;
     private bool inCombat;
+
+    private readonly string settingsJson;
+    private readonly IReadOnlyCollection<string> on;
+
+    /// <param name="settingsJson">cactbot's saved raidboss options (TriggerSetConfig, triggerSets, triggers), or "{}".</param>
+    /// <param name="on">Ids of the sets the player has turned on.</param>
+    public CalloutEngine(string settingsJson, IReadOnlyCollection<string> on) {
+        (this.settingsJson, this.on) = (settingsJson, on);
+        events = new LogEvents(this);
+    }
 
     /// <summary>The script engine with one zone's sets in it.</summary>
     private sealed class Script : IDisposable {
@@ -77,10 +86,13 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
     /// <summary>The sets loaded for the current zone.</summary>
     public IReadOnlyList<TriggerSet> Loaded => sets;
 
-    /// <summary>The log line types these sets need; <see cref="Line"/> ignores all others.</summary>
-    public static IReadOnlySet<int> LineTypesOf(IReadOnlyCollection<TriggerSet> sets) => sets.Count == 0
-        ? new HashSet<int>()
-        : sets.SelectMany(s => s.Needs).Concat(AlwaysNeeded).ToHashSet();
+    /// <summary>A zone's sets are loaded and know who is playing: from here on there are callouts.</summary>
+    public bool Ready => script is not null && player is not null;
+
+    /// <summary>The log line types it takes to run these sets; <see cref="Line"/> ignores all others.</summary>
+    public static IReadOnlySet<int> LineTypesOf(IReadOnlyCollection<TriggerSet> sets) => ForTriggers(sets).Concat(LogEvents.LineTypes).ToHashSet();
+
+    private static IEnumerable<int> ForTriggers(IReadOnlyCollection<TriggerSet> sets) => sets.Count == 0 ? [] : sets.SelectMany(s => s.Needs).Concat(AlwaysNeeded);
 
     /// <summary>When the next delayed trigger is due (unix ms), or -1.</summary>
     public long NextDueMs => (long)Math.Ceiling(due);
@@ -100,7 +112,7 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
         script = null;
         due = -1;
         sets = wanted;
-        lineTypes = LineTypesOf(sets);
+        lineTypes = ForTriggers(sets).ToHashSet();
         tracksCombatants = sets.Any(s => s.LooksUpCombatants);
         if (sets.Length == 0) return;
         script = new Script(settingsJson, sets, now, request => request.Contains("\"getCombatants\"") ? combatants.Answer(request) : "null",
@@ -127,10 +139,13 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
         Tell(now, "party", party);
     }
 
-    /// <summary>One event in network-log form ("20|time|id|name|...").</summary>
+    /// <summary>One line of the log ("20|time|id|name|..."). The zone, the player, the party and the fight are read from it too.</summary>
     public void Line(string raw, long now) {
         Advance(now);
-        if (script is null || !int.TryParse(raw.AsSpan(0, Math.Max(0, raw.IndexOf('|'))), out var type) || !lineTypes.Contains(type)) return;
+        if (!int.TryParse(raw.AsSpan(0, Math.Max(0, raw.IndexOf('|'))), out var type)) return;
+        events.Line(type, raw, now);
+        if (type == 1) combatants.Clear(); // everybody there is announced after it
+        if (script is null || !lineTypes.Contains(type)) return;
         if (tracksCombatants) combatants.Line(type, raw);
         script.Js.Invoke(script.Line, raw, now);
         Collect(now);
@@ -151,12 +166,6 @@ public sealed class CalloutEngine(string settingsJson, IReadOnlyCollection<strin
     public void Drain(List<Callout> into) {
         into.AddRange(pending);
         pending.Clear();
-    }
-
-    /// <summary>The ids the loaded triggers listen for, or null while none are loaded (needs a player and the zone).</summary>
-    public CalloutFilter? Filter() {
-        var json = script is null ? "{}" : Call("wants").AsString();
-        return json == "{}" ? null : new CalloutFilter(json);
     }
 
     public string Info() => script is null ? "{}" : Call("info").AsString();

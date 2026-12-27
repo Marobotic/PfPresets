@@ -139,36 +139,6 @@ class NoBars extends TimelineUI {
   }
 }
 
-// Which ids the triggers listen for, per line type, so the plugin can skip everything else.
-// null = take every line of that type.
-const wants = () => {
-  const out: { [code: string]: string[] | null } = {};
-  for (const [code, list] of r.byType) {
-    let ids: string[] | null = [];
-    for (const t of list) {
-      const p = (t as { netRegex?: { [k: string]: unknown } }).netRegex ?? {};
-      const pair = p.pair as { key: string; value: string | string[] }[] | undefined;
-      const v = code === '26' || code === '30'
-        ? p.effectId
-        : code === '273'
-        ? p.category
-        : code === '261'
-        ? pair?.find((x) => x.key === 'BNpcID')?.value
-        : code === '271' || code === '272' || code === '03'
-        ? undefined
-        : p.id;
-      const vals = (Array.isArray(v) ? v : [v]) as unknown[];
-      if (!vals.every((x) => typeof x === 'string' && /^[0-9A-Fa-f]+$/.test(x))) {
-        ids = null;
-        break;
-      }
-      ids.push(...vals as string[]);
-    }
-    out[code] = ids === null ? null : [...new Set(ids)];
-  }
-  return JSON.stringify(out);
-};
-
 // The config page saves these as typed, so a number may come as text.
 const seconds = (v: number | string | undefined) => {
   const n = parseFloat(String(v));
@@ -227,7 +197,6 @@ g.CALLOUTS = {
     timeline.OnNetLog({ type: 'LogLine', line: [], rawLine: raw });
   },
   take: () => queue.length === 0 ? '' : JSON.stringify(queue.splice(0)),
-  wants,
   definitions: logDefinitions, // for synth.mjs
   info: () => JSON.stringify(r.info()),
 };

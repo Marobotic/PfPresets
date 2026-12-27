@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="NativeMeter.Rdps.Tests" />
+    <InternalsVisibleTo Include="replay" />
   </ItemGroup>
   <Target Name="ZipTriggers" Inputs="@(TriggerFile);triggers.json;$(MSBuildProjectFile)" Outputs="$(IntermediateOutputPath)triggers.zip">
     <MakeDir Directories="$(IntermediateOutputPath)" />

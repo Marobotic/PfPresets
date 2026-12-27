@@ -1,14 +1,14 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text;
 
 namespace NativeMeter.Callouts;
 
 /// <summary>
 /// Owns a <see cref="CalloutEngine"/> on its own thread, so neither loading it nor running a trigger
-/// ever holds up a game frame. Events are stamped when posted; delayed callouts wake the thread on time.
-/// It takes the log line by line (<see cref="ILogLineSink"/>) or as single events (<see cref="PostLine"/>).
+/// ever holds up a game frame. It takes the log line by line (<see cref="ILogLineSink"/>). Lines are stamped as they come in;
+/// delayed callouts wake the thread on time.
 /// </summary>
 public sealed class CalloutWorker : ILogLineSink, IDisposable {
     private readonly record struct Item(long At, Action<CalloutEngine, long> Work);
@@ -19,45 +19,73 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
     private readonly Action<string, Exception?> log;
     private readonly IReadOnlyCollection<string> on;
     private readonly HashSet<string> reported = []; // worker thread: the same error once, not on every line
-    private volatile CalloutFilter? filter;
-    private volatile IReadOnlySet<int> lineTypes;
+    private readonly Func<long> clock;
+    private readonly TaskCompletionSource ended = new();
+    private readonly Lock zoneGate = new(); // the game's thread and the log's both say where the player is
+    private volatile IReadOnlySet<int> lineTypes = CalloutEngine.LineTypesOf([]);
     private volatile uint zone;
+    private volatile bool ready;
+    private long lines;
 
     /// <param name="on">Ids of the trigger sets the player has turned on.</param>
     /// <param name="log">Called from the worker thread.</param>
-    public CalloutWorker(string settingsJson, IReadOnlyCollection<string> on, uint zoneId, Action<string, Exception?> log) {
+    /// <param name="clock">Unix ms. For a replay, whose lines come faster than they did.</param>
+    public CalloutWorker(string settingsJson, IReadOnlyCollection<string> on, uint zoneId, Action<string, Exception?> log, Func<long>? clock = null) {
         this.on = [.. on];
         this.log = log;
+        this.clock = clock ?? (() => StartUnixMs + (long)Clock.Elapsed.TotalMilliseconds);
         Zone(zoneId);
         new Thread(() => Run(settingsJson), 8 << 20) { IsBackground = true, Name = "NativeMeter callouts" }.Start();
     }
 
-    /// <summary>Null until a player is known and the triggers are loaded; events before that are not needed.</summary>
-    public CalloutFilter? Filter => filter;
+    /// <summary>The zone's triggers are loaded and know who is playing.</summary>
+    public bool Ready => ready;
+
+    /// <summary>How many lines the triggers were given.</summary>
+    public long Lines => Interlocked.Read(ref lines);
+
+    /// <summary>Done once the thread has ended, some time after <see cref="Dispose"/>.</summary>
+    public Task Ended => ended.Task;
 
     /// <summary>Why there are no callouts in this zone, or null while all is fine.</summary>
     public string? Failure { get; private set; }
 
-    public static long Now => StartUnixMs + (long)Clock.Elapsed.TotalMilliseconds;
-
-    public void Post(Action<CalloutEngine, long> work) {
-        if (!stop.IsCancellationRequested) inbox.Add(new Item(Now, work));
+    /// <summary>
+    /// Loads the smallest set once and lets it go. The first load after the plugin starts takes seconds, nearly all of it for
+    /// compiling the script interpreter; a zone's own sets then take a fraction of that. The task ends with it.
+    /// </summary>
+    public static Task Warm() {
+        var worker = new CalloutWorker("{}", ["CactbotGeneral"], 1, (_, _) => { });
+        worker.Post((e, at) => e.Player("Nobody", 19, at));
+        worker.Post((_, _) => worker.Dispose());
+        return worker.Ended;
     }
 
-    public void PostLine(string line) => Post((e, at) => e.Line(line, at));
+    internal void Post(Action<CalloutEngine, long> work) {
+        if (!stop.IsCancellationRequested) inbox.Add(new Item(clock(), work));
+    }
 
-    /// <summary>The player is in another zone: its trigger sets are loaded, the last one's are dropped.</summary>
-    [MemberNotNull(nameof(lineTypes))]
+    /// <summary>
+    /// The player is in another zone: its trigger sets are loaded, the last one's are dropped. The log says so too, but only
+    /// once the player is standing there; the loading screen is time enough to load them.
+    /// </summary>
     public void Zone(uint id) {
-        zone = id;
-        filter = null;
-        lineTypes = CalloutEngine.LineTypesOf(TriggerSets.For(id, on));
-        Post((e, at) => LoadZone(e, id, at));
+        lock (zoneGate) {
+            if (id == zone) return;
+            zone = id;
+            ready = false;
+            lineTypes = CalloutEngine.LineTypesOf(TriggerSets.For(id, on));
+            Post((e, at) => LoadZone(e, id, at));
+        }
     }
 
     /// <summary>A line of the log. Its own time is the server's; the triggers wait by this PC's clock, like cactbot.</summary>
     public void Line(ReadOnlySpan<byte> utf8Line, int type, DateTime serverTimeUtc) {
-        if (lineTypes.Contains(type)) PostLine(Encoding.UTF8.GetString(utf8Line));
+        if (!lineTypes.Contains(type)) return;
+        var line = Encoding.UTF8.GetString(utf8Line);
+        if (type == 1 && uint.TryParse(line.Split('|')[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var id)) Zone(id);
+        Interlocked.Increment(ref lines);
+        Post((e, at) => e.Line(line, at));
     }
 
     public bool TryTake(out Callout callout) => outbox.TryDequeue(out callout!);
@@ -71,18 +99,19 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
             engine = new CalloutEngine(settingsJson, on) { TriggerFailed = (id, error) => log($"trigger \"{id}\" failed", new InvalidOperationException(error)) };
             var fired = new List<Callout>();
             var token = stop.Token;
+            long time = 0; // never backwards: two threads post
             while (!token.IsCancellationRequested) {
                 var due = engine.NextDueMs;
-                var wait = due < 0 ? Timeout.Infinite : (int)Math.Clamp(due - Now, 0, int.MaxValue);
+                var wait = due < 0 ? Timeout.Infinite : (int)Math.Clamp(due - clock(), 0, int.MaxValue);
                 try {
-                    if (inbox.TryTake(out var item, wait, token)) item.Work(engine, item.At);
-                    else engine.Advance(Now);
+                    if (inbox.TryTake(out var item, wait, token)) item.Work(engine, time = Math.Max(time, item.At));
+                    else engine.Advance(time = Math.Max(time, clock()));
                 } catch (OperationCanceledException) {
                     break;
                 } catch (Exception ex) {
                     if (reported.Add(ex.Message)) log("callout event failed", ex);
                 }
-                if (filter is null && engine.CurrentZone == zone && engine.Filter() is { } f) filter = f;
+                if (!ready && engine.Ready && engine.CurrentZone == zone) ready = true;
                 engine.Drain(fired);
                 foreach (var c in fired) outbox.Enqueue(c);
                 fired.Clear();
@@ -91,7 +120,9 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
             Failure = ex.Message;
             log("callouts stopped", ex);
         } finally {
+            stop.Cancel(); // nobody takes anything out of the inbox any more
             engine?.Dispose();
+            ended.SetResult();
         }
     }
 

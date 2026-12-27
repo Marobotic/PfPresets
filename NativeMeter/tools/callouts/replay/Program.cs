@@ -1,7 +1,9 @@
 // The plugin's side of the check in README.md.
-//   replay <events> <settings.json> <out> <player>   runs one log's events (events.js) with every trigger set on
+//   replay log <log> <settings.json> <out>           a log, line by line, into what the game capture feeds, with every trigger set on
+//   replay <events> <settings.json> <out> <player>   the same for made-up events (synth.mjs), straight into the engine
 //   replay sets <part> <parts>                       loads every set once: errors, time and memory
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using NativeMeter.Callouts;
 
@@ -34,10 +36,35 @@ if (args[0] == "sets") {
     return;
 }
 
+var fired = new List<Callout>();
+string Text() => string.Join("\n", fired.Select(c => $"{c.AtMs}\t{c.Kind.ToString().ToLowerInvariant()}\t{c.DurationMs}\t{c.TriggerId}\t{c.Text}"));
+if (args[0] == "log") {
+    long now = 0, count = 0;
+    var said = new List<string>();
+    var watch = Stopwatch.StartNew();
+    using (var worker = new CalloutWorker(File.ReadAllText(args[2]), everything, 0, (message, ex) => said.Add($"{message} {ex?.Message}"), () => Volatile.Read(ref now))) {
+        ILogLineSink sink = worker;
+        foreach (var l in File.ReadLines(args[1])) {
+            var f = l.Split('|', 3);
+            if (f.Length < 3 || !DateTimeOffset.TryParse(f[1], out var stamp)) continue;
+            Volatile.Write(ref now, Math.Max(now, stamp.ToUnixTimeMilliseconds())); // as in events.js
+            sink.Line(Encoding.UTF8.GetBytes(l), int.Parse(f[0]), stamp.UtcDateTime);
+            count++;
+        }
+        using var done = new ManualResetEventSlim();
+        worker.Post((_, _) => { });
+        worker.Post((_, _) => done.Set()); // what the one before it fired is out by now
+        done.Wait();
+        while (worker.TryTake(out var c)) fired.Add(c);
+        File.WriteAllText(args[3], Text());
+        Console.WriteLine($"{count} lines, {worker.Lines} of them read, in {watch.ElapsedMilliseconds} ms, {fired.Count} callouts; said: {string.Join(" ; ", said)}");
+    }
+    return;
+}
+
 var (events, settings, output, me) = (args[0], args[1], args[2], args[3]);
 using var e = new CalloutEngine(File.ReadAllText(settings), everything);
 var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-var fired = new List<Callout>();
 long lines = 0;
 double total = 0, worst = 0, load = 0;
 foreach (var l in File.ReadLines(events)) {
@@ -59,5 +86,5 @@ foreach (var l in File.ReadLines(events)) {
     if (lines > 2000) worst = Math.Max(worst, ms);
 }
 e.Drain(fired);
-File.WriteAllText(output, string.Join("\n", fired.Select(c => $"{c.AtMs}\t{c.Kind.ToString().ToLowerInvariant()}\t{c.DurationMs}\t{c.TriggerId}\t{c.Text}")));
+File.WriteAllText(output, Text());
 Console.WriteLine($"{string.Join('+', e.Loaded.Select(s => s.Id))}: {lines} lines, {total / Math.Max(1, lines):0.000} ms each, worst {worst:0}, zone and player {load:0} ms, {fired.Count} callouts; said: {(e.Messages() is { Length: > 0 } m ? m[..Math.Min(300, m.Length)] : "nothing")}");

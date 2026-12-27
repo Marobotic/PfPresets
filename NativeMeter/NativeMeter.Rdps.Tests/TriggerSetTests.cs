@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using NativeMeter.Callouts;
+using NativeMeter.Logs;
 using Xunit;
 
 namespace NativeMeter.Rdps.Tests;
@@ -49,7 +50,7 @@ public class TriggerSetTests {
     public void NothingRunsThatWasNotTurnedOn() {
         using var engine = Entered(CalloutEngine.ZoneId, "{}");
         Assert.Empty(engine.Loaded);
-        Assert.Null(engine.Filter());
+        Assert.False(engine.Ready);
         engine.Line("33|0|800375D2|4000000F|00|00|00|00|", 10);
         Assert.Equal(-1, engine.NextDueMs);
         Assert.Empty(Fired(engine));
@@ -102,11 +103,11 @@ public class TriggerSetTests {
         using var engine = Entered(ZoneOf("ContainmentBayP1T6Extreme"), "{}", "ContainmentBayP1T6Extreme");
         var failed = new List<string>();
         engine.TriggerFailed = (id, error) => failed.Add($"{id}: {error.Split('\n')[0]}");
-        void Quasar(long at) => engine.Line(EventLines.Ability(false, 0x40000001, "Sophia", 0x19A8, EventLines.NoTarget, "", 1, 50, 0, 0), at);
+        void Quasar(long at) => engine.Line($"21|0|40000001|Sophia|19A8||E0000000||{new string('|', 32)}1.00|50.00|0.00|0.00|{new string('|', 10)}", at);
         Quasar(1000);
         Quasar(10_000);
         Assert.StartsWith("SophiaEX Quasar Setup: ", Assert.Single(failed));
-        engine.Line(EventLines.Cast(0x40000001, "Sophia", 0x19B0, 0x40000001, "Sophia", 3, 0, 0, 0, 0), 11_000);
+        engine.Line("20|0|40000001|Sophia|19B0||40000001|Sophia|3.000|0.00|0.00|0.00|0.00|", 11_000);
         Assert.Equal("SophiaEX Thunder 2", Assert.Single(Fired(engine)).TriggerId);
         Quasar(70_000);
         Assert.Equal(2, failed.Count);
@@ -114,9 +115,28 @@ public class TriggerSetTests {
 
     /// <summary>What the settings page offers: a set whose every type of line the game capture writes.</summary>
     [Fact]
-    public void ASetNeedsTheLinesOfItsTriggersAndOfWhoIsWhere() {
-        Assert.Empty(TriggerSets.All.Single(s => s.Id == CalloutEngine.DancingMad).Needs.Except(EventLines.Types));
+    public void EverySetCanRunOnTheLinesThereAre() {
+        Assert.Empty(TriggerSets.All.SelectMany(s => s.Needs).Except(LineBuilder.Types));
+        Assert.Empty(CalloutEngine.LineTypesOf([]).Except(LineBuilder.Types));
         Assert.All(TriggerSets.All.Where(s => s.Events.Contains("getCombatants")), s => Assert.Empty(new[] { 24, 38, 39 }.Except(s.Needs)));
+    }
+
+    /// <summary>The zone, the player with their HP, the party and the fight: what OverlayPlugin tells beside the log.</summary>
+    [Fact]
+    public void WhatIsNotALineComesFromTheLogToo() {
+        using var engine = new CalloutEngine("{}", [General]);
+        string[] log = [
+            "01|t|B1|Limsa Lominsa|h", "02|t|10000001|Test Player|h", "03|t|10000001|Test Player|13|64|0000|4B|Malboro|0|0|900|1000|10000|10000|||0|0|0|0|h",
+            "11|t|2|10000001|10000002|h", "260|t|0|1|1|1|h",
+        ];
+        foreach (var l in log[..2]) engine.Line(l, 0);
+        Assert.False(engine.Ready);
+        foreach (var l in log[2..]) engine.Line(l, 0);
+        Assert.True(engine.Ready);
+        Assert.Equal(177u, engine.CurrentZone);
+        Assert.Contains("\"me\":\"Test Player\",\"job\":\"PLD\"", engine.Info());
+        engine.Line("12|t|21|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|0|h", 0);
+        Assert.Contains("\"job\":\"WAR\"", engine.Info());
     }
 
     [Fact]

@@ -103,24 +103,9 @@ public sealed unsafe class CombatTracker : IDisposable {
         Encounters.Emitted += OnEncounterEvent;
     }
 
-    private Action<uint, nint, nint>? actionEffectSeen;
-    private Action<uint, uint, uint, uint, uint, uint>? actorControlSeen;
-
-    /// <summary>Every action result as it arrives, before the game applies it: caster, Header*, GameObjectId* targets. On the game thread.</summary>
-    internal event Action<uint, nint, nint>? ActionEffectSeen {
-        add { actionEffectSeen += value; UpdateHooks(); }
-        remove { actionEffectSeen -= value; UpdateHooks(); }
-    }
-
-    /// <summary>Every actor control as it arrives: actor, category, first four arguments. On the game thread.</summary>
-    internal event Action<uint, uint, uint, uint, uint, uint>? ActorControlSeen {
-        add { actorControlSeen += value; UpdateHooks(); }
-        remove { actorControlSeen -= value; UpdateHooks(); }
-    }
-
     private Action<uint, ControlData>? controlReceived;
 
-    /// <summary>The same with everything the log says about one. Not what a duty recording plays back.</summary>
+    /// <summary>Every actor control as it arrives, with everything the log says about one. On the game thread. Not what a duty recording plays back.</summary>
     internal event Action<uint, ControlData>? ControlReceived {
         add { controlReceived += value; UpdateHooks(); }
         remove { controlReceived -= value; UpdateHooks(); }
@@ -246,9 +231,9 @@ public sealed unsafe class CombatTracker : IDisposable {
 
     // ---------------------------------------------------------------- hooks
 
-    /// <summary>The hooks are in while somebody needs them: the meter, or the callouts and the log while another log stands in for it.</summary>
+    /// <summary>The hooks are in while somebody needs them: the meter, or the log's capture while another log stands in for it.</summary>
     private void UpdateHooks() {
-        var wanted = enabled && !disposed && (Capturing || actionEffectSeen is not null || actorControlSeen is not null || controlReceived is not null);
+        var wanted = enabled && !disposed && (Capturing || controlReceived is not null);
         if (wanted == hooked) return;
         hooked = wanted;
         if (wanted) {
@@ -288,11 +273,6 @@ public sealed unsafe class CombatTracker : IDisposable {
         } catch (Exception ex) {
             LogThrottled("ActionEffect", ex);
         }
-        try {
-            if (header != null && targetEntityIds != null) actionEffectSeen?.Invoke(casterEntityId, (nint)header, (nint)targetEntityIds);
-        } catch (Exception ex) {
-            LogThrottled("ActionEffect listener", ex);
-        }
         // OriginalDisposeSafe: still valid if Dispose raced this call (Original would throw into the game).
         receiveHook!.OriginalDisposeSafe(casterEntityId, casterPtr, targetPos, header, effects, targetEntityIds);
     }
@@ -306,7 +286,6 @@ public sealed unsafe class CombatTracker : IDisposable {
             LogThrottled("ActorControl", ex);
         }
         try {
-            actorControlSeen?.Invoke(entityId, category, arg1, arg2, arg3, arg4);
             if (!isRecorded) controlReceived?.Invoke(entityId, new ControlData { Category = category, P1 = arg1, P2 = arg2, P3 = arg3, P4 = arg4, P5 = arg5, P6 = arg6, Target = targetId.ObjectId });
         } catch (Exception ex) {
             LogThrottled("ActorControl listener", ex);

@@ -33,6 +33,9 @@ public static class TriggerList {
     }
 }
 
+/// <summary>Why a set can't run: in a word or two, and in a sentence.</summary>
+public sealed record CantRun(string Tag, string Reason);
+
 /// <summary>One warning on screen, until its time (Environment.TickCount64).</summary>
 public sealed record CalloutLine(CalloutKind Kind, string Text, long From, long Until);
 
@@ -70,8 +73,8 @@ public interface ITriggerSettings {
     bool Show { get; set; }
     bool IsOn(string id);
     int OnCount(IReadOnlyList<TriggerSet> sets);
-    /// <summary>The game capture writes every type of line the set needs. One that can't run is not to be switched on.</summary>
-    bool CanRun(TriggerSet set);
+    /// <summary>Null for a set that can run, as nearly all can. One that can't is not to be switched on.</summary>
+    CantRun? WhyNot(TriggerSet set);
     void SetOn(string id, bool on);
     int SizePercent { get; set; }
     /// <summary>The middle of the text and its top, as shares of the screen.</summary>

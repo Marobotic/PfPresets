@@ -11,6 +11,7 @@ internal sealed class Combatants {
     /// <summary>The log lines this needs, whatever the triggers listen for.</summary>
     public static readonly int[] LineTypes = [3, 4, 20, 21, 22, 24, 37, 38, 39, 261, 263, 264, 270, 271, 272, 273];
 
+    private const uint Nobody = 0xE0000000;
     private static readonly HashSet<string> HexKeys = ["BNpcID", "BNpcNameID", "NPCTargetID", "PCTargetID", "OwnerID", "TargetID", "CastTargetID"];
     private static readonly string[] Numbers = [
         "OwnerID", "Job", "Level", "WorldID", "CurrentHP", "MaxHP", "CurrentMP", "MaxMP", "PosX", "PosY", "PosZ", "Heading",
@@ -102,7 +103,7 @@ internal sealed class Combatants {
 
     private JsonObject? Actor(string[] f, int id, int name = -1) {
         var key = Hex(f, id);
-        if (key is 0 or EventLines.NoTarget) return null;
+        if (key is 0 or Nobody) return null;
         if (!actors.TryGetValue(key, out var actor)) {
             actors[key] = actor = new JsonObject { ["ID"] = key, ["Type"] = key >> 28 == 1 ? 1 : 2, ["Name"] = string.Empty };
             foreach (var number in Numbers) actor[number] = 0;
