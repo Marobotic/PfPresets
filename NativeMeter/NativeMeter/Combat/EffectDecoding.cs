@@ -73,6 +73,25 @@ public static class EffectDecoding {
     public static bool LandsOnSource(in RawEffect e) => (e.Param4 & OnSourceBit) != 0;
 }
 
+/// <summary>What a DoT or HoT tick says. The status is 0 when it is one sum for every effect on the target.</summary>
+public readonly record struct TickData(PeriodicKind Kind, uint StatusId, uint Amount, uint SourceId, uint DamageType);
+
+/// <summary>
+/// The actor controls that are ticks. The server sends them in two forms, and the game handles both with one function:
+/// category 23 says in its second argument whether it is damage or healing; 1540 is always healing and 1541 always damage,
+/// and there everything after the status moves up by one.
+/// </summary>
+public static class TickDecoding {
+    private const uint Either = 23, Healing = 1540, Damage = 1541;
+
+    public static TickData? Decode(uint category, uint arg1, uint arg2, uint arg3, uint arg4, uint arg5) => category switch {
+        Either when arg2 is (uint)PeriodicKind.Dot or (uint)PeriodicKind.Hot => new((PeriodicKind)arg2, arg1, arg3, arg4, arg5),
+        Healing => new(PeriodicKind.Hot, arg1, arg2, arg3, arg4),
+        Damage => new(PeriodicKind.Dot, arg1, arg2, arg3, arg4),
+        _ => null,
+    };
+}
+
 /// <summary>
 /// Stat → rate formulas (community-documented FFXIV formulas). Level modifiers are only filled in
 /// for the levels below; other levels give NaN.

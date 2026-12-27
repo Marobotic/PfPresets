@@ -41,7 +41,6 @@ namespace NativeMeter.Combat;
 /// </remarks>
 public sealed unsafe class CombatTracker : IDisposable {
     private const uint ActorControlDeath = 6;
-    private const uint ActorControlDotHot = 23;
     private const int MaxTargets = 32;
     private const int MaxQueued = 250_000;
 
@@ -407,25 +406,19 @@ public sealed unsafe class CombatTracker : IDisposable {
 
     private void CaptureActorControl(uint entityId, uint category, uint arg1, uint arg2, uint arg3, uint arg4,
         uint arg5, uint arg6, uint arg7, uint arg8) {
-        switch (category) {
-            case ActorControlDotHot when arg2 is 3 or 4 && arg3 > 0: {
-                // entityId = target, arg1 = status id (0 when aggregated), arg2 = 3 DoT / 4 HoT,
-                // arg3 = amount, arg4 = source (often 0xE0000000).
-                var now = Now;
-                actors.Ensure(entityId);
-                var owner = EntityIds.IsValid(arg4) ? actors.OwnerOf(arg4) : EntityIds.Invalid;
-                var chara = actors.BattleCharaOf(entityId);
-                var snapshot = StatusWatcher.Snapshot(chara != null ? &chara->StatusManager : null);
-                Enqueue(new PeriodicTick(NextSequence(), now, entityId, arg4, owner, arg1, (PeriodicKind)arg2, arg3,
-                    arg5, arg6, arg7, arg8, snapshot));
-                break;
-            }
-            case ActorControlDeath: {
-                actors.Ensure(entityId);
-                if (EntityIds.IsValid(arg1)) actors.Ensure(arg1);
-                Enqueue(new Death(NextSequence(), Now, entityId, arg1));
-                break;
-            }
+        if (TickDecoding.Decode(category, arg1, arg2, arg3, arg4, arg5) is { Amount: > 0 } tick) {
+            // The source is often 0xE0000000.
+            var now = Now;
+            actors.Ensure(entityId);
+            var owner = EntityIds.IsValid(tick.SourceId) ? actors.OwnerOf(tick.SourceId) : EntityIds.Invalid;
+            var chara = actors.BattleCharaOf(entityId);
+            var snapshot = StatusWatcher.Snapshot(chara != null ? &chara->StatusManager : null);
+            Enqueue(new PeriodicTick(NextSequence(), now, entityId, tick.SourceId, owner, tick.StatusId, tick.Kind, tick.Amount,
+                tick.DamageType, arg6, arg7, arg8, snapshot));
+        } else if (category == ActorControlDeath) {
+            actors.Ensure(entityId);
+            if (EntityIds.IsValid(arg1)) actors.Ensure(arg1);
+            Enqueue(new Death(NextSequence(), Now, entityId, arg1));
         }
     }
 
