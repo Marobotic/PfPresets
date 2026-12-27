@@ -63,7 +63,7 @@ public sealed record HistoryEntry {
     public required string Title { get; init; }
     public string Subtitle { get; init; } = "";
     public required BattleKind Kind { get; init; }
-    /// <summary>"Cleared", "Wiped" or "Ended".</summary>
+    /// <summary>"Cleared", "Killed", "Wiped" or "Ended".</summary>
     public string Result { get; init; } = "";
     /// <summary>The character that recorded it.</summary>
     public string Character { get; init; } = "";

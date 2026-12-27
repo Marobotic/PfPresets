@@ -23,6 +23,14 @@ public sealed class FightRunsTests {
         Assert.Equal((Eight, Eight.AddMinutes(16)), (runs[2].StartUtc, runs[2].EndUtc));
     }
 
+    /// <summary>Three bosses in one duty: the first two are kills, and the run goes on until the duty says it is done.</summary>
+    [Fact]
+    public void ABossKilledOnTheWayDoesNotEndTheRun() {
+        var run = Assert.Single(FightRuns.From([Battle(0), Battle(5, "Killed"), Battle(15, "Killed"), Battle(25, "Cleared")]));
+        Assert.Equal((4, true), (run.Pulls.Count, run.Cleared));
+        Assert.False(Assert.Single(FightRuns.From([Battle(0), Battle(5, "Killed")])).Cleared); // they left after the first boss
+    }
+
     [Fact]
     public void ALongPauseOrAnotherCharacterIsAnotherRunAndTheOpenWorldAndPvpAreNone() {
         Assert.Equal(2, FightRuns.From([Battle(0), Battle(40)]).Count);

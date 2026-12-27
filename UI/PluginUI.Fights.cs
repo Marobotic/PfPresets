@@ -482,7 +482,7 @@ namespace PfPresets
                 using (UiPlainFont.Push())
                 {
                     resultW = ImGui.CalcTextSize(pull.Result).X;
-                    dl.AddText(new Vector2(left + column - resultW, line.Y + 4f), ImGui.ColorConvertFloat4ToU32(pull.Result == "Cleared" ? Positive : Dim), pull.Result);
+                    dl.AddText(new Vector2(left + column - resultW, line.Y + 4f), ImGui.ColorConvertFloat4ToU32(pull.Result is "Cleared" or "Killed" ? Positive : Dim), pull.Result);
                 }
                 // Everybody's in that pull.
                 DrawDeaths(dl, ShownFight(pull)?.Players.Where(p => !p.IsEnemy).Sum(p => p.Deaths) ?? 0, new Vector2(left + column - resultW - 14f, line.Y + 14f));
@@ -534,7 +534,7 @@ namespace PfPresets
                 if (hot)
                     ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
 
-                bool lit = fightPicked?.Contains(i) ?? i == fightPull, cleared = pull.Result == "Cleared";
+                bool lit = fightPicked?.Contains(i) ?? i == fightPull, cleared = pull.Result is "Cleared" or "Killed";
                 Vector4 fill = cleared ? Positive with { W = lit ? 1f : 0.5f } : lit ? Accent : hot ? BorderControl : RuleStrong;
                 dl.AddRectFilled(new Vector2(x, min.Y + height - h), new Vector2(x + bar, min.Y + height), ImGui.ColorConvertFloat4ToU32(fill), MathF.Min(7f, bar * 0.35f));
             }

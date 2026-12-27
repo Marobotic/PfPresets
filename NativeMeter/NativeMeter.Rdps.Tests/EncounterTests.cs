@@ -131,6 +131,46 @@ public class EncounterPveTests {
         Assert.Equal(EncounterEndReason.OutOfCombat, f.Manager.History.Single().EndReason);
     }
 
+    /// <summary>A pull ended by the out-of-combat grace, and what the history says of it.</summary>
+    private static string ResultAfter(Action<Feed> fight) {
+        var f = Party();
+        f.Seen(101, "Add", CombatantKind.Enemy);
+        f.Combat(true);
+        fight(f);
+        f.Combat(false);
+        f.Advance(6); f.Tick();
+        return Live.MeterModelBuilder.ResultOf(f.Manager.History.Single());
+    }
+
+    /// <summary>A duty with three bosses is completed once. The two before are kills all the same, and a pull that only stopped is not.</summary>
+    [Fact]
+    public void APullWhoseBossDiedIsAKill() {
+        Assert.Equal("Killed", ResultAfter(f => { f.Hit(1, 100, 900); f.Hit(100, 1, 50); f.Advance(60); f.Hit(1, 100, 900); f.Die(100, 1); }));
+        // Its last cast lands as it falls.
+        Assert.Equal("Killed", ResultAfter(f => { f.Hit(1, 100, 900); f.Advance(60); f.Die(100, 1); f.Advance(2); f.Hit(100, 1, 50); }));
+        // The boss lived: we died, or walked away.
+        Assert.Equal("Ended", ResultAfter(f => { f.Hit(1, 100, 900); f.Hit(100, 1, 50); f.Advance(60); f.Die(1); f.Die(2); }));
+        // Only its add died.
+        Assert.Equal("Ended", ResultAfter(f => { f.Hit(1, 100, 900); f.Hit(1, 101, 100); f.Die(101, 1); f.Advance(60); f.Hit(100, 1, 50); }));
+        // One of a pack died, and the rest went on to finish us.
+        Assert.Equal("Ended", ResultAfter(f => { f.Hit(1, 101, 900); f.Hit(1, 100, 100); f.Die(101, 1); f.Advance(60); f.Hit(100, 1, 50); f.Die(1); }));
+    }
+
+    [Fact]
+    public void TheDutysOwnEndStaysTheClear() {
+        var f = Party();
+        f.Combat(true);
+        f.Hit(1, 100, 900);
+        f.Die(100, 1);
+        f.Duty(DutySignal.Completed);
+        Assert.Equal("Cleared", Live.MeterModelBuilder.ResultOf(f.Manager.History.Single()));
+
+        f.Hit(1, 100, 900);
+        f.Die(100, 1);
+        f.Duty(DutySignal.Wiped);
+        Assert.Equal("Wiped", Live.MeterModelBuilder.ResultOf(f.Manager.History[^1]));
+    }
+
     [Fact]
     public void WipeAndZoneChangeEndIt() {
         var f = Party();

@@ -26,11 +26,11 @@ public interface IGameText {
 public static class MeterModelBuilder {
     public const int MaxActionLines = 8;
 
-    /// <summary>How a fight ended, as the history says it.</summary>
+    /// <summary>How a fight ended, as the history says it. "Cleared" is the duty's own word and comes once; a boss before the last is "Killed".</summary>
     public static string ResultOf(EncounterSummary encounter) => encounter.EndReason switch {
         EncounterEndReason.Cleared => "Cleared",
         EncounterEndReason.Wipe => "Wiped",
-        _ => "Ended",
+        _ => encounter.Killed ? "Killed" : "Ended",
     };
 
     public static MeterSnapshot Build(

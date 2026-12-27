@@ -58,6 +58,12 @@ public sealed record EncounterSummary(
 
     /// <summary>A whole PvP match: both teams' players are in <see cref="Combatants"/>; no events are kept and no rDPS is run.</summary>
     public bool IsPvP { get; init; }
+
+    /// <summary>
+    /// The enemy that took the most damage died, and nothing of its side hit us after the last of them fell. A duty with several
+    /// bosses says it is completed only once, at the last: this is how the others are known to be kills and not pulls that just stopped.
+    /// </summary>
+    public bool Killed { get; init; }
 }
 
 /// <summary>Zone context the manager stamps on new encounters.</summary>
@@ -274,6 +280,11 @@ public sealed class EncounterManager {
         public DateTime LastActivityUtc { get; private set; }
         public bool IsPvP => zone.IsPvP;
 
+        // The enemies that died, and the last time one of theirs hit one of ours: a kill is a pull they did not outlast.
+        private readonly Dictionary<uint, DateTime> enemyDeaths = [];
+        private DateTime lastHitTakenUtc;
+        private static readonly TimeSpan HitInFlight = TimeSpan.FromSeconds(3);
+
         // Last hit from the other side on each player, for death credit when the packet names no killer.
         private readonly Dictionary<uint, (uint Owner, DateTime TimeUtc)> lastHitBy = [];
         private static readonly TimeSpan KoCreditWindow = TimeSpan.FromSeconds(15);
@@ -311,6 +322,9 @@ public sealed class EncounterManager {
                     Get(who, death.TargetId).Deaths++;
                     CreditKo(who, death);
                     break;
+                case Death death when Sides.Of(who, death.TargetId) == Side.Enemy:
+                    enemyDeaths[death.TargetId] = death.TimeUtc;
+                    break;
             }
         }
 
@@ -347,6 +361,7 @@ public sealed class EncounterManager {
             var taken = IsPerson(who, victim) && (victimSide == Side.Ally ? ownerSide != Side.Ally : victimSide == Side.Enemy && ownerSide == Side.Ally);
 
             if (taken) {
+                if (victimSide == Side.Ally && ownerSide == Side.Enemy && timeUtc > lastHitTakenUtc) lastHitTakenUtc = timeUtc;
                 Get(who, victim).Taken += amount;
                 if (IsPerson(who, owner)) lastHitBy[victim] = (owner, timeUtc);
             }
@@ -413,15 +428,17 @@ public sealed class EncounterManager {
                 .ToImmutableArray();
 
             string? primary = null;
+            var killed = false;
             if (enemyDamageTaken.Count > 0) {
                 var top = enemyDamageTaken.MaxBy(kv => kv.Value).Key;
                 primary = who.TryGetValue(top, out var enemy) ? enemy.Name : null;
+                killed = !zone.IsPvP && enemyDeaths.ContainsKey(top) && lastHitTakenUtc <= enemyDeaths.Values.Max() + HitInFlight;
             }
 
             return new EncounterSummary(
                 Id, zone.DutyName, zone.TerritoryId, zone.ContentFinderConditionId, primary,
                 startUtc, endUtc < startUtc ? startUtc : endUtc, isActive, reason, list, unattributedDot,
-                initialStatuses, includeEvents ? [.. events] : []) { IsPvP = zone.IsPvP };
+                initialStatuses, includeEvents ? [.. events] : []) { IsPvP = zone.IsPvP, Killed = killed };
         }
     }
 
