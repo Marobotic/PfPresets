@@ -4,6 +4,7 @@ using System.Linq;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Network;
+using InteropGenerator.Runtime;
 
 namespace NativeMeter.Logs;
 
@@ -25,28 +26,30 @@ internal sealed unsafe record PacketPlaces(nint Fetch, nint Record, nint Rsv, IR
     // Where a packet's number becomes the code for it: add, mov, cmp, ja, lea, movsxd, mov ecx,[rdx+rax*4+table].
     private const string DispatchSignature = "41 83 C5 ?? 49 8B FC 41 81 FD ?? ?? ?? ?? 0F 87 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 49 63 C5 8B 8C 82 ?? ?? ?? ??";
 
-    // The function a packet ends up in. ClientStructs knows the first four; those of effect results, yells and map effects are BossMod's.
-    private static readonly (PacketKind Kind, Func<ISigScanner, nint> Find)[] Handlers = [
-        (PacketKind.Cast, _ => PacketDispatcher.Addresses.HandleActorCastPacket.Value),
-        (PacketKind.Action, _ => ActionEffectHandler.Addresses.Receive.Value),
-        (PacketKind.Control, _ => PacketDispatcher.Addresses.HandleActorControlPacket.Value),
-        (PacketKind.SpawnNpc, _ => PacketDispatcher.Addresses.HandleSpawnNpcPacket.Value),
-        (PacketKind.EffectResult, s => Text(s, "48 8B C4 44 88 40 18 89 48 08")),
-        (PacketKind.EffectResultBasic, s => Text(s, "40 53 41 54 41 55 48 83 EC 40 83 3D ?? ?? ?? ?? ??")),
-        (PacketKind.NpcYell, s => Text(s, "48 83 EC 68 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 ?? 0F 10 41 10")),
-        (PacketKind.Gauge, s => Text(s, "4C 8B 01 4D 85 C0 74 ?? 0F B6 02")),
-        (PacketKind.MapEffects, s => Text(s, "40 55 41 57 48 83 EC ?? 48 83 B9 ?? ?? 00 00 00 48 8B EA 4C 8B F9 0F 84 ?? ?? ?? ?? 48 89 74 24 48 33 F6 40 38 32 0F 86 ?? ?? ?? ?? 48 89 5C 24 40 48 89 7C 24 50 4C 89 74 24 20 0F 1F 44 00 00 44 0F B7 44 75 0A")),
-        (PacketKind.MapEffects, s => Text(s, "40 55 41 57 48 83 EC ?? 48 83 B9 ?? ?? 00 00 00 48 8B EA 4C 8B F9 0F 84 ?? ?? ?? ?? 48 89 74 24 48 33 F6 40 38 32 0F 86 ?? ?? ?? ?? 48 89 5C 24 40 48 89 7C 24 50 4C 89 74 24 20 0F 1F 44 00 00 44 0F B7 44 75 12")),
-        (PacketKind.MapEffects, s => Text(s, "40 55 41 57 48 83 EC ?? 48 83 B9 ?? ?? 00 00 00 48 8B EA 4C 8B F9 0F 84 ?? ?? ?? ?? 48 89 74 24 48 33 F6 40 38 32 0F 86 ?? ?? ?? ?? 48 89 5C 24 40 48 89 7C 24 50 4C 89 74 24 20 0F 1F 44 00 00 44 0F B7 44 75 1A")),
-        (PacketKind.MapEffect, s => Text(s, "48 89 5C 24 08 57 48 83 EC 20 48 8B F9 48 8B DA 48 8B 89 58 01 00 00")),
-        (PacketKind.StatusList, s => Text(s, "48 8B C4 44 88 48 20 53 55")),
-        (PacketKind.Vitals, s => Text(s, "48 89 5C 24 10 48 89 6C 24 18 56 48 83 EC 20 83 3D ?? ?? ?? ?? 03 41 0F B6 E8 48 8B DA 8B F1 0F 84 ?? ?? ?? ?? 48 89 7C 24 30")),
-        (PacketKind.Move, s => Text(s, "48 89 5C 24 08 57 48 83 EC 20 4C 63 05 ?? ?? ?? ??")),
-        (PacketKind.SetPosition, s => Text(s, "48 8B C4 48 89 58 10 48 89 70 20 57 41 56")),
-        (PacketKind.SystemMessage, s => Text(s, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 30 41 0F B6 D9 49 8B F8 8B F2")),
-        (PacketKind.BattleTalk, s => Text(s, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 60 41 8B D9")),
-        (PacketKind.CountdownCancel, s => Text(s, "40 53 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 48 8B DA E8 ?? ?? ?? ?? 48 85 C0 74 ?? 4C 8B 00 48 8B C8 48 89 7C 24 38")),
-        (PacketKind.Countdown, s => Text(s, "40 53 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 48 8B DA E8 ?? ?? ?? ?? 48 85 C0 74 ?? 4C 8B 00 48 8B C8 41 FF 90 18 01 00 00 48 8B C8 33 D2 E8 ?? ?? ?? ?? 48 85 C0 74 ?? F6 05 ?? ?? ?? ?? 04")),
+    // The function a packet ends up in. ClientStructs knows these; those of effect results, yells and map effects are BossMod's.
+    private static readonly (PacketKind Kind, Address Known)[] KnownHandlers = [
+        (PacketKind.Cast, PacketDispatcher.Addresses.HandleActorCastPacket),
+        (PacketKind.Action, ActionEffectHandler.Addresses.Receive),
+        (PacketKind.Control, PacketDispatcher.Addresses.HandleActorControlPacket),
+        (PacketKind.SpawnNpc, PacketDispatcher.Addresses.HandleSpawnNpcPacket),
+    ];
+    private static readonly (PacketKind Kind, string Signature)[] Handlers = [
+        (PacketKind.EffectResult, "48 8B C4 44 88 40 18 89 48 08"),
+        (PacketKind.EffectResultBasic, "40 53 41 54 41 55 48 83 EC 40 83 3D ?? ?? ?? ?? ??"),
+        (PacketKind.NpcYell, "48 83 EC 68 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 ?? 0F 10 41 10"),
+        (PacketKind.Gauge, "4C 8B 01 4D 85 C0 74 ?? 0F B6 02"),
+        (PacketKind.MapEffects, "40 55 41 57 48 83 EC ?? 48 83 B9 ?? ?? 00 00 00 48 8B EA 4C 8B F9 0F 84 ?? ?? ?? ?? 48 89 74 24 48 33 F6 40 38 32 0F 86 ?? ?? ?? ?? 48 89 5C 24 40 48 89 7C 24 50 4C 89 74 24 20 0F 1F 44 00 00 44 0F B7 44 75 0A"),
+        (PacketKind.MapEffects, "40 55 41 57 48 83 EC ?? 48 83 B9 ?? ?? 00 00 00 48 8B EA 4C 8B F9 0F 84 ?? ?? ?? ?? 48 89 74 24 48 33 F6 40 38 32 0F 86 ?? ?? ?? ?? 48 89 5C 24 40 48 89 7C 24 50 4C 89 74 24 20 0F 1F 44 00 00 44 0F B7 44 75 12"),
+        (PacketKind.MapEffects, "40 55 41 57 48 83 EC ?? 48 83 B9 ?? ?? 00 00 00 48 8B EA 4C 8B F9 0F 84 ?? ?? ?? ?? 48 89 74 24 48 33 F6 40 38 32 0F 86 ?? ?? ?? ?? 48 89 5C 24 40 48 89 7C 24 50 4C 89 74 24 20 0F 1F 44 00 00 44 0F B7 44 75 1A"),
+        (PacketKind.MapEffect, "48 89 5C 24 08 57 48 83 EC 20 48 8B F9 48 8B DA 48 8B 89 58 01 00 00"),
+        (PacketKind.StatusList, "48 8B C4 44 88 48 20 53 55"),
+        (PacketKind.Vitals, "48 89 5C 24 10 48 89 6C 24 18 56 48 83 EC 20 83 3D ?? ?? ?? ?? 03 41 0F B6 E8 48 8B DA 8B F1 0F 84 ?? ?? ?? ?? 48 89 7C 24 30"),
+        (PacketKind.Move, "48 89 5C 24 08 57 48 83 EC 20 4C 63 05 ?? ?? ?? ??"),
+        (PacketKind.SetPosition, "48 8B C4 48 89 58 10 48 89 70 20 57 41 56"),
+        (PacketKind.SystemMessage, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 30 41 0F B6 D9 49 8B F8 8B F2"),
+        (PacketKind.BattleTalk, "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 60 41 8B D9"),
+        (PacketKind.CountdownCancel, "40 53 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 48 8B DA E8 ?? ?? ?? ?? 48 85 C0 74 ?? 4C 8B 00 48 8B C8 48 89 7C 24 38"),
+        (PacketKind.Countdown, "40 53 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 48 8B DA E8 ?? ?? ?? ?? 48 85 C0 74 ?? 4C 8B 00 48 8B C8 41 FF 90 18 01 00 00 48 8B C8 33 D2 E8 ?? ?? ?? ?? 48 85 C0 74 ?? F6 05 ?? ?? ?? ?? 04"),
     ];
 
     /// <summary>Without one of these a log would say something else than what happened.</summary>
@@ -59,15 +62,24 @@ internal sealed unsafe record PacketPlaces(nint Fetch, nint Record, nint Rsv, IR
         } catch (Exception ex) {
             log.Error(ex, "[NativeMeter.Log] The game's packets could not be told apart");
         }
-        var missing = Handlers.Select(h => h.Kind).Distinct().Where(k => !packets.ContainsValue(k)).ToList();
+        var missing = KnownHandlers.Select(h => h.Kind).Concat(Handlers.Select(h => h.Kind)).Distinct().Where(k => !packets.ContainsValue(k)).ToList();
         if (missing.Count > 0) log.Warning($"[NativeMeter.Log] Not found in this version of the game: {string.Join(", ", missing)}");
-        nint fetch = FetchSignatures.Select(s => Text(scanner, s)).FirstOrDefault(at => at != 0), record = Text(scanner, RecordSignature);
+        // These get hooked: only where there is no doubt, a hook on another function would end the game.
+        nint fetch = InGame(scanner, PacketTable.Called(Code(scanner), FetchSignatures)), record = Text(scanner, RecordSignature);
         return new PacketPlaces(fetch, record, Text(scanner, RsvSignature), packets,
             // Never this computer's clock instead: a log with a wrong time is worse than none.
             fetch == 0 ? "the game server's time can't be read since the last game update" : record == 0 || Needed.Any(missing.Contains) ? Moved : null);
     }
 
-    private static nint Text(ISigScanner scanner, string signature) => scanner.TryScanText(signature, out var at) ? at : 0;
+    /// <summary>The whole game as it was before anybody hooked anything in it: the scanner's copy. The offsets are the same.</summary>
+    private static ReadOnlySpan<byte> Image(ISigScanner scanner) => new((void*)scanner.SearchBase, scanner.Module.ModuleMemorySize);
+
+    private static ReadOnlySpan<byte> Code(ISigScanner scanner) => Image(scanner).Slice((int)scanner.TextSectionOffset, scanner.TextSectionSize);
+
+    /// <summary>What is at this offset in the game's code, in the game itself. 0 for -1.</summary>
+    private static nint InGame(ISigScanner scanner, int at) => at < 0 ? 0 : scanner.Module.BaseAddress + (nint)scanner.TextSectionOffset + at;
+
+    private static nint Text(ISigScanner scanner, string signature) => InGame(scanner, PacketTable.Once(Code(scanner), signature));
 
     /// <summary>
     /// The game jumps from a packet's number to the code for it, and that code calls the function the packet is for, directly
@@ -76,7 +88,8 @@ internal sealed unsafe record PacketPlaces(nint Fetch, nint Record, nint Rsv, IR
     private static Dictionary<ushort, PacketKind> FindPackets(ISigScanner scanner) {
         var packets = new Dictionary<ushort, PacketKind>();
         var known = new Dictionary<nint, PacketKind>();
-        foreach (var (kind, find) in Handlers) if (find(scanner) is var at and not 0) known[at] = kind;
+        foreach (var (kind, handler) in KnownHandlers) if (handler.Value != 0 && Text(scanner, handler.String) != 0) known[(nint)handler.Value] = kind;
+        foreach (var (kind, signature) in Handlers) if (Text(scanner, signature) is var at and not 0) known[at] = kind;
 
         var image = scanner.Module.BaseAddress;
         // The game's code, without the last few bytes: what looks like a call may lead anywhere, and reading there would end the game.
