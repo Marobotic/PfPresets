@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
 using NativeMeter.Combat;
 
@@ -11,47 +12,48 @@ namespace NativeMeter.Logs;
 /// Nothing of a PvP match is passed on. Create and dispose it on the framework thread.
 /// </summary>
 /// <remarks>The sinks are called on that other thread, one line at a time.</remarks>
-internal sealed class LineCapture : IDisposable {
+internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider interop, ISigScanner scanner, ICondition condition, IChatGui chat, IDataManager data, IPluginLog log,
+    params ILogLineSink[] sinks) : IDisposable {
     private static readonly TimeSpan Wait = TimeSpan.FromMilliseconds(200);
 
-    private readonly CombatTracker tracker;
-    private readonly IPluginLog log;
-    private readonly ILogLineSink[] sinks;
     private readonly Feed feed = new();
-    private readonly PacketFeed packets;
-    private readonly Thread? thread;
+    private readonly Task<PacketPlaces> places = Task.Run(() => PacketPlaces.Find(scanner, log));
+    private PacketFeed? packets;
+    private Thread? thread;
     private volatile bool stop;
     private volatile string? failure;
     private bool lineFailed;
 
-    public LineCapture(CombatTracker tracker, IGameInteropProvider interop, ISigScanner scanner, ICondition condition, IChatGui chat, IDataManager data, IPluginLog log,
-        params ILogLineSink[] sinks) {
-        this.tracker = tracker;
-        this.log = log;
-        this.sinks = sinks;
-        packets = new PacketFeed(feed, interop, scanner, condition, chat, log) { Paused = tracker.InPvP };
+    /// <summary>Why there are no lines, or null while all is well.</summary>
+    public string? Problem => packets?.Problem ?? failure;
+
+    /// <summary>Every frame. It starts by itself, once it is known where the game has its packets.</summary>
+    public void Update() {
+        if (packets is null) {
+            if (places.IsCompleted) Start();
+            return;
+        }
+        packets.Paused = tracker.InPvP || Problem is not null;
+        packets.Update();
+    }
+
+    private void Start() {
+        packets = new PacketFeed(feed, places.Result, interop, condition, chat, log) { Paused = tracker.InPvP };
         if (packets.Problem is not null) {
             log.Error($"[NativeMeter.Log] Nothing is written: {packets.Problem}");
             return;
         }
         tracker.ControlReceived += packets.Control;
-        thread = new Thread(() => Run(data)) { IsBackground = true, Name = "PF Analysis: writing the log" };
+        thread = new Thread(Run) { IsBackground = true, Name = "PF Analysis: writing the log" };
         thread.Start();
-    }
-
-    /// <summary>Why there are no lines, or null while all is well.</summary>
-    public string? Problem => packets.Problem ?? failure;
-
-    /// <summary>Every frame.</summary>
-    public void Update() {
-        packets.Paused = tracker.InPvP || Problem is not null;
-        packets.Update();
     }
 
     /// <summary>Waits for what has been received to be written, and disposes the sinks that can be.</summary>
     public void Dispose() {
-        tracker.ControlReceived -= packets.Control;
-        packets.Dispose();
+        if (packets is not null) {
+            tracker.ControlReceived -= packets.Control;
+            packets.Dispose();
+        }
         stop = true;
         feed.Wake();
         // Not for long: this is the game's thread. The other one finishes by itself.
@@ -59,7 +61,7 @@ internal sealed class LineCapture : IDisposable {
         if (thread is null) DisposeSinks();
     }
 
-    private void Run(IDataManager data) {
+    private void Run() {
         try {
             var lines = new NetworkLog(new All(sinks));
             var now = DateTimeOffset.Now;

@@ -307,6 +307,7 @@ public sealed unsafe class CombatTracker : IDisposable {
         }
         try {
             actorControlSeen?.Invoke(entityId, category, arg1, arg2, arg3, arg4);
+            if (!isRecorded) controlReceived?.Invoke(entityId, new ControlData { Category = category, P1 = arg1, P2 = arg2, P3 = arg3, P4 = arg4, P5 = arg5, P6 = arg6, Target = targetId.ObjectId });
         } catch (Exception ex) {
             LogThrottled("ActorControl listener", ex);
         }
