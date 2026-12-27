@@ -12,7 +12,6 @@ public readonly record struct LogStatus(uint Id, uint Stacks, float Seconds, uin
 /// </summary>
 public sealed class StatusTable {
     private const float MoreTime = 2; // seconds
-    private const int Unplaced = 30; // the server has yet to say which slot it gets
 
     private sealed class Entry {
         public LogStatus Status;
@@ -49,7 +48,7 @@ public sealed class StatusTable {
         var known = Of(actor);
         for (var i = 0; i < known.Count; i++) {
             var old = known[i].Status;
-            if (known[i].Slot != slot || slot >= Unplaced || old.Id == status.Id && old.Source == status.Source) continue;
+            if (known[i].Slot != slot || old.Id == status.Id && old.Source == status.Source) continue;
             known.RemoveAt(i);
             write(false, old);
             break;
