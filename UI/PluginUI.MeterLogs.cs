@@ -105,16 +105,20 @@ namespace PfPresets
             EndSettingsSection();
         }
 
+        private string? ownLogFolder;
+
         private void DrawOwnLogRow()
         {
+            ownLogFolder ??= LogFolders.OurFolder(pluginInterface.GetPluginConfigDirectory());
             DrawSetting("Write a combat log", () => config.MeterWriteLog,
                 v =>
                 {
                     config.MeterWriteLog = v;
                     Meter!.Apply();
                 },
-                "Writes down every fight the way ACT does, without needing ACT. Nothing is written in PvP. These logs stay on "
-                + "this computer and aren't for FFLogs.");
+                "Writes the file ACT would write, without needing ACT. Nothing is written in PvP. These logs aren't for FFLogs.");
+            // Not behind the info button: whoever turns this on should have read it.
+            DrawStatusRow($"The file holds every fight and the chat you see, private messages too. It stays on this computer, in {ownLogFolder}");
             if (Meter!.OwnLogProblem is { } problem)
                 DrawStatusRow($"No log is being written: {problem}.", Negative);
         }
