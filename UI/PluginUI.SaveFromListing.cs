@@ -38,6 +38,8 @@ namespace PfPresets
             if (!pfAutomation.HasViewedListing())
                 return;
 
+            GameRect(ref addonPos, ref addonSize);
+
             if (ImGui.GetTime() - alreadySavedCheckedAt > AlreadySavedRecheckSeconds)
             {
                 alreadySavedName = pfAutomation.FindPresetMatchingViewedListing(config);

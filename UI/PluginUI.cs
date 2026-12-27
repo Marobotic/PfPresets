@@ -118,6 +118,21 @@ namespace PfPresets
 
         public void Draw()
         {
+            // How big everything is drawn this frame. The game's two faces are made at one size and have to be
+            // made again; the others are built again where they are.
+            if (UiScale.Update(DeviceMetrics.SizeOf(config.Device)))
+            {
+#if PFP_RATINGS
+                annTextAxis?.Dispose();
+                annTextJupiter?.Dispose();
+                annTextAxis = annTextJupiter = null;
+                onbPreviewAxis?.Dispose();
+                onbPreviewJupiter?.Dispose();
+                onbPreviewAxis = onbPreviewJupiter = null;
+#endif
+                _ = pluginInterface.UiBuilder.FontAtlas.BuildFontsAsync();
+            }
+
             rrActiveThisFrame = null;
             canRecruitThisFrame = null;
             partyHasNonBattleJobThisFrame = null;
@@ -311,8 +326,20 @@ namespace PfPresets
         /// rating prompt); these two were the ones reading raw game coordinates.
         ///
         /// A no-op when the viewport does start at the origin, so it cannot make a correct case wrong.
+        ///
         /// </summary>
         private static Vector2 GameToScreen(Vector2 gamePos) => ImGui.GetMainViewport().Pos + gamePos;
+
+        /// <summary>
+        /// A rectangle of the game's, as the plugin lays things out: in its own pixels, see <see cref="UiScale"/>.
+        /// The game measures in the screen's, and every overlay that sits against one of its windows reads the
+        /// rectangle through here before it does any arithmetic with it.
+        /// </summary>
+        private static void GameRect(ref Vector2 pos, ref Vector2 size)
+        {
+            pos = UiScale.U(pos);
+            size = UiScale.U(size);
+        }
 
         /// <summary>Set by /pfpdebug overlay. The next frame reports the numbers the two
         /// game-anchored buttons are positioned from, then clears itself.</summary>

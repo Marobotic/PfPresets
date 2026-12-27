@@ -53,7 +53,7 @@ namespace PfPresets
                 {
                     // Somebody who has set Dalamud's own font larger keeps that size here.
                     float px = MathF.Max(pluginInterface.UiBuilder.DefaultFontSpec.SizePx,
-                        MathF.Round(MinTextPx * LineOfSize));
+                        MathF.Round(MinTextPx * LineOfSize)) * UiScale.FontRatio;
                     var face = pre.AddFontFromMemory(Typeface(FontWeight.Regular), new SafeFontConfig { SizePx = px }, "Inter");
                     pre.AddGameGlyphs(new GameFontStyle(GameFontFamily.Axis, MathF.Min(px, MaxGameGlyphPx)), BeyondLatin, face);
                 }));

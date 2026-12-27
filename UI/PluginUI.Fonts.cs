@@ -161,8 +161,10 @@ namespace PfPresets
             slot ??= pluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(tk =>
                 tk.OnPreBuild(pre =>
                 {
+                    // Built at the plugin's scale where that is smaller than Dalamud's, see UiScale.
+                    float size = px * UiScale.FontRatio;
                     var face = pre.AddFontFromMemory(
-                        Typeface(weight), new SafeFontConfig { SizePx = px }, "Inter");
+                        Typeface(weight), new SafeFontConfig { SizePx = size }, "Inter");
 
                     // THE GAME FACE IS ASKED FOR AT A SIZE IT ACTUALLY HAS.
                     //
@@ -181,7 +183,7 @@ namespace PfPresets
                     // none of, is capped. A Japanese name in a 64px heading comes out at 36 rather
                     // than taking the whole heading down with it.
                     if (gameGlyphs)
-                        pre.AddGameGlyphs(new GameFontStyle(GameFontFamily.Axis, MathF.Min(px, MaxGameGlyphPx)),
+                        pre.AddGameGlyphs(new GameFontStyle(GameFontFamily.Axis, MathF.Min(size, MaxGameGlyphPx)),
                             userText ? GameFallbackGlyphs : AutoTranslateGlyphs, face);
                 }));
             return slot;
@@ -199,7 +201,7 @@ namespace PfPresets
         private IFontHandle IconFont(ref IFontHandle? slot, float px)
         {
             slot ??= pluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(tk =>
-                tk.OnPreBuild(pre => pre.AddFontAwesomeIconFont(new SafeFontConfig { SizePx = px })));
+                tk.OnPreBuild(pre => pre.AddFontAwesomeIconFont(new SafeFontConfig { SizePx = px * UiScale.FontRatio })));
             return slot;
         }
 

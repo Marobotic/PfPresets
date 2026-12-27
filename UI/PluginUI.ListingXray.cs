@@ -32,6 +32,7 @@ namespace PfPresets
             // the last listing looked at would sit on screen for the rest of the session.
             if (!pfAutomation.TryGetListingWindowRect(out var anchor, out var anchorSize))
                 return;
+            GameRect(ref anchor, ref anchorSize);
 
             // NOTHING AT ALL WHILE PFRADAR IS RUNNING.
             //

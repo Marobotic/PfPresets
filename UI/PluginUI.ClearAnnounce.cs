@@ -318,7 +318,7 @@ namespace PfPresets
                     : GameFontFamily.Axis;
 
                 slot = pluginInterface.UiBuilder.FontAtlas
-                    .NewGameFontHandle(new GameFontStyle(family, AnnounceTextPx));
+                    .NewGameFontHandle(new GameFontStyle(family, AnnounceTextPx * UiScale.FontRatio));
             }
             catch (Exception)
             {

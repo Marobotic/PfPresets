@@ -141,7 +141,8 @@ namespace PfPresets
 
             // Lean everything just drawn to the right, about twelve degrees, pivoting on the baseline.
             const float slant = 0.21f;
-            float baseline = pos.Y + lineH * 0.8f;
+            // What has been drawn is in the screen's pixels by now, and so the line they lean on has to be.
+            float baseline = UiScale.P(pos.Y + lineH * 0.8f);
             var verts = dl.VtxBuffer;
             var data = (ImDrawVert*)verts.Data;
             for (int i = firstVertex; i < verts.Size; i++)

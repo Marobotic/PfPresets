@@ -83,10 +83,12 @@ namespace PfPresets
 
             if (!pfAutomation.TryGetRecruitButtonRect(out var anchorPos, out var anchorSize))
                 return;
+            GameRect(ref anchorPos, ref anchorSize);
 
             // The window rect is only needed to keep the button inside it; if it can't be read,
             // the anchor alone is still enough to draw something sensible.
             bool haveWindow = pfAutomation.TryGetPartyFinderWindowRect(out var winPos, out var winSize);
+            GameRect(ref winPos, ref winSize);
 
             // Icon, gap and label, the same three pieces DrawIconLabelCentered lays out inside it.
             float iconW;
