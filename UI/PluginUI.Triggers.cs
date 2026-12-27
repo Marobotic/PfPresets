@@ -24,6 +24,9 @@ namespace PfPresets
         private string triggerSearch = string.Empty;
         private int triggerFilter; // 0 all, 1 only those that are on
         private readonly HashSet<string> triggerGroupsOpen = new();
+        // What the search and the filter leave, in its groups: put together again only when one of these three has changed.
+        private (string Search, int Filter, int On)? triggersShownFor;
+        private List<(string Expansion, List<(string Kind, List<TriggerSet> Sets)> Kinds)> triggersShown = new();
 
         private static readonly string[] TriggerFilters = { "All", "On" };
 
@@ -95,7 +98,8 @@ namespace PfPresets
             ImGui.Dummy(new Vector2(0, 10f));
 
             const float filterW = 132f, gap = 10f;
-            string count = $"{triggers.OnCount(all)} on";
+            int on = triggers.OnCount(all);
+            string count = $"{on} on";
             float countW;
             using (UiBodyFont.Push())
                 countW = ImGui.CalcTextSize(count).X;
@@ -112,8 +116,13 @@ namespace PfPresets
 
             bool onlyOn = triggerFilter == 1;
             bool narrowed = onlyOn || triggerSearch.Trim().Length > 0;
-            var shown = all.Where(set => set.Matches(triggerSearch) && (!onlyOn || triggers.IsOn(set.Id))).ToList();
-            if (shown.Count == 0)
+            if (triggersShownFor != (triggerSearch, triggerFilter, on))
+            {
+                triggersShownFor = (triggerSearch, triggerFilter, on);
+                triggersShown = all.Where(set => set.Matches(triggerSearch) && (!onlyOn || triggers.IsOn(set.Id))).GroupBy(set => set.Expansion)
+                    .Select(e => (e.Key, e.GroupBy(set => set.Category).Select(kind => (kind.Key, kind.ToList())).ToList())).ToList();
+            }
+            if (triggersShown.Count == 0)
             {
                 BeginSettingsSection("Duties");
                 DrawStatusRow(onlyOn && triggerSearch.Trim().Length == 0 ? "None on yet." : "Nothing matches that.", last: true);
@@ -121,17 +130,15 @@ namespace PfPresets
                 return;
             }
 
-            foreach (var expansion in shown.GroupBy(set => set.Expansion))
+            foreach (var (expansion, kinds) in triggersShown)
             {
-                BeginSettingsSection(expansion.Key);
-                var kinds = expansion.GroupBy(set => set.Category).ToList();
-                foreach (var kind in kinds)
+                BeginSettingsSection(expansion);
+                foreach (var (kind, sets) in kinds)
                 {
-                    bool lastKind = kind == kinds[^1];
-                    var sets = kind.ToList();
-                    string key = $"{expansion.Key}/{kind.Key}";
+                    bool lastKind = sets == kinds[^1].Sets;
+                    string key = $"{expansion}/{kind}";
                     bool open = narrowed || triggerGroupsOpen.Contains(key);
-                    if (DrawTriggerGroupRow(kind.Key, key, onlyOn ? 0 : triggers.OnCount(sets), sets.Count, open, !narrowed, lastKind && !open)
+                    if (DrawTriggerGroupRow(kind, key, onlyOn ? 0 : triggers.OnCount(sets), sets.Count, open, !narrowed, lastKind && !open)
                         && !triggerGroupsOpen.Remove(key))
                         triggerGroupsOpen.Add(key);
                     if (!open)
