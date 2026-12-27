@@ -260,6 +260,10 @@ namespace PfPresets
                 _ = AnnPluginFont; _ = AnnIconFont;
                 PreloadAnnounceGameFaces();
 
+                // The warnings on screen, at their first size: built with the rest, so nothing flickers when the meter starts.
+                if (config.MeterEnabled)
+                    BuildTriggerFonts(100);
+
                 _ = OnbPreviewPluginFace;
                 PreloadOnboardingGameFaces();
 #endif

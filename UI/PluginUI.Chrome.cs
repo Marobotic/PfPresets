@@ -467,8 +467,7 @@ namespace PfPresets
                 {
                     if (back)
                     {
-                        activeTab = settingsReturnTab == MainTab.Settings ? MainTab.Presets : settingsReturnTab;
-                        profileReturnTab = null;
+                        LeaveSettings();
                     }
                     else
                     {
@@ -842,8 +841,7 @@ namespace PfPresets
             // Back: returns to whichever tab was open before Settings.
             if (DrawRailRow("settingsback", FontAwesomeIcon.ChevronLeft, "Back", false, width, out _, "chevron-left"))
             {
-                activeTab = settingsReturnTab == MainTab.Settings ? MainTab.Presets : settingsReturnTab;
-                profileReturnTab = null;
+                LeaveSettings();
             }
 
             ImGui.Dummy(new Vector2(0, 6f));

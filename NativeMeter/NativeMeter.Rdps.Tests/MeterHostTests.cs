@@ -183,6 +183,7 @@ namespace NativeMeter {
     public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         public const string WindowName = "PfPresetsBattleRecord";
         public bool ReadsDamage = true, StopFails;
+        public Callouts.ITriggerSettings? Triggers => null;
         public bool IsWindowOpen => false;
         public string Hotkey => config.ToggleHotkey;
         public Configuration Config => config;

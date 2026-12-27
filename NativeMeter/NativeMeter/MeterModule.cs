@@ -76,7 +76,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
                 () => ObjectTable.LocalPlayer?.Name.TextValue ?? string.Empty);
             logs = new ActLogs(tracker, history, text, config, ObjectTable, ClientState, Condition, Log, PluginInterface.ConfigFile.DirectoryName!);
             Try("callouts", () => callouts = new CalloutService(tracker, GameInterop, SigScanner, ObjectTable, PartyList, Condition, ClientState, ChatGui, Log,
-                PluginInterface.GetPluginConfigDirectory()));
+                Framework, PluginInterface.GetPluginConfigDirectory()));
             // Subscribed after the tracker's own handler, so each frame's events are processed before the meter ticks.
             Framework.Update += OnFrameworkUpdate;
         });
@@ -118,11 +118,11 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             HelpMessage = "Open or close the Battle Record window.\n"
                 + "/nmeter dump → write the shown/current/last encounter (events + rDPS) as JSON to the plugin config folder\n"
                 + "/nmeter live → jump back to the live/latest encounter\n"
-                + "/nmeter callouts → Dancing Mad (Ultimate) text callouts: on, off, test, move, import\n"
+                + "/nmeter callouts → on-screen triggers (also in Settings → Triggers): on, off, test, move, import\n"
                 + "/nmeter key → show the hotkey · /nmeter key <combo> → set it (e.g. ctrl+shift+b, alt+m) · /nmeter key off → disable it",
         });
         if (!CommandManager.Commands.ContainsKey(MoveCommand)) CommandManager.AddHandler(MoveCommand, new CommandInfo((_, _) => OnCommand(Command, "callouts move")) {
-            HelpMessage = "Move the Dancing Mad callouts; type it again to lock them.",
+            HelpMessage = "Move the on-screen triggers; type it again to lock them.",
         });
     }
 
@@ -305,6 +305,9 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     }
 
     public bool IsWindowOpen => battleRecord?.IsOpen == true;
+
+    /// <summary>The on-screen triggers, for their settings page. Null before <see cref="LoadAsync"/>, or when they didn't start.</summary>
+    public ITriggerSettings? Triggers => callouts;
 
     /// <summary>False when a game update has moved the function every hit goes through: the meter runs, and stays empty.</summary>
     public bool ReadsDamage => tracker is { } t && (t.ActionEffectHooked || !t.Capturing);
