@@ -71,8 +71,10 @@ internal sealed unsafe class PacketFeed : IDisposable {
         fetchHook = Hook<FetchDelegate>(interop, "server time", places.Fetch, FetchDetour);
         recordHook = Hook<RecordDelegate>(interop, "packets", places.Record, RecordDetour);
         if (places.Rsv != 0) rsvHook = Hook<RsvDelegate>(interop, "names", places.Rsv, RsvDetour);
-        if (fetchHook is null || recordHook is null) Problem = PacketPlaces.Moved;
         chat.ChatMessage += OnChat;
+        if (fetchHook is not null && recordHook is not null) return;
+        Problem = PacketPlaces.Moved;
+        Dispose(); // one hook alone is of no use
     }
 
     public void Dispose() {

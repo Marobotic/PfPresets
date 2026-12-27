@@ -38,7 +38,7 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
     private Thread? thread;
     private volatile bool stop;
     private volatile string? problem, fileProblem;
-    private bool lineFailed;
+    private bool lineFailed, unhooked;
 
     /// <summary>Why nobody gets any lines, or null while all is well.</summary>
     public string? Problem => packets?.Problem ?? problem;
@@ -59,7 +59,10 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
             if (Prepare(scanner, log) is { IsCompleted: true } found) Start(found.Result);
             return;
         }
-        if (Problem is not null) return;
+        if (Problem is not null) {
+            Unhook();
+            return;
+        }
         packets.Update();
         feed.Wake();
     }
@@ -75,12 +78,17 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
         thread.Start();
     }
 
+    /// <summary>Takes everything of it out of the game. Nothing comes any more.</summary>
+    private void Unhook() {
+        if (packets is null || unhooked) return;
+        unhooked = true;
+        tracker.ControlReceived -= packets.Control;
+        packets.Dispose();
+    }
+
     /// <summary>Waits for what has been received to be written, and closes the file.</summary>
     public void Dispose() {
-        if (packets is not null) {
-            tracker.ControlReceived -= packets.Control;
-            packets.Dispose();
-        }
+        Unhook();
         stop = true;
         feed.Wake();
         // Not for long: this is the game's thread. The other one finishes by itself.
