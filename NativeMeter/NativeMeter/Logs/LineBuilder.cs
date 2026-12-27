@@ -60,6 +60,7 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
 
     /// <summary>One record of the feed.</summary>
     public void Take(in FeedHeader header, ReadOnlySpan<byte> data) {
+        if (!started && header.Kind != FeedKind.Frame) return; // the log begins with the zone and who is there
         var at = Local(header.At);
         switch (header.Kind) {
             case FeedKind.Frame: Frame(header.At, at, data); break;
@@ -85,7 +86,7 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
                 log.Gauge(at, actor, MemoryMarshal.Cast<byte, uint>(d));
                 break;
             case PacketKind.Control when d.Length >= 0x18: controlPadding = U32(d, 0x14); break;
-            case PacketKind.SpawnNpc when d.Length > 0x85: log.SpawnExtra(at, actor, U32(d, 0x48), U16(d, 0x6C), d[0x85]); break;
+            case PacketKind.SpawnNpc when d.Length > 0x95: log.SpawnExtra(at, actor, U32(d, 0x58), U16(d, 0x7C), d[0x95]); break;
             case PacketKind.Move when d.Length == 0x10 && actor >= 0x40000000:
                 log.Move(at, actor, Heading(U16(d, 0)), U16(d, 2), U16(d, 4), Coordinate(U16(d, 6)), Coordinate(U16(d, 10)), Coordinate(U16(d, 8)));
                 break;
