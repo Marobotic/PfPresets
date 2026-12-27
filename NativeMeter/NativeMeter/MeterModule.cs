@@ -57,7 +57,8 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     private LineCapture? capture;
     private LogFileSink? file;
     private string? captureFailure;
-    private (object? File, object? Triggers) failedFor;
+    private (bool Log, object? Triggers) failedFor;
+    private readonly SecondChance chance = new();
     private readonly HashSet<string> said = [];
     private BattleRecordAddon? battleRecord;
     private PartyListNumbers? partyListNumbers;
@@ -245,8 +246,10 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         if (!config.WriteLog) file = null;
         else file ??= new LogFileSink(LogFolders.OurFolder(PluginInterface.GetPluginConfigDirectory()));
         var triggers = callouts?.Sink;
-        if (captureFailure is not null && (file, triggers) == failedFor) return; // it would be the same in the next frame
+        if (captureFailure is not null && (config.WriteLog, triggers) == failedFor) return; // it would be the same in the next frame
         captureFailure = null;
+        var now = Environment.TickCount64;
+        if (chance.Waiting(now)) return;
         try {
             if (file is null && triggers is null) {
                 capture?.Dispose();
@@ -256,11 +259,13 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             capture ??= new LineCapture(tracker!, GameInterop, SigScanner, Condition, ChatGui, DataManager, Log);
             capture.Update(file, triggers);
         } catch (Exception ex) {
-            captureFailure = "reading the game failed. /xllog says why";
-            failedFor = (file, triggers);
-            Log.Error(ex, "[NativeMeter] Reading the game for the log and the triggers failed");
+            var again = chance.Failed(now);
+            if (!again) captureFailure = "reading the game failed. /xllog says why";
+            failedFor = (config.WriteLog, triggers);
+            Log.Error(ex, $"[NativeMeter] Reading the game for the log and the triggers failed. {(again ? "It starts again in a few seconds" : "It has ended")}");
             Try("log capture", () => capture?.Dispose());
             capture = null;
+            file = null; // closed with it
         }
     }
 
