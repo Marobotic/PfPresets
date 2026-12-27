@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using System.Text.Json;
 using Dalamud.Plugin.Services;
 using KamiToolKit.UI.Overlays.UiOverlay;
@@ -12,8 +15,10 @@ namespace NativeMeter.Callouts;
 /// </summary>
 internal sealed class CalloutService(
     CombatTracker tracker, IGameInteropProvider interop, ISigScanner scanner, IObjectTable objects, IPartyList party,
-    ICondition condition, IClientState clientState, IChatGui chat, IPluginLog log, string configDirectory) : IDisposable {
+    ICondition condition, IClientState clientState, IChatGui chat, IPluginLog log, IFramework framework, string configDirectory) : ITriggerSettings, IDisposable {
     private const int SampleMs = 8000;
+    /// <summary>The one set the engine runs so far.</summary>
+    private const string DancingMad = "DancingMadUltimate";
 
     private readonly CalloutSettings settings = CalloutSettings.Load(configDirectory);
     private CalloutWorker? worker;
@@ -26,8 +31,10 @@ internal sealed class CalloutService(
     /// <summary>Checks only: also run in this zone, to compare the captured events outside the fight.</summary>
     internal uint TrialZone { get; set; }
 
+    private bool DancingMadOn => settings.Enabled && IsOn(DancingMad);
+
     public void Update() {
-        var wanted = settings.Enabled && clientState.IsLoggedIn && (clientState.TerritoryType == CalloutEngine.ZoneId || (TrialZone != 0 && clientState.TerritoryType == TrialZone));
+        var wanted = DancingMadOn && clientState.IsLoggedIn && (clientState.TerritoryType == CalloutEngine.ZoneId || (TrialZone != 0 && clientState.TerritoryType == TrialZone));
         if (wanted && worker is null) Start();
         else if (!wanted && worker is not null) Stop();
 
@@ -56,14 +63,15 @@ internal sealed class CalloutService(
     public string Command(string argument) {
         switch (argument.ToLowerInvariant()) {
             case "on" or "off":
-                settings.Enabled = argument.Equals("on", StringComparison.OrdinalIgnoreCase);
-                settings.Save();
-                return settings.Enabled ? "Dancing Mad callouts are on." : "Dancing Mad callouts are off.";
+                var on = argument.Equals("on", StringComparison.OrdinalIgnoreCase);
+                Show = on;
+                if (on) SetOn(DancingMad, true);
+                return on ? "Dancing Mad callouts are on." : "Triggers are off.";
             case "test":
                 ShowSample();
                 return "Showing sample callouts.";
             case "move":
-                SetMoving(!moving);
+                Move(!moving);
                 return moving ? "Drag the callouts where you want them, then /nmove again to lock." : "Callouts locked.";
             case "import":
                 var found = settings.ImportFromCactbot(configDirectory);
@@ -73,12 +81,78 @@ internal sealed class CalloutService(
                 }
                 return found ? "Copied your Dancing Mad settings from cactbot." : "No Dancing Mad settings found in cactbot.";
             case "":
-                return $"Dancing Mad callouts are {(settings.Enabled ? "on" : "off")}{(worker is null ? " (they start when you enter the fight)" : ", running: " + capture!.Status())}. "
+                return $"Dancing Mad callouts are {(DancingMadOn ? "on" : "off")}{(worker is null ? " (they start when you enter the fight)" : ", running: " + capture!.Status())}. "
                     + "Options: on, off, test, move, import.";
             default:
                 return "Unknown option. Use /nmeter callouts on, off, test, move or import.";
         }
     }
+
+    // ── The Triggers settings page ───────────────────────────
+    // The page is drawn off the game's thread: what is saved changes at once, files and game nodes on the next frame.
+
+    public bool Show {
+        get => settings.Enabled;
+        set {
+            settings.Enabled = value;
+            OnFrame(settings.Save);
+        }
+    }
+
+    public bool IsOn(string id) => settings.Sets.Contains(id);
+
+    public int OnCount(IReadOnlyList<TriggerInfo> sets) => sets.Count(set => IsOn(set.Id));
+
+    public void SetOn(string id, bool on) {
+        var others = settings.Sets.Where(set => set != id);
+        settings.Sets = on ? [.. others, id] : [.. others]; // a new list, so a reader never sees one being changed
+        OnFrame(settings.Save);
+    }
+
+    public int SizePercent {
+        get => (int)MathF.Round(settings.Scale * 100.0f);
+        set {
+            settings.Scale = value / 100.0f;
+            OnFrame(() => {
+                settings.Save();
+                if (node is not null) Place();
+            });
+        }
+    }
+
+    public bool Moving => moving;
+
+    public void Move(bool on) {
+        moving = on;
+        OnFrame(() => SetMoving(on));
+    }
+
+    public void ResetPlace() {
+        var fresh = new CalloutSettings();
+        (settings.CenterX, settings.Top, settings.Scale) = (fresh.CenterX, fresh.Top, fresh.Scale);
+        OnFrame(() => {
+            settings.Save();
+            if (node is not null) Place();
+        });
+    }
+
+    public void Sample() => OnFrame(() => ShowSample());
+
+    public (Vector2 Head, Vector2 Foot) Edges {
+        get {
+            var screen = Screen();
+            var head = new Vector2(screen.X * settings.CenterX, screen.Y * settings.Top);
+            return (head, head + new Vector2(0.0f, CalloutNode.Area.Y * settings.Scale));
+        }
+    }
+
+    private void OnFrame(Action action) => framework.RunOnFrameworkThread(() => {
+        try {
+            action();
+        } catch (Exception ex) {
+            log.Error(ex, "[NativeMeter.Callouts] A change on the settings page failed");
+        }
+    });
 
     private void Start() {
         announced = false;
@@ -110,8 +184,8 @@ internal sealed class CalloutService(
 
     private void Place() {
         var screen = Screen();
-        node!.Scale = new System.Numerics.Vector2(settings.Scale, settings.Scale);
-        node.Position = new System.Numerics.Vector2(screen.X * settings.CenterX - CalloutNode.Area.X * settings.Scale / 2.0f, screen.Y * settings.Top);
+        node!.Scale = new Vector2(settings.Scale, settings.Scale);
+        node.Position = new Vector2(screen.X * settings.CenterX - CalloutNode.Area.X * settings.Scale / 2.0f, screen.Y * settings.Top);
     }
 
     private void SavePosition() {
@@ -124,7 +198,6 @@ internal sealed class CalloutService(
 
     private void SetMoving(bool on) {
         EnsureOverlay();
-        moving = on;
         node!.EnableMoving = on;
         if (on) ShowSample(600_000);
         else {
@@ -143,8 +216,8 @@ internal sealed class CalloutService(
         node.Show(CalloutKind.Info, "Knockback from YOU, Alex (later)", ms);
     }
 
-    private static unsafe System.Numerics.Vector2 Screen() {
+    private static unsafe Vector2 Screen() {
         var stage = FFXIVClientStructs.FFXIV.Component.GUI.AtkStage.Instance();
-        return stage is null ? default : new System.Numerics.Vector2(stage->ScreenSize.Width, stage->ScreenSize.Height);
+        return stage is null ? default : new Vector2(stage->ScreenSize.Width, stage->ScreenSize.Height);
     }
 }

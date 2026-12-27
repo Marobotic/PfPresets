@@ -12,6 +12,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- Every trigger set there is, for the settings page. -->
+        <EmbeddedResource Include="..\NativeMeter.Callouts\triggers.json" LogicalName="triggers.json" />
+    </ItemGroup>
+
+    <ItemGroup>
         <!-- Pure rDPS math. -->
         <ProjectReference Include="..\NativeMeter.Rdps\NativeMeter.Rdps.csproj" Private="true" />
         <!-- Dancing Mad callouts: cactbot's triggers in a small script engine (Jint). -->

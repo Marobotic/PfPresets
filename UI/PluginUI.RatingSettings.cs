@@ -78,6 +78,9 @@ namespace PfPresets
 
             new("Meter", FontAwesomeIcon.TachometerAlt, DrawMeterSettings, "gauge"),
 
+            // What the fight shouts on screen. There is no Lucide bell here, so it takes the glyph.
+            new("Triggers", FontAwesomeIcon.Bell, DrawTriggerSettings, "bell"),
+
             // Lag compensation for your own actions. A plugin of its own until it moved in here, so
             // it keeps its name and has a page to itself.
             new(ClippingPageLabel, FontAwesomeIcon.Stopwatch, DrawClippingSettings, "timer"),
@@ -115,6 +118,15 @@ namespace PfPresets
 
             settingsPage = Math.Clamp(settingsPage, 0, pages.Count - 1);
 
+            // Escape goes back, as Back does. Not while it is for something else: a field being typed in, an open menu
+            // or sheet, or the hotkey that is waiting for its keys.
+            if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)
+                && !ImGui.IsAnyItemActive() && !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopup)
+                && activeSheet == SheetKind.None && !meterHotkeyWaiting)
+            {
+                LeaveSettings();
+            }
+
             // The mockup's content pane: generous padding round the page.
             const float pagePad = 20f;
             ImGui.SetCursorPosX(pagePad);
@@ -138,6 +150,13 @@ namespace PfPresets
             {
                 ImGui.EndChild();
             }
+        }
+
+        /// <summary>Back to whichever tab was open before Settings.</summary>
+        private void LeaveSettings()
+        {
+            activeTab = settingsReturnTab == MainTab.Settings ? MainTab.Presets : settingsReturnTab;
+            profileReturnTab = null;
         }
 
         // ── Sections ──────────────────────────────────────────────

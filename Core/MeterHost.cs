@@ -78,6 +78,9 @@ namespace PfPresets
         /// <summary>What the meter does with ACT's logs, for the settings page. Null while the meter is not up.</summary>
         public ActLogs? Logs => meter?.Logs;
 
+        /// <summary>The on-screen triggers, for their settings page. Null while the meter is not up.</summary>
+        public NativeMeter.Callouts.ITriggerSettings? Triggers => meter?.Triggers;
+
         /// <summary>Every saved battle. Null while the meter is not up.</summary>
         public HistoryStore? History => meter?.History;
 

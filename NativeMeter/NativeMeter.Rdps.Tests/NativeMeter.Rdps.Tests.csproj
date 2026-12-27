@@ -27,6 +27,10 @@
     <Compile Include="../NativeMeter/Data/History.cs" Link="Linked/History.cs" />
     <Compile Include="../NativeMeter/Data/BattleDays.cs" Link="Linked/BattleDays.cs" />
     <Compile Include="../NativeMeter/Data/OldPluginData.cs" Link="Linked/OldPluginData.cs" />
+    <!-- The triggers' list and what is saved about them. -->
+    <Compile Include="../NativeMeter/Callouts/Triggers.cs" Link="Linked/Triggers.cs" />
+    <Compile Include="../NativeMeter/Callouts/CalloutSettings.cs" Link="Linked/CalloutSettings.cs" />
+    <None Include="../NativeMeter.Callouts/triggers.json" Link="Fixtures/triggers.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- From the events to the rows the window shows. -->
     <Compile Include="../NativeMeter/Live/RdpsAdapter.cs" Link="Linked/RdpsAdapter.cs" />
     <Compile Include="../NativeMeter/Live/MeterModelBuilder.cs" Link="Linked/MeterModelBuilder.cs" />

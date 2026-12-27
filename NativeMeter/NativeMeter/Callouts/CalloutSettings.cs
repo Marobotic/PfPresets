@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -11,6 +12,8 @@ namespace NativeMeter.Callouts;
 /// </summary>
 internal sealed class CalloutSettings {
     public bool Enabled { get; set; } = true;
+    /// <summary>The trigger sets that are on, by the id triggers.json gives them.</summary>
+    public List<string> Sets { get; set; } = [];
     /// <summary>Middle of the text, as a share of the screen width.</summary>
     public float CenterX { get; set; } = 0.5f;
     /// <summary>Top of the text, as a share of the screen height.</summary>
