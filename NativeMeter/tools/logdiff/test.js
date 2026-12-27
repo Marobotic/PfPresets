@@ -9,6 +9,8 @@ const { spawnSync } = require('child_process');
 const { mutate, numbered } = require('./mutate');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logdiff-'));
+// Copies of a real log hold names: they go even when a check fails.
+process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 const file = name => path.join(dir, name);
 const write = (name, lines) => { fs.writeFileSync(file(name), lines.join('\n') + '\n', 'latin1'); return file(name); };
 
@@ -117,5 +119,3 @@ if (real) {
     console.log(`${path.basename(real)} (${(fs.statSync(real).size / 1e6).toFixed(1)} MB): ok, both runs in ${seconds.toFixed(1)} s`);
     console.log(JSON.stringify(total));
 } else console.log('no real log here: only the made-up one was tested');
-
-fs.rmSync(dir, { recursive: true });
