@@ -120,6 +120,14 @@ public sealed unsafe class LineBuilderTests {
         ], Lines("38", "26", "30"));
         Packet(PacketKind.StatusList, Other, head + string.Concat(Enumerable.Repeat(none, 30)) + "00000000");
         Assert.Equal(["30|30|Well Fed|0.00|10000002|Potato Chippy|10000002|Potato Chippy|29CE|28288|28288"], Lines("26", "30"));
+        // Somebody who has changed is announced again, with what is known of them. Out of view, it is forgotten.
+        Packet(PacketKind.StatusList, Other, head + fed + string.Concat(Enumerable.Repeat(none, 29)) + "00000000");
+        Lines();
+        Frame(Actor(Other, "Potato Chippy", level: 81));
+        Assert.Equal(["26|30|Well Fed|487.95|10000002|Potato Chippy|10000002|Potato Chippy|29CE|28288|28288"], Lines("26", "30"));
+        Frame();
+        Frame(Actor(Other, "Potato Chippy", level: 82));
+        Assert.Empty(Lines("26", "30"));
         // Somebody ACT hasn't seen has a line of the list, and nothing more.
         Packet(PacketKind.StatusList, 0x10000009, head + fed + string.Concat(Enumerable.Repeat(none, 29)) + "00000000");
         Assert.Equal(["38|10000009||00505024|28288|28288|10000|10000|0||||||0|0|0|29CE0030|43F3FA2C|10000002"], Lines("38", "26"));

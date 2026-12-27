@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace NativeMeter.Logs;
 
@@ -56,8 +57,11 @@ public sealed class StatusTable {
         if (Take(known, status, slot, at)) write(true, status);
     }
 
-    /// <summary>Statuses an actor already has when it comes into view.</summary>
-    public void Known(uint actor, in LogStatus status, int slot, long at) => Take(Of(actor), status, slot, at);
+    /// <summary>What is known of an actor, once more: it is written again when the actor has changed, or the zone has.</summary>
+    public void Again(uint actor, Func<uint, bool> hidden, News write) {
+        if (!actors.TryGetValue(actor, out var known)) return;
+        foreach (var e in known.OrderBy(e => e.Slot)) if (!hidden(e.Status.Id)) write(true, e.Status);
+    }
 
     /// <summary>The server says only that the stacks have changed. False if it isn't news.</summary>
     public bool Stacks(uint actor, uint id, uint stacks, out LogStatus status) {
@@ -71,7 +75,6 @@ public sealed class StatusTable {
     }
 
     public void Forget(uint actor) => actors.Remove(actor);
-    public void Clear() => actors.Clear();
 
     private List<Entry> Of(uint actor) => actors.TryGetValue(actor, out var list) ? list : actors[actor] = [];
 

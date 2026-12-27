@@ -278,10 +278,9 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         if (d.Length < sizeof(FrameData)) return;
         var state = MemoryMarshal.Read<FrameData>(d);
         var actors = MemoryMarshal.Cast<byte, ActorData>(d.Slice(sizeof(FrameData), state.Actors * sizeof(ActorData)));
-        var effects = MemoryMarshal.Cast<byte, StatusData>(d[(sizeof(FrameData) + state.Actors * sizeof(ActorData))..]);
 
         // While the screen is black there is nobody to look at.
-        if (state.IsScan != 0 && state.Player != 0 && state.Zone != 0) Scan(ms, at, state, actors, effects);
+        if (state.IsScan != 0 && state.Player != 0 && state.Zone != 0) Scan(at, state, actors);
         if (!started) return;
         Waymarks(at, state);
         if (ms >= nextCombatPoll) {
@@ -292,14 +291,12 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         last = state;
     }
 
-    private void Scan(long ms, DateTimeOffset at, in FrameData state, ReadOnlySpan<ActorData> actors, ReadOnlySpan<StatusData> effects) {
+    private void Scan(DateTimeOffset at, in FrameData state, ReadOnlySpan<ActorData> actors) {
         var newZone = state.Zone != zone;
         if (newZone) {
             zone = state.Zone;
             log.Zone(at, zone, names.Zone(zone));
             if (started) Finder(state, zone.ToString("X"));
-            combatants.Clear();
-            statuses.Clear();
             fates.Clear();
             fighting = false;
             (map, me) = (0, 0);
@@ -314,7 +311,7 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         foreach (ref readonly var a in actors) if (combatants.TryGetValue(a.Id, out var c)) c.Here = true;
         foreach (var (id, c) in combatants) if (!c.Here) gone.Add(id);
         foreach (var id in gone) {
-            log.RemoveCombatant(at, Line(combatants[id]));
+            if (!newZone) log.RemoveCombatant(at, Line(combatants[id]));
             combatants.Remove(id);
             statuses.Forget(id);
         }
@@ -330,21 +327,16 @@ public sealed unsafe class LineBuilder(NetworkLog log, ILogNames names) {
         }
         foreach (ref readonly var a in actors) {
             if (a.Kind is not (Player or Monster)) continue;
-            var known = combatants.TryGetValue(a.Id, out var c);
-            c ??= combatants[a.Id] = new Combatant();
+            var id = a.Id;
+            var known = combatants.TryGetValue(id, out var c);
+            c ??= combatants[id] = new Combatant();
             ref readonly var old = ref c.Data;
             var changed = !known || old.Job != a.Job || old.Level != a.Level || old.NameId != a.NameId || !SameName(old, a);
             c.Data = a;
-            if (!changed) continue;
+            if (!changed && !newZone) continue;
             c.Name = Text(a);
             log.AddCombatant(at, Line(c));
-            if (known) continue;
-            foreach (ref readonly var s in effects) {
-                if (s.Actor != a.Id) continue;
-                var status = new LogStatus(s.Id, s.Stacks, s.Seconds, s.Source);
-                statuses.Known(a.Id, status, s.Slot, ms);
-                if (s.Source is not (0 or Nobody) && !names.IsCompanyBuff(s.Id)) Gained(at, a.Id, status);
-            }
+            if (known) statuses.Again(id, names.IsCompanyBuff, (bool gained, in LogStatus s) => Say(at, id, gained, s));
         }
 
         if (newZone || state.Job != scanned.Job || !Stats(state).SequenceEqual(Stats(scanned))) log.PlayerStats(at, state.Job, Stats(state), state.ContentId);

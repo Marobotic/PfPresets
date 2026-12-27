@@ -157,17 +157,6 @@ internal sealed unsafe class PacketFeed : IDisposable {
             used += sizeof(ActorData);
             state.Actors++;
         }
-        if (scan) foreach (var entry in GameObjectManager.Instance()->Objects.IndexSorted) {
-            if (entry.Value == null || entry.Value->ObjectKind is not (ObjectKind.Pc or ObjectKind.BattleNpc)) continue;
-            var on = ((BattleChara*)entry.Value)->StatusManager.Status;
-            for (var i = 0; i < on.Length; i++) {
-                ref readonly var s = ref on[i];
-                if (s.StatusId == 0) continue;
-                if (used + sizeof(StatusData) > frame.Length) Array.Resize(ref frame, frame.Length * 2);
-                MemoryMarshal.Write(frame.AsSpan(used), new StatusData { Actor = entry.Value->EntityId, Slot = (byte)i, Id = s.StatusId, Stacks = s.Param, Seconds = s.RemainingTime, Source = s.SourceObject.ObjectId });
-                used += sizeof(StatusData);
-            }
-        }
         MemoryMarshal.Write(frame, in state);
         feed.Add(new FeedHeader { Kind = FeedKind.Frame, Actor = state.Player, At = ServerNow }, frame.AsSpan(0, used));
     }

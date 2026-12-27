@@ -111,11 +111,11 @@ public sealed class RealLogTests(ITestOutputHelper output) {
         for (var i = 0; i < lines.Count; i++) {
             var f = lines[i];
             var at = DateTimeOffset.Parse(f[1]).ToUnixTimeMilliseconds();
-            if (f[0] == "01") table.Clear();
+            if (f[0] == "01") table = new StatusTable();
             if (f[0] == "04") table.Forget(H(f[2]));
             if (f[0] == "26") { // by itself: the server said only that the stacks changed, or the actor had it on coming into view
                 var alone = new LogStatus(H(f[2]), H(f[9]), f[4] == "9999.00" ? 0 : float.Parse(f[4]), H(f[5]));
-                if (!table.Stacks(H(f[7]), alone.Id, alone.Stacks, out _)) table.Known(H(f[7]), alone, 60, at);
+                if (!table.Stacks(H(f[7]), alone.Id, alone.Stacks, out _)) table.Result(H(f[7]), alone, 60, at, (bool _, in LogStatus _) => { });
             }
             if (f[0] is not ("37" or "38") || f[3].Length == 0) continue; // ACT hadn't seen the actor yet
 

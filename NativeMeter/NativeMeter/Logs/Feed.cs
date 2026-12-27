@@ -29,7 +29,7 @@ public struct ControlData {
     public uint Target;
 }
 
-/// <summary>What the game says about itself at one frame. The actors follow it, and at a scan their statuses.</summary>
+/// <summary>What the game says about itself at one frame. The actors follow it.</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 public unsafe struct FrameData {
     public uint Zone, Map, Player;
@@ -54,16 +54,6 @@ public unsafe struct ActorData {
     public float X, Y, Z, Heading, Radius; // Y is up, as in the game
     public float CastX, CastY, CastZ, CastTime, CastTotal;
     public fixed byte Name[64];
-}
-
-/// <summary>A status on an actor.</summary>
-[StructLayout(LayoutKind.Sequential, Pack = 1)]
-public struct StatusData {
-    public uint Actor;
-    public byte Slot;
-    public ushort Id, Stacks;
-    public float Seconds;
-    public uint Source;
 }
 
 /// <summary>
