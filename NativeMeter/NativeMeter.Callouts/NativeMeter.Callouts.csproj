@@ -7,8 +7,22 @@
   <ItemGroup>
     <!-- Small JavaScript interpreter in plain C# (BSD-2-Clause); no browser. -->
     <PackageReference Include="Jint" Version="4.18.2" />
-    <!-- cactbot's trigger runner + Dancing Mad file, bundled by tools/callouts/build.sh. -->
     <None Include="LICENSE-cactbot.txt;THIRD-PARTY.md" CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="dmu-engine.js" LogicalName="dmu-engine.js" />
+    <!-- cactbot's trigger runner and trigger sets, written by tools/callouts/build.sh. Zipped: 9 MB of text is 2.4 MB in the DLL,
+         and a zone's sets are unpacked one by one. -->
+    <TriggerFile Include="triggers/*.js" />
+    <EmbeddedResource Include="triggers.json" LogicalName="triggers.json" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="NativeMeter.Rdps.Tests" />
+  </ItemGroup>
+  <Target Name="ZipTriggers" Inputs="@(TriggerFile);triggers.json;$(MSBuildProjectFile)" Outputs="$(IntermediateOutputPath)triggers.zip">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <ZipDirectory SourceDirectory="triggers" DestinationFile="$(IntermediateOutputPath)triggers.zip" Overwrite="true" />
+  </Target>
+  <Target Name="EmbedTriggers" DependsOnTargets="ZipTriggers" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)triggers.zip" LogicalName="triggers.zip" />
+    </ItemGroup>
+  </Target>
 </Project>

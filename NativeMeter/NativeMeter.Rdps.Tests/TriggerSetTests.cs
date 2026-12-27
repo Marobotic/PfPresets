@@ -1,0 +1,164 @@
+using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using NativeMeter.Callouts;
+using Xunit;
+
+namespace NativeMeter.Rdps.Tests;
+
+/// <summary>All of cactbot's trigger sets: every one loads, and only what the player turned on runs, and only in its zone.</summary>
+public class TriggerSetTests {
+    private const uint Inn = 177;
+    private const string General = "CactbotGeneral";
+
+    private static uint ZoneOf(string set) => TriggerSets.All.Single(s => s.Id == set).ZoneIds[0];
+
+    private static CalloutEngine Entered(uint zone, string settings, params string[] on) {
+        var engine = new CalloutEngine(settings, on);
+        engine.Zone(zone, 0);
+        engine.Party([new PartyMember("10000001", "Test Player", 75, 19, true)], 0);
+        engine.Player("Test Player", 19, 0);
+        return engine;
+    }
+
+    private static List<Callout> Fired(CalloutEngine engine) {
+        var fired = new List<Callout>();
+        engine.Drain(fired);
+        return fired;
+    }
+
+    [Fact]
+    public void EverySetLoadsWithoutAWord() {
+        var wrong = new ConcurrentBag<string>();
+        Parallel.ForEach(TriggerSets.All, new ParallelOptions { MaxDegreeOfParallelism = 6 }, set => {
+            try {
+                using var engine = Entered(set.ZoneIds.FirstOrDefault(Inn), "{}", set.Id);
+                using var info = JsonDocument.Parse(engine.Info());
+                var triggers = info.RootElement.GetProperty("triggers").GetInt32();
+                if (triggers != set.Triggers || engine.Messages().Length > 0) wrong.Add($"{set.Id}: {triggers} of {set.Triggers} triggers. {engine.Messages()}");
+            } catch (Exception ex) {
+                wrong.Add($"{set.Id}: {ex.Message}");
+            }
+        });
+        Assert.Empty(wrong);
+        Assert.True(TriggerSets.All.Count > 400);
+    }
+
+    [Fact]
+    public void NothingRunsThatWasNotTurnedOn() {
+        using var engine = Entered(CalloutEngine.ZoneId, "{}");
+        Assert.Empty(engine.Loaded);
+        Assert.Null(engine.Filter());
+        engine.Line("33|0|800375D2|4000000F|00|00|00|00|", 10);
+        Assert.Equal(-1, engine.NextDueMs);
+        Assert.Empty(Fired(engine));
+    }
+
+    [Fact]
+    public void AZonesSetsComeAndGoAndTheGeneralOnesStay() {
+        using var engine = Entered(CalloutEngine.ZoneId, "{}", General, CalloutEngine.DancingMad);
+        Assert.Equal([General, CalloutEngine.DancingMad], engine.Loaded.Select(s => s.Id));
+        engine.Zone(Inn, 1000);
+        Assert.Equal([General], engine.Loaded.Select(s => s.Id));
+        Assert.Contains("\"me\":\"Test Player\"", engine.Info()); // the new zone still knows who is playing
+        engine.Zone(CalloutEngine.ZoneId, 2000);
+        Assert.Contains("\"triggers\":158", engine.Info());
+    }
+
+    /// <summary>Tank busters in Titan (Extreme) come from the timeline, which starts with the fight.</summary>
+    [Fact]
+    public void TimelineTriggersRunWithoutATimeline() {
+        using var engine = Entered(ZoneOf("TheNavelExtreme"), "{}", "TheNavelExtreme");
+        engine.Combat(true, 1000);
+        engine.Line("260|2026-12-24T19:53:36.1430000-05:00|1|1|1|1|0123456789abcdef", 1000);
+        engine.Advance(30_000);
+        var first = Fired(engine)[0];
+        Assert.Equal("TitanEx Mountain Buster", first.TriggerId);
+        Assert.InRange(first.AtMs, 16_000, 23_300);
+        engine.Combat(false, 30_000);
+        Assert.Equal(-1, engine.NextDueMs); // the timeline has stopped
+    }
+
+    [Fact]
+    public void TheOptionsOfEverySetCount() {
+        var line = "260|2026-12-24T19:53:36.1430000-05:00|1|1|1|1|0123456789abcdef";
+        List<Callout> With(string settings) {
+            using var engine = Entered(ZoneOf("TheNavelExtreme"), settings, "TheNavelExtreme");
+            engine.Combat(true, 1000);
+            engine.Line(line, 1000);
+            engine.Advance(30_000);
+            return Fired(engine);
+        }
+        Assert.Empty(With("""{"triggerSets":{"TheNavelExtreme":{"Output":"disabled"}}}"""));
+        Assert.DoesNotContain(With("""{"triggers":{"TitanEx Mountain Buster":{"Output":"disabled"}}}"""), c => c.TriggerId == "TitanEx Mountain Buster");
+        // The config page saves numbers as they were typed.
+        Assert.Equal(7000, With("""{"triggers":{"TitanEx Mountain Buster":{"Duration":"7"}}}""")[0].DurationMs);
+    }
+
+    [Fact]
+    public void WhoIsWhereComesFromTheLog() {
+        var who = new Combatants();
+        who.Line(3, "03|t|40000001|Suparna|00|46|0000|00||1645|8723|100|200|10000|10000|||100.04|92.75|-0.00|-1.50|0123456789abcdef");
+        who.Line(271, "271|t|40000001|1.5705|00|00|119.5000|100.0000|0.0000|0123456789abcdef");
+        who.Line(261, "261|t|Change|40000001|BNpcID|2213|CastDurationMax|NaN|ModelStatus|16384|0123456789abcdef");
+        var suparna = JsonNode.Parse(who.Answer("""{"call":"getCombatants","ids":[1073741825]}"""))!["combatants"]!.AsArray().Single()!;
+        Assert.Equal((119.5, 100, 1.5705), (suparna["PosX"]!.GetValue<double>(), suparna["PosY"]!.GetValue<double>(), suparna["Heading"]!.GetValue<double>()));
+        Assert.Equal((1645, 0x2213, 16384), (suparna["BNpcNameID"]!.GetValue<double>(), suparna["BNpcID"]!.GetValue<double>(), suparna["ModelStatus"]!.GetValue<double>()));
+        Assert.Contains("Suparna", who.Answer("""{"call":"getCombatants","names":["suparna"]}"""));
+        who.Line(4, "04|t|40000001|Suparna|00|46|0000|00||1645|8723|100|200|10000|10000|||119.50|100.00|0.00|1.57|0123456789abcdef");
+        Assert.Equal("""{"combatants":[]}""", who.Answer("""{"call":"getCombatants"}"""));
+    }
+
+    [Fact]
+    public void TheWorkerTakesTheLogLineByLine() {
+        using var worker = new CalloutWorker("{}", [CalloutEngine.DancingMad], Inn, (_, ex) => Assert.Null(ex));
+        worker.Zone(CalloutEngine.ZoneId);
+        worker.Post((e, at) => e.Player("Test Player", 19, at));
+        ILogLineSink sink = worker;
+        var line = "20|2026-12-24T19:53:36.1430000-05:00|40000001|Kefka|C622|Ultima|40000001|Kefka|4.700|100.00|100.00|0.00|0.00|0123456789abcdef";
+        sink.Line(Encoding.UTF8.GetBytes(line), 20, DateTime.UtcNow);
+        Callout? got = null;
+        Assert.True(SpinWait.SpinUntil(() => worker.TryTake(out got!), 20_000));
+        Assert.Equal("big AoE!", got!.Text, ignoreCase: true);
+    }
+
+    [Theory]
+    [InlineData("""{"enabled":true,"cactbot":{}}""", CalloutEngine.DancingMad)] // from before there was a list
+    [InlineData("""{"enabled":false,"cactbot":{}}""")]
+    [InlineData("""{"enabled":true,"sets":[],"cactbot":{}}""")]
+    [InlineData(null)]
+    public void OnlyWhoHadDancingMadOnKeepsIt(string? saved, params string[] on) {
+        var folder = Directory.CreateTempSubdirectory("callouts").FullName;
+        var config = Path.Combine(folder, "PfPresets");
+        try {
+            Directory.CreateDirectory(config);
+            if (saved is not null) File.WriteAllText(Path.Combine(config, "callouts.json"), saved);
+            Assert.Equal(on, CalloutSettings.Load(config).Sets);
+            Assert.Equal(on, CalloutSettings.Load(config).Sets); // and it is saved
+        } finally {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void TheImportTakesEveryFightsOptions() {
+        var folder = Directory.CreateTempSubdirectory("callouts").FullName;
+        try {
+            Directory.CreateDirectory(Path.Combine(folder, "IINACT"));
+            File.WriteAllText(Path.Combine(folder, "IINACT", "RainbowMage.OverlayPlugin.config.json"), """
+                {"EventSourceConfigs":{"CactbotESConfig":{"OverlayData":{"options":{"raidboss":{
+                "TriggerSetConfig":{"DancingMadUltimate":{"boa":"lb3"},"TheOmegaProtocolUltimate":{"x":"y"}},
+                "triggerSets":{"Everkeep":{"Output":"disabled"}},
+                "triggers":{"TitanEx Tumult":{"Output":"disabled"}},"Debug":true}}}}}}
+                """);
+            var settings = CalloutSettings.Load(Path.Combine(folder, "PfPresets"));
+            Assert.Equal("y", settings.Cactbot["TriggerSetConfig"]!["TheOmegaProtocolUltimate"]!["x"]!.GetValue<string>());
+            Assert.NotNull(settings.Cactbot["triggerSets"]!["Everkeep"]);
+            Assert.NotNull(settings.Cactbot["triggers"]!["TitanEx Tumult"]);
+            Assert.Empty(settings.Sets); // options only; nothing gets turned on
+        } finally {
+            Directory.Delete(folder, true);
+        }
+    }
+}

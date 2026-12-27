@@ -6,7 +6,7 @@ namespace NativeMeter.Rdps.Tests;
 /// <summary>Dancing Mad callouts: a minute of a real pull (names changed) must give what cactbot's own overlay gives.</summary>
 public class CalloutTests {
     private static CalloutEngine Loaded(long now = 0) {
-        var engine = new CalloutEngine(File.ReadAllText("Fixtures/cactbot-settings.json"));
+        var engine = new CalloutEngine(File.ReadAllText("Fixtures/cactbot-settings.json"), [CalloutEngine.DancingMad]);
         engine.Zone(CalloutEngine.ZoneId, now);
         engine.Party([new PartyMember("10000001", "Test Player", 75, 3, true)], now);
         engine.Player("Test Player", 3, now);
@@ -62,7 +62,7 @@ public class CalloutTests {
 
     [Fact]
     public void TheWorkerFiresDelayedCalloutsByItself() {
-        using var worker = new CalloutWorker("{}", CalloutEngine.ZoneId, (_, ex) => Assert.Null(ex));
+        using var worker = new CalloutWorker("{}", [CalloutEngine.DancingMad], CalloutEngine.ZoneId, (_, ex) => Assert.Null(ex));
         worker.Post((e, at) => e.Player("Test Player", 3, at));
         Assert.True(SpinWait.SpinUntil(() => worker.Filter is not null, 20_000));
         worker.PostLine(EventLines.Tether(0x40000001, "Graven Image", 0x10000001, "Test Player", 0x2D)); // called after 0.1 s
