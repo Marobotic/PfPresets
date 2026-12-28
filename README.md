@@ -70,6 +70,8 @@ build. The official-repo build is compiled without any of it (see `docs/ratings.
   under the party list.
 - **Role & job control** — per-slot role or individual job selection with the same categories as
   the in-game window, or let the game auto-adjust roles ("Seek Job Distributions").
+- **Holmgang on yourself.** Settings → Combat makes a Warrior's Holmgang always land on you, with no
+  macro: no enemy in range needed, and it doesn't end when one dies. Off by default.
 - **Share presets** — every preset exports to a single-line code you can paste into Discord.
   *Share* on a preset's menu opens the code with a copy button; the **Import** button next to
   *Create New Preset* takes one back in, either pasted or straight off your clipboard.
