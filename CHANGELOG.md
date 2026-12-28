@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.2.2
+
+- New for Warriors: Settings → Combat → Always use Holmgang on yourself. Holmgang goes on you whatever you have targeted, so it works with no enemy in range and doesn't end when an enemy dies. No macro needed. It is off until you turn it on. If you have the separate BigDickWarrior plugin, switching this on turns that one off.
+
 ## 4.2.1
 
 - Fixed: if opting back in was refused (too new on this device, or too many changes in a day), other characters on the same install could be opted out the next time they logged in. The same could happen to installs that had the old "Take part" switch off when they updated. Neither does now.

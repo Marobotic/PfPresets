@@ -109,6 +109,10 @@ namespace PfPresets
         /// </summary>
         public bool ShowLockedDutyNames { get; set; } = false;
 
+        /// <summary>Holmgang always goes to the player instead of the target. Off unless asked for: it changes
+        /// what a button does. See Game/HolmgangOnSelf.cs.</summary>
+        public bool HolmgangOnSelf { get; set; } = false;
+
         /// <summary>
         /// Whether a listing you are viewing shows its leader's community score beside their name.
         ///

@@ -51,6 +51,9 @@ namespace PfPresets
                 DrawPfRadarSettings();
             }, "sliders-horizontal"),
 
+            // What changes how a fight plays, as opposed to what the plugin shows.
+            new("Combat", FontAwesomeIcon.FistRaised, DrawCombatSettings, "swords"),
+
             // The community half and the data behind it, together.
             //
             // They were two pages and should not have been: every question on this page is the same
@@ -239,6 +242,20 @@ namespace PfPresets
                 v => config.AutoAdjustLockedJobsEnabled = v,
                 "Reopens a seat left locked to one job when its player leaves. "
                 + "Omitted slots stay omitted, and nothing is re-posted unless a seat needs it.",
+                last: true);
+
+            EndSettingsSection();
+        }
+
+        private void DrawCombatSettings()
+        {
+            BeginSettingsSection("Warrior");
+
+            DrawSetting("Always use Holmgang on yourself", () => config.HolmgangOnSelf,
+                v => config.HolmgangOnSelf = v,
+                "Holmgang goes on you, whatever you have targeted. It works with no enemy in range, and "
+                + "it doesn't end when an enemy dies. No macro needed. If you have the separate "
+                + "BigDickWarrior plugin, switching this on turns that one off.",
                 last: true);
 
             EndSettingsSection();

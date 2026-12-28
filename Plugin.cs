@@ -56,6 +56,9 @@ namespace PfPresets
         /// already has and tells nobody.</summary>
         private readonly LockedDutyReveal lockedDutyReveal;
 
+        /// <summary>Holmgang on the player whatever is targeted, while the setting is on.</summary>
+        private readonly HolmgangOnSelf holmgangOnSelf;
+
         public Plugin(
             IDalamudPluginInterface pluginInterface,
             ICommandManager commandManager,
@@ -154,6 +157,10 @@ namespace PfPresets
             this.lockedDutyReveal = new LockedDutyReveal(
                 partyFinderGui, gameGui, dataManager, pluginLog, this.dutyDataHelper,
                 () => this.config.ShowLockedDutyNames);
+
+            this.holmgangOnSelf = new HolmgangOnSelf(
+                this.pluginInterface, this.commandManager, this.chatGui, interop, pluginLog,
+                () => this.config.HolmgangOnSelf);
 #if PFP_RATINGS
             // Needs no hook - Dalamud already hands every plugin the listings the Party Finder
             // window receives - so unlike the listing panel it does not stand down for PFRadar.
@@ -556,6 +563,8 @@ namespace PfPresets
             // frame with the Party Finder closed, and nothing at all while the setting is off.
             this.lockedDutyReveal.Tick();
 
+            this.holmgangOnSelf.Tick();
+
 #if PFP_RATINGS
             // Twice a second, on the framework thread: what our own listing is carrying - the jobs
             // people joined it on and the count of re-posts - which the slot adjuster and the auto
@@ -632,6 +641,8 @@ namespace PfPresets
             // Puts any name it revealed back before the plugin stops existing, so unloading does not
             // leave a spoiler sitting on the game's own window.
             this.lockedDutyReveal.Dispose();
+
+            this.holmgangOnSelf.Dispose();
 
 #if PFP_RATINGS
             this.pfBoard.Dispose();
