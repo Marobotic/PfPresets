@@ -254,8 +254,7 @@ namespace PfPresets
             DrawSetting("Always use Holmgang on yourself", () => config.HolmgangOnSelf,
                 v => config.HolmgangOnSelf = v,
                 "Holmgang goes on you, whatever you have targeted. It works with no enemy in range, and "
-                + "it doesn't end when an enemy dies. No macro needed. If you have the separate "
-                + "BigDickWarrior plugin, switching this on turns that one off.",
+                + "it doesn't end when an enemy dies. No macro needed.",
                 last: true);
 
             EndSettingsSection();

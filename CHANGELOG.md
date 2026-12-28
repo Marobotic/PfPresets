@@ -1,8 +1,12 @@
 # Changelog
 
+## 4.2.3
+
+- Shorter help text on the Holmgang setting.
+
 ## 4.2.2
 
-- New for Warriors: Settings → Combat → Always use Holmgang on yourself. Holmgang goes on you whatever you have targeted, so it works with no enemy in range and doesn't end when an enemy dies. No macro needed. It is off until you turn it on. If you have the separate BigDickWarrior plugin, switching this on turns that one off.
+- New for Warriors: Settings → Combat → Always use Holmgang on yourself. Holmgang goes on you whatever you have targeted, so it works with no enemy in range and doesn't end when an enemy dies. No macro needed. It is off until you turn it on.
 
 ## 4.2.1
 
