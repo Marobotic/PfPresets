@@ -227,5 +227,31 @@
         "DownloadLinkInstall": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/GearsetManager.zip",
         "DownloadLinkUpdate": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/GearsetManager.zip",
         "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/GearsetManager.zip"
+    },
+    {
+        "Author": "mrbotic",
+        "Name": "Bulk Trade",
+        "InternalName": "BulkTrade",
+        "AssemblyVersion": "0.2.2.0",
+        "Description": "Alpha.\n\nOpens beside the game's trade window. Enter gil, pick items from your inventory, armoury chest or saddlebag, set how many of each stack, and press Trade. It repeats the game's trade, 5 stacks and 1,000,000 gil at a time, until everything is sent, then shows a receipt.\n\nIf the other player has Bulk Trade, they accept once. If not, they accept each trade.\n\nConnects to marobotic.dev to find the other player's plugin, and to the Lodestone for character pictures on receipts.\n\n/bulktrade opens your receipts. /bulktrade stop stops a running trade.",
+        "ApplicableVersion": "any",
+        "RepoUrl": "https://github.com/Marobotic/PfPresets",
+        "IconUrl": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/BulkTrade-icon.png",
+        "Tags": [
+            "trade",
+            "inventory",
+            "gil"
+        ],
+        "DalamudApiLevel": 15,
+        "LoadRequiredState": 0,
+        "LoadSync": false,
+        "CanUnloadAsync": false,
+        "LoadPriority": 0,
+        "Punchline": "Trade more than 5 stacks or 1,000,000 gil at once.",
+        "Changelog": "First release.",
+        "AcceptsFeedback": false,
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/BulkTrade.zip",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/BulkTrade.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/BulkTrade.zip"
     }
 ]
