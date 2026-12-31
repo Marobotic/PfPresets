@@ -253,5 +253,32 @@
         "DownloadLinkInstall": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/BulkTrade.zip",
         "DownloadLinkUpdate": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/BulkTrade.zip",
         "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/BulkTrade.zip"
+    },
+    {
+        "Author": "Marobotic",
+        "Name": "TrueFPS",
+        "InternalName": "TrueFPS",
+        "AssemblyVersion": "2.4.0.0",
+        "Description": "Shows FPS in the server info bar, counting generated frames too: \"FPS: 120+\" with + when frame generation adds frames the game never rendered.\n\nWindows: install the small TrueFPS helper from the window (one admin prompt). It measures presented frames, so NVIDIA Smooth Motion, Lossless Scaling and other frame generation are counted. Without it you see the rendered rate.\nLinux (Wine/Proton): detects lsfg-vk, afmf-linux and NVIDIA Smooth Motion in the game and their multiplier, nothing to install.\n\nUpscaling: FSR 1, FSR 3.1, FSR 4 (AMD RX 9000, also on Linux), Intel XeSS and NVIDIA DLSS (with an update to NVIDIA's newest version), with render scale and sharpness. FSR 4, XeSS and FSR or DLSS frame generation are downloaded from marobotic.dev the first time you pick them (3 to 27 MB). The engine is UpscaleBuddy by SheepGoMeh (MIT).\n\nClick the entry (or /truefps) for the window: shown and rendered FPS, which frame generation is on, NVIDIA Smooth Motion and Lossless Scaling on/off (Windows), lsfg-vk Off/2x/3x/4x or Adaptive (Linux), and the upscaler. /truefps removehelper uninstalls the helper.",
+        "ApplicableVersion": "any",
+        "RepoUrl": "https://github.com/Marobotic/PfPresets",
+        "Tags": [
+            "fps",
+            "counter",
+            "frame generation",
+            "upscaling",
+            "fsr"
+        ],
+        "DalamudApiLevel": 15,
+        "LoadRequiredState": 0,
+        "LoadSync": false,
+        "CanUnloadAsync": false,
+        "LoadPriority": 0,
+        "Punchline": "FPS counter that sees generated frames, plus upscaling: FSR 4, FSR 3.1, XeSS and DLSS.",
+        "Changelog": "2.4.0: first release.",
+        "AcceptsFeedback": false,
+        "DownloadLinkInstall": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/TrueFPS.zip",
+        "DownloadLinkUpdate": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/TrueFPS.zip",
+        "DownloadLinkTesting": "https://raw.githubusercontent.com/Marobotic/PfPresets/main/repo/TrueFPS.zip"
     }
 ]
