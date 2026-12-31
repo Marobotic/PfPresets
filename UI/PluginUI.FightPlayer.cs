@@ -73,11 +73,14 @@ namespace PfPresets
         {
             const float rowH = 52f, padY = 4f;
             List<MeterPlayer> players = (ShownFight(pull)?.Players ?? []).Where(p => !p.IsEnemy).OrderByDescending(p => p.RDps).ToList();
+            // Without what the meter saved there are still the marks.
+            if (players.Count == 0 && report != null)
+                players = report.Party.Select(m => PlayerOf(m.Name, m.JobId, 0, 0)).ToList();
             if (players.Count == 0)
                 return;
             float most = MathF.Max(1f, players[0].RDps);
             bool deaths = players.Exists(p => p.Deaths > 0), marks = report?.Party.Any(m => m.Uptime != null) == true;
-            string own = fightOutside != null ? string.Empty : report?.Party.FirstOrDefault()?.Name ?? LocalIdentity?.Invoke()?.Name ?? string.Empty;
+            string own = fightOutside != null ? fightOutside.Team?.Who.Name ?? string.Empty : report?.Party.FirstOrDefault()?.Name ?? LocalIdentity?.Invoke()?.Name ?? string.Empty;
             var dl = ImGui.GetWindowDrawList();
 
             if (players.Find(p => p.Name == own) is { } me)
@@ -138,9 +141,12 @@ namespace PfPresets
             x += icon + 12f;
 
             string number = FightNumber(p.RDps);
-            float nameW = MathF.Min(190f, width * 0.32f), barL = x + nameW + 10f, barR = right - 58f;
+            bool numbers = p.RDps > 0 || p.Deaths > 0 || most > 1f;
+            float nameW = numbers ? MathF.Min(190f, width * 0.32f) : right - x, barL = x + nameW + 10f, barR = right - 58f;
             using ((own ? UiNameFont : UiPlainFont).Push())
                 dl.AddText(new Vector2(x, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(own ? White : Ink), Fit(p.Name, nameW));
+            if (!numbers)
+                return;
             using (UiNameFont.Push())
                 dl.AddText(new Vector2(right - ImGui.CalcTextSize(number).X, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(White), number);
             DrawDeaths(dl, p.Deaths, new Vector2(barR, cy));
@@ -158,6 +164,7 @@ namespace PfPresets
         private void DrawPlayerPage(FightRun run, float width)
         {
             fightPull = Math.Clamp(fightPull, 0, run.Pulls.Count - 1);
+            fightAll &= AllPullsRead;
             PullReport? mine = analysisMine[fightPull] ?? analysisMine.LastOrDefault(r => r != null), report = analysisPulls[fightPull];
             var shown = PullsShown(run);
             PullReport? any = fightAll ? analysisPulls.Where((r, i) => r != null && shown.Contains(i)).LastOrDefault() : report;
@@ -300,7 +307,7 @@ namespace PfPresets
                 for (int i = 0; i < mine!.Party.Count; i++)
                     if (PlayerItem(mine.Party[i], players?.FirstOrDefault(p => p.Name == mine.Party[i].Name)?.RDps ?? 0f, mine.Party[i].Name == name, row))
                         fightWho = i == 0 ? string.Empty : mine.Party[i].Name;
-                EndPillMenu();
+                EndIosMenu();
             }
             if (toProfile)
                 OpenProfile(new CharacterIdentity(name, world));
@@ -387,9 +394,12 @@ namespace PfPresets
             {
                 if (BeginPillMenu("##picklist", min + new Vector2(0f, height + 4f)))
                 {
-                    if (IosMenuCheckItem($"All pulls ({FightLength(all)})", fightAll))
-                        PickPull(-1);
-                    IosMenuSeparator();
+                    if (AllPullsRead)
+                    {
+                        if (IosMenuCheckItem($"All pulls ({FightLength(all)})", fightAll))
+                            PickPull(-1);
+                        IosMenuSeparator();
+                    }
                     foreach (int i in shown)
                     {
                         string left = LeftOf(run, i), grade = analysisPulls[i]?.Grade ?? string.Empty, boss = BossOf(run, i);
@@ -397,7 +407,7 @@ namespace PfPresets
                         if (IosMenuCheckItem(line, !fightAll && i == fightPull))
                             PickPull(i);
                     }
-                    EndPillMenu();
+                    EndIosMenu();
                 }
             }
         }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.0.1
+
+- The setup opens once more for everybody and shows what is new. It waits until you are out of a duty.
+- Battle History is on. It lists every raid you do, with each pull, a grade for it and what went wrong. You can turn it off in Settings.
+- Pick your damage meter: NativeMeter only, ACT as you use it now, or both.
+- Upload to FFLogs from Battle History. PF Analysis installs Archon for you and you log in once.
+- Extreme Clipping makes weaving easier. The setup turns it on, or asks first if you have NoClippy or XivAlexander.
+- Holmgang on yourself is in the setup, with two videos. Accept or decline it there.
+- Open a fight on somebody's profile and you see their whole raid team.
+- Ultimates have boss pictures like Savage does.
+- If an upload fails, the message says what went wrong.
+- Fixed: Reapers were told that Death's Design was never up in fights read from FFLogs.
+
 ## 5.0.0
 
 - The window follows the size set in Dalamud, and text is easier to read.

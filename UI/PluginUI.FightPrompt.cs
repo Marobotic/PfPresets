@@ -128,9 +128,7 @@ namespace PfPresets
                 float cy = y + switchH * 0.5f;
                 using (UiPlainFont.Push())
                     dl.AddText(new Vector2(left, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(promptAlways ? White : Dim), "Always for high-end duties");
-                float t = switchAnim.TryGetValue("promptalways", out float anim) ? anim : 0f;
-                DrawFbSwitch(dl, new Vector2(left + width - FbSwitchW, cy - FbSwitchH * 0.5f), promptAlways, ref t);
-                switchAnim["promptalways"] = t;
+                DrawFbSwitch(dl, new Vector2(left + width - FbSwitchW, cy - FbSwitchH * 0.5f), promptAlways, "##promptalways");
             }
 
             var button = new Vector2((width - gap) * 0.5f, buttonH);
@@ -219,6 +217,8 @@ namespace PfPresets
                     dl.AddText(centre - ImGui.CalcTextSize(percent) * 0.5f, ImGui.ColorConvertFloat4ToU32(White), percent);
                 }
             else
+            {
+                int sign = Motion.Mark(dl);
                 DrawGlyphAtOn(dl, job.Step switch
                 {
                     UploadStep.Failed => FontAwesomeIcon.Exclamation,
@@ -228,6 +228,8 @@ namespace PfPresets
                     UploadStep.Uploading when job.Live => FontAwesomeIcon.BroadcastTower,
                     _ => FontAwesomeIcon.ArrowUp,
                 }, centre - new Vector2(10f), 20f, White, UiIconRow);
+                Motion.Shape(dl, sign, centre, Motion.Pop(ImGui.GetID("##jobsign"), (int)job.Step));
+            }
 
             var button = new Vector2(min.X + width - pad - cross, centre.Y - cross * 0.5f);
             float left = min.X + pad + ring + gap, room = button.X - gap - left;
@@ -244,10 +246,15 @@ namespace PfPresets
             for (int i = 0; i < lines.Count; i++, y += lineH + 4f)
                 FightTextAt(dl, UiPlainFont, lines[i], i == 0 ? OnPicture : Dim, new Vector2(left, y));
 
+            if (job.Step == UploadStep.Failed && ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(new Vector2(left, min.Y), new Vector2(left + room, min.Y + JobCardH)))
+                WrappedTooltip(job.Error); // two lines of it fit
+
             ImGui.SetCursorScreenPos(button);
             if (CardButton("##jobcross", job.Busy ? FontAwesomeIcon.Stop : FontAwesomeIcon.Times, cross))
             {
-                if (!job.Busy)
+                if (archonPreview is { } preview)
+                    preview.Stop();
+                else if (!job.Busy)
                     fflogs.PutAway(job);
                 else if (fflogs.LiveSince != null && job.Step == UploadStep.Uploading)
                     fflogs.EndLive();
@@ -282,7 +289,7 @@ namespace PfPresets
                 {
                     UploadStep.Preparing => "Finding this run in its log",
                     UploadStep.SignIn => "In the window that opened",
-                    UploadStep.Waiting => "Starts by itself after the one before",
+                    UploadStep.Waiting => "Starts after the one before",
                     _ => string.Empty,
                 });
 

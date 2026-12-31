@@ -184,7 +184,7 @@ namespace PfPresets
                 bool marks = group?.Raids.Any(r => r.Uptime != null) == true, skills = group?.Skills.Count >= 3;
                 if (two && marks && skills)
                 {
-                    DrawProfileProgress(its!, group!, half, ProfileRow);
+                    DrawProfileProgress(who, its!, group!, half, ProfileRow);
                     ImGui.SetCursorScreenPos(new Vector2(at.X + half + ProfileGap, at.Y));
                     DrawProfileSkills(its!, group!, half, ProfileRow);
                     at = Below(at);
@@ -192,7 +192,7 @@ namespace PfPresets
                 else
                 {
                     if (marks)
-                        DrawProfileProgress(its!, group!, width, 188f);
+                        DrawProfileProgress(who, its!, group!, width, 188f);
                     if (skills)
                         DrawProfileSkills(its!, group!, width, 0f);
                     at = Below(at);
@@ -376,7 +376,7 @@ namespace PfPresets
 
         // ── Where it is going ─────────────────────────────────────
 
-        private void DrawProfileProgress(Form its, FormGroup group, float width, float height)
+        private void DrawProfileProgress(CharacterIdentity who, Form its, FormGroup group, float width, float height)
         {
             var raids = group.Raids.Where(r => r.Uptime != null).Reverse().TakeLast(30).ToList(); // oldest first
             const float head = 46f, foot = 14f;
@@ -450,7 +450,7 @@ namespace PfPresets
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
                 PaddedTooltip($"{FightName(raid.Name)}\n{FightDay(raid.StartUtc.ToLocalTime().Date)}\n{Grades.Of(raid.Uptime)}, {UptimeText(raid.Uptime!.Value)}");
                 if (ImGui.IsItemClicked())
-                    OpenRaidOf(raid, its);
+                    OpenRaidOf(raid, who);
             }
             ImGui.Dummy(new Vector2(0f, ProfileGap));
 
@@ -462,22 +462,16 @@ namespace PfPresets
             }
         }
 
-        /// <summary>That raid in Battle History, at this player's page.</summary>
-        private void OpenRaidOf(FormRaid raid, Form its)
+        /// <summary>That raid in Battle History, with everybody who was in it (Maro, 2026-12-31: "his raid team not just his"). Their own page is a press on their name away.</summary>
+        private void OpenRaidOf(FormRaid raid, CharacterIdentity who)
         {
             if (raid.Run is { } run)
-            {
                 OpenRun(run);
-                fightWho = its.Own ? string.Empty : its.Name;
-            }
             else if (raid.Saved is { } pulls)
-            {
-                OpenSaved(pulls, null, MainTab.Ratings);
-                return;
-            }
+                OpenSaved(pulls, null, MainTab.Ratings, who);
             else
                 return;
-            (fightView, fightReturn, activeTab) = (1, MainTab.Ratings, MainTab.Fights);
+            (fightReturn, activeTab) = (MainTab.Ratings, MainTab.Fights);
         }
 
         // ── What they are good at ─────────────────────────────────
@@ -588,7 +582,7 @@ namespace PfPresets
                 {
                     ImGui.SetCursorScreenPos(new Vector2(from + 4f, y));
                     if (ImGui.InvisibleButton($"##together{i}", new Vector2(each - 8f, rowH)))
-                        OpenRaidOf(raid, its!);
+                        OpenRaidOf(raid, who);
                     if (ImGui.IsItemHovered())
                     {
                         ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);

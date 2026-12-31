@@ -300,6 +300,8 @@ namespace PfPresets
                 if (ChromeDiagnosticRequested)
                     ReportChromeDiagnostic($"tab bar: {tabs.Count} tabs across {width:F0}px");
 
+                if (tabs.FindIndex(t => t.Tab == activeTab) is >= 0 and var on)
+                    DrawBarPill(dl, p, edges[on], edges[on + 1]);
                 for (int i = 0; i < tabs.Count; i++)
                     DrawPortraitTab(dl, tabs[i].Label, tabs[i].Icon, tabs[i].Tab,
                         new Vector2(edges[i], p.Y), new Vector2(edges[i + 1] - edges[i], TabBarHeight));
@@ -385,6 +387,13 @@ namespace PfPresets
             }
         }
 
+        /// <summary>The soft accent behind the page you are on. It slides there, under the tabs.</summary>
+        private static void DrawBarPill(ImDrawListPtr dl, Vector2 bar, float left, float right)
+        {
+            var (low, high) = Motion.Glide(ImGui.GetID("##barpill"), left - bar.X + 2f, right - bar.X - 2f);
+            dl.AddRectFilled(bar + new Vector2(low, 5f), bar + new Vector2(high, TabBarHeight - 5f), ImGui.ColorConvertFloat4ToU32(Accent with { W = 0.14f }), Radius.Card);
+        }
+
         /// <summary>One tab: icon over label, both in one colour, with the badge over the icon's
         /// corner where a phone puts it.</summary>
         private void DrawPortraitTab(ImDrawListPtr dl, string label, FontAwesomeIcon icon, MainTab tab,
@@ -407,12 +416,11 @@ namespace PfPresets
 
             // The sidebar's language in a bar: the page you are on sits on a soft accent pill and
             // takes the accent; the rest are slate, going lighter under the cursor.
-            if (active || hovered)
+            if (hovered && !active)
             {
                 var pillMin = pos + new Vector2(2f, 5f);
                 var pillMax = pos + size - new Vector2(2f, 5f);
-                dl.AddRectFilled(pillMin, pillMax, ImGui.ColorConvertFloat4ToU32(
-                    active ? Accent with { W = 0.14f } : new Vector4(1, 1, 1, 0.04f)), Radius.Card);
+                dl.AddRectFilled(pillMin, pillMax, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.04f)), Radius.Card);
             }
 
             Vector4 colour = active ? new Vector4(1, 1, 1, 1) : hovered ? PfSlate300 : FbSlate500;
@@ -461,6 +469,8 @@ namespace PfPresets
                 labels.Add(settingsPage == page ? pages[page].Label.Split(" & ")[0] : string.Empty);
             float[] edges = PortraitCells(p.X, width, labels);
 
+            if (settingsPage >= 0 && settingsPage < pages.Count)
+                DrawBarPill(dl, p, edges[settingsPage + 1], edges[settingsPage + 2]);
             for (int i = 0; i < labels.Count; i++)
             {
                 var pos = new Vector2(edges[i], p.Y);
@@ -487,9 +497,8 @@ namespace PfPresets
                     PaddedTooltip(back ? "Back" : pages[i - 1].Label);
                 }
 
-                if (active || hot)
-                    dl.AddRectFilled(pos + new Vector2(2f, 5f), pos + size - new Vector2(2f, 5f), ImGui.ColorConvertFloat4ToU32(
-                        active ? Accent with { W = 0.14f } : new Vector4(1, 1, 1, 0.04f)), Radius.Card);
+                if (hot && !active)
+                    dl.AddRectFilled(pos + new Vector2(2f, 5f), pos + size - new Vector2(2f, 5f), ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.04f)), Radius.Card);
 
                 FontAwesomeIcon icon = back ? FontAwesomeIcon.ChevronLeft : pages[i - 1].Icon;
                 string lucideName = back ? "chevron-left" : pages[i - 1].Lucide;
@@ -653,6 +662,7 @@ namespace PfPresets
                 // its parent inset, not anything the rows do for themselves. Indented rather than
                 // baked into the row so the two controls are the same control.
                 ImGui.Indent(Space.Gutter);
+                DrawRailPill();
                 if (activeTab == MainTab.Settings)
                     DrawSettingsRail();
                 else
@@ -863,6 +873,29 @@ namespace PfPresets
         }
 #endif
 
+        /// <summary>Where the row of the page on screen was a frame ago, from the sidebar's own top.</summary>
+        private (float Top, float Bottom)? railActive;
+
+        /// <summary>
+        /// The accent behind the page you are on. One for the whole sidebar, that slides from row to row, and so under all of
+        /// them: it is drawn before they are.
+        /// </summary>
+        private void DrawRailPill()
+        {
+            if (railActive is not { } row)
+                return;
+            railActive = null;
+            var (low, high) = Motion.Glide(ImGui.GetID("##railpill"), row.Top, row.Bottom);
+            var dl = ImGui.GetWindowDrawList();
+            Vector2 at = ImGui.GetCursorScreenPos();
+            float top = ImGui.GetWindowPos().Y;
+            Vector2 min = new(at.X, top + low), max = new(at.X + ImGui.GetContentRegionAvail().X - Space.Gutter, top + high);
+            for (int i = 1; i <= 3; i++) // shadow-button
+                dl.AddRectFilled(min + new Vector2(-i, 3f - i * 0.5f), max + new Vector2(i, 2f + i),
+                    ImGui.ColorConvertFloat4ToU32(Accent with { W = 0.07f }), Radius.Card + i);
+            dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(Accent), Radius.Card);
+        }
+
         /// <summary>
         /// One sidebar row, as the dashboard mockup draws it: rounded-2xl; the page you are on
         /// filled with the accent, white and lit with a soft glow; the rest grey, going white on a
@@ -882,12 +915,7 @@ namespace PfPresets
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
 
             if (active)
-            {
-                for (int i = 1; i <= 3; i++) // shadow-button
-                    dl.AddRectFilled(p + new Vector2(-i, 3f - i * 0.5f), max + new Vector2(i, 2f + i),
-                        ImGui.ColorConvertFloat4ToU32(Accent with { W = 0.07f }), Radius.Card + i);
-                dl.AddRectFilled(p, max, ImGui.ColorConvertFloat4ToU32(Accent), Radius.Card);
-            }
+                railActive = (p.Y - ImGui.GetWindowPos().Y, max.Y - ImGui.GetWindowPos().Y);
             else if (hovered)
             {
                 dl.AddRectFilled(p, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.05f)), Radius.Card);

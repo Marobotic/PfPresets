@@ -80,7 +80,7 @@ namespace PfPresets
             // A run's upload has its card to say how it goes; this row is for the app.
             UploadJob? job = fflogs.Job is { } j && j.FromUtc == default ? j : null;
             bool failed = job is { Step: UploadStep.Failed };
-            if (DrawButtonRow("Account", "You log in once, in Archon, FFLogs' own uploader. PF Analysis never sees your password.",
+            if (DrawButtonRow("Account", "You log in once, in Archon, FFLogs' own uploader. You type your password in Archon, not in PF Analysis.",
                     job is { Busy: true } ? job.Says : missing ? "Install Archon" : fflogs.Setup == ArchonSetup.LogIn ? "Log in" : "Open", missing ? FontAwesomeIcon.ArrowDown : FontAwesomeIcon.SignInAlt,
                     last: link == null && !otherGame && !failed) && fflogs.Job is not { Busy: true })
             {
@@ -103,9 +103,9 @@ namespace PfPresets
         private void DrawLogSettings()
         {
             BeginSettingsSection("Logs");
-            if (Meter!.Running)
+            if (config.MeterChoice == MeterChoice.Native)
                 DrawOwnLogRow();
-            ActLogs? logs = Meter.Logs;
+            ActLogs? logs = Meter!.Logs;
             bool older = logs != null && logsListed.Count > 0;
             DrawLogFolderRow(last: false);
             DrawOldLogsRows(last: !older);
@@ -113,7 +113,7 @@ namespace PfPresets
             {
                 LogFile chosen = DrawLogMenu();
                 string result = logs!.Result;
-                if (DrawButtonRow("Add its fights", "And grades their pulls. Fights you already have stay as they are.",
+                if (DrawButtonRow("Add its fights", "And grades their pulls. Fights you already have aren't changed.",
                         logs.Progress is { } done ? $"{(int)(done * 100)}%" : "Add", FontAwesomeIcon.Plus, last: result.Length == 0))
                     logs.Read(chosen);
                 if (result.Length > 0)
@@ -122,20 +122,14 @@ namespace PfPresets
             EndSettingsSection();
         }
 
+        private const string OwnLogHolds = "The log is saved on your PC. It includes the chat you see, private messages too. Nothing is written in PvP.";
         private string? ownLogFolder;
 
         private void DrawOwnLogRow()
         {
             ownLogFolder ??= LogFolders.OurFolder(pluginInterface.GetPluginConfigDirectory());
-            DrawAlphaSetting("Write a combat log", () => config.MeterWriteLog,
-                v =>
-                {
-                    config.MeterWriteLog = v;
-                    Meter!.Apply();
-                },
-                "Writes the file ACT would write, without needing ACT. Nothing is written in PvP. A run that goes live is written even while this is off.");
-            // Not behind the info button: whoever turns this on should have read it.
-            DrawStatusRow($"The file holds every fight and the chat you see, private messages too. It stays on this computer, in {ownLogFolder}");
+            // Not behind an info button: whoever has NativeMeter write the log should have read it.
+            DrawStatusRow($"NativeMeter writes the combat log. {OwnLogHolds} The folder: {ownLogFolder}");
             if (Meter!.OwnLogProblem is { } problem)
                 DrawStatusRow($"No log is being written: {problem}.", Negative);
         }
@@ -147,7 +141,7 @@ namespace PfPresets
         private void DrawOldLogsRows(bool last)
         {
             int chosen = Math.Max(0, Array.FindIndex(LogAges, a => a.Days == config.MeterKeepLogDays));
-            if (DrawDropdownRow("Delete old logs", LogAgeLabels, ref chosen, "Your fights and their analysis stay. Fights whose log is deleted can't be uploaded to FFLogs any more."))
+            if (DrawDropdownRow("Delete old logs", LogAgeLabels, ref chosen, "Only the logs are deleted, not your fights or their analysis. Without its log, a fight can't be uploaded to FFLogs any more."))
             {
                 config.MeterKeepLogDays = LogAges[chosen].Days;
                 config.Save();
@@ -157,20 +151,20 @@ namespace PfPresets
 
             FfLogs fflogs = Meter!.FfLogs;
             DrawAlphaSetting("Also ACT's and IINACT's logs", () => config.MeterDeleteOtherLogs, v => config.MeterDeleteOtherLogs = v,
-                "Off, only the logs PF Analysis has written are deleted by themselves.");
+                "When this is off, only logs written by PF Analysis are deleted.");
             TimeSpan age = TimeSpan.FromDays(config.MeterKeepLogDays);
             (int count, long bytes) = fflogs.OlderThan(age);
             string size = bytes >= 1L << 30 ? $"{(bytes / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture)} GB" : $"{Math.Max(1, bytes >> 20)} MB";
             string logs = count == 1 ? "1 log" : $"{count} logs", older = LogAges[chosen].Label["After ".Length..];
             if (DrawButtonRow(count == 0 ? $"No log is older than {older}" : $"{logs} older than {older}, {size}", string.Empty, "Clear", FontAwesomeIcon.TrashAlt, last) && count > 0)
                 AskConfirm("Clear old logs", $"Delete {logs} older than {older}?", "Delete", () => fflogs.DeleteOlderThan(age),
-                    detail: "ACT's and IINACT's too. Your fights stay. The ones in these logs can't be uploaded any more.");
+                    detail: "ACT's and IINACT's too. Your fights aren't deleted, but the ones in these logs can't be uploaded any more.");
         }
 
         private void DrawLogFolderRow(bool last)
         {
             bool hasFolder = config.MeterLogFolder.Length > 0;
-            if (!DrawButtonRow("Folder", hasFolder ? config.MeterLogFolder : "ACT's and IINACT's own folders are found by themselves.",
+            if (!DrawButtonRow("Folder", hasFolder ? config.MeterLogFolder : "Uses ACT's and IINACT's own folders.",
                     hasFolder ? "Reset" : "Automatic", hasFolder ? FontAwesomeIcon.Times : FontAwesomeIcon.FolderOpen, last))
                 return;
 

@@ -389,6 +389,9 @@ namespace PfPresets
                 HttpMethod.Post, "achievements/log",
                 new AchievementReactRequest { Id = id }).ConfigureAwait(false);
 
+        public async Task<ApiResult<ClearLogResponse>> GetFightLogAsync(FightLogRequest request)
+            => await SendAsync<ClearLogResponse>(HttpMethod.Post, "stats/fight", request).ConfigureAwait(false);
+
         /// <summary>How many posts have appeared since the mark. The badge's whole conversation with
         /// the server, and deliberately the cheapest call in this file.</summary>
         public async Task<ApiResult<AchievementUnseenResponse>> GetUnseenAsync(

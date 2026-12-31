@@ -374,7 +374,7 @@ namespace PfPresets
                 PaddedTooltip(
                     $"{DutyCategories.Names[editorDutyCategoryId]} only happens where you are "
                     + "standing.\n\nAnyone travelling from another world arrives after it, so the "
-                    + "listing stays on your own.");
+                    + "listing is for your own world only.");
 
             DrawStyledCheckbox("Form a Private Party", ref editorPrivateParty);
             if (editorPrivateParty)
@@ -907,8 +907,8 @@ namespace PfPresets
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && !autoAdjustAvailable)
                 PaddedTooltip(
                     "Only trials, raids and high-end duties seek job distributions.\n\n"
-                    + "For everything else the slots above are the composition, and they stay "
-                    + "yours to edit.");
+                    + "For everything else the slots above are the composition, and you "
+                    + "can edit them.");
 
             if (editorAutoAdjustRoles)
             {

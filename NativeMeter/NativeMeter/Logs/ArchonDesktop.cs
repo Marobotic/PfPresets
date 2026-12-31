@@ -21,7 +21,7 @@ namespace NativeMeter.Logs;
 public sealed class ArchonDesktop : IDisposable {
     private const string Name = "pf-analysis-archon";
     // Told to screen readers from the start, and not slowed down for being out of sight.
-    private const string Switches = "--force-renderer-accessibility --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion";
+    private const string Readable = "--force-renderer-accessibility", Switches = Readable + " --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion";
     private const int PushButton = 0x2B, Unavailable = 0x1, FileBox = 0x47C, FolderBox = 0x480;
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(12), Look = TimeSpan.FromMilliseconds(150);
 
@@ -39,6 +39,16 @@ public sealed class ArchonDesktop : IDisposable {
 
     public DateTime OpenedUtc { get; private set; }
 
+    /// <summary>Why the last thing asked of it failed, for the player.</summary>
+    public string Why { get; private set; } = string.Empty;
+
+    /// <summary>How the one opened here ended by itself. Null when it didn't.</summary>
+    public string? Ended {
+        get {
+            lock (gate) return app is { HasExited: true } ? UploadErrors.Closed(app.ExitCode) : null;
+        }
+    }
+
     /// <summary>It is on the player's desktop.</summary>
     public bool IsShown => IsOpen && shown;
 
@@ -51,7 +61,7 @@ public sealed class ArchonDesktop : IDisposable {
             Make();
             if (job == 0) job = NewJob();
             var start = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = show ? null : Name };
-            if (!CreateProcess(program, new StringBuilder($"\"{program}\" {(show ? "" : Switches)}"), 0, 0, false, Suspended, 0, Path.GetDirectoryName(program), ref start, out var made)) throw new Win32Exception();
+            if (!CreateProcess(program, new StringBuilder($"\"{program}\" {(show ? Readable : Switches)}"), 0, 0, false, Suspended, 0, Path.GetDirectoryName(program), ref start, out var made)) throw new Win32Exception();
             try {
                 app = Process.GetProcessById(made.Id);
                 _ = app.SafeHandle; // its number may be another's one day
@@ -61,7 +71,7 @@ public sealed class ArchonDesktop : IDisposable {
                 CloseHandle(made.Thread);
                 CloseHandle(made.Process);
             }
-            (shown, OpenedUtc) = (show, DateTime.UtcNow);
+            (shown, OpenedUtc, setups) = (show, DateTime.UtcNow, 0);
         }
     }
 
@@ -111,7 +121,10 @@ public sealed class ArchonDesktop : IDisposable {
         try {
             if (others.Length == 0) return true;
             Make();
-            if (On(() => Page() is var page && (Button(page, "Stop") ?? Button(page, "Cancel")) is not null)) return false;
+            if (On(() => Page() is var page && (Button(page, "Stop") ?? Button(page, "Cancel")) is not null)) {
+                Why = "Another game client is uploading a log with Archon.";
+                return false;
+            }
             foreach (var other in others) {
                 CloseWindows(other.Id, 0);
                 On(() => CloseWindows(other.Id, desktop));
@@ -124,6 +137,7 @@ public sealed class ArchonDesktop : IDisposable {
             }
             return true;
         } catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) {
+            Why = $"The open Archon can't be closed. {UploadErrors.Of(ex)}";
             return false;
         } finally {
             foreach (var other in others) other.Dispose();
@@ -140,17 +154,28 @@ public sealed class ArchonDesktop : IDisposable {
 
     /// <summary>Gives it a file to upload, or a folder to send live, and has it begin.</summary>
     /// <returns>
-    /// "ok"; "busy" when it is at another run; "signin" when its page has no place for a log, which is so while nobody is
-    /// signed in; "nodialog" when the file didn't get into it.
+    /// "ok"; "busy" when it is at another run; "login" when it asks for one; "signin" when its page has no place for a log for
+    /// another reason; "nodialog" when the file didn't get into it.
     /// </returns>
     public string Give(string path, bool live, CancellationToken stop) => On(() => {
         var tab = live ? "Live Log" : "Upload a Log";
         for (var until = DateTime.UtcNow + Patience; ; Pause(stop)) {
             var page = Page();
-            if (Button(page, "Stop") is not null) return "busy";
+            if (Button(page, "Stop") is not null) {
+                Why = "Archon is already uploading another log.";
+                return "busy";
+            }
             if (Button(page, "Done") is { } done) Press(done); // the one before
             else if (Button(page, tab) is not null && Button(page, "Choose") is not null) break;
-            if (DateTime.UtcNow > until) return Button(page, tab) is null ? "signin" : "busy";
+            else if (PageOf(page) == ArchonPage.Login && Settled) {
+                Why = "Archon shows the FFLogs login page: nobody is logged in.";
+                return "login";
+            } else if (SetUp(page, stop)) until = DateTime.UtcNow + Patience;
+            if (DateTime.UtcNow > until) {
+                var signin = Button(page, tab) is null;
+                Why = Missing(signin ? tab : "Choose", page, Patience);
+                return signin ? "signin" : "busy";
+            }
         }
         for (var turn = 0; turn < 2; turn++) {
             if (Button(Page(), tab) is { } there) Press(there);
@@ -159,7 +184,11 @@ public sealed class ArchonDesktop : IDisposable {
             Pause(stop, 2);
             // It remembers the last folder, and its window for that doesn't take the one it is in already.
             if (!Has(Page(), path)) {
-                if (Button(Page(), "Choose") is not { } choose) continue;
+                var choices = Page();
+                if (Button(choices, "Choose") is not { } choose) {
+                    Why = Missing("Choose", choices, Look * 20);
+                    continue;
+                }
                 Press(choose);
                 if (!Pick(path, live, stop)) continue;
             }
@@ -170,9 +199,80 @@ public sealed class ArchonDesktop : IDisposable {
                 Press(go);
                 return "ok";
             }
+            var last = Page();
+            Why = Has(last, path) ? Missing("Go!", last, Patience) : $"Archon still shows no selected log after {Patience.TotalSeconds:0} seconds: {Path.GetFileName(path)}";
         }
         return "nodialog";
     });
+
+    /// <summary>
+    /// Has it ready for a log, or for the player to log in: a new one asks two things before that, and it may be set to another
+    /// game.
+    /// </summary>
+    /// <returns>"ok" when somebody is logged in; "login" when that is what is missing; "signin" when it shows neither.</returns>
+    public string Prepare(CancellationToken stop) => On(() => {
+        var picked = false;
+        for (var until = DateTime.UtcNow + Patience; ; Pause(stop)) {
+            var page = Page();
+            switch (PageOf(page)) {
+                // Logged in, but maybe for another game. Picking the one that is chosen already does nothing.
+                case ArchonPage.Ready when !picked && GameOn(page) is { } game:
+                    picked = true;
+                    Press(game);
+                    Pause(stop, 10);
+                    continue;
+                case ArchonPage.Ready: return "ok";
+                case ArchonPage.Login when Settled: return "login";
+                case ArchonPage.Login: continue;
+            }
+            if (SetUp(page, stop)) until = DateTime.UtcNow + Patience;
+            if (DateTime.UtcNow <= until) continue;
+            Why = Missing(ArchonPages.LogIn, page, Patience);
+            return "signin";
+        }
+    });
+
+    /// <summary>It logs in by itself in the first seconds, and may show the login page until then.</summary>
+    private bool Settled => DateTime.UtcNow - OpenedUtc > TimeSpan.FromSeconds(6);
+
+    /// <summary>What it shows right now, also on the player's desktop.</summary>
+    public ArchonPage Shows() {
+        try {
+            return On(() => PageOf(Page()));
+        } catch (Exception ex) when (ex is Win32Exception or COMException or InvalidOperationException) {
+            return ArchonPage.Unknown; // it is just closing
+        }
+    }
+
+    /// <summary>Answers what a new one asks, and picks the game. False when there was nothing of that on the page, or it was done too often.</summary>
+    private bool SetUp(List<Part> page, CancellationToken stop) {
+        if (setups >= 8) return false; // it doesn't do what it is told
+        switch (PageOf(page)) {
+            case ArchonPage.PickGame or ArchonPage.OtherGame when GameOn(page) is { } game:
+                Press(game);
+                Pause(stop, 3);
+                if (Button(Page(), ArchonPages.Next) is { } next) Press(next);
+                break;
+            case ArchonPage.PickLanguage when Button(page, ArchonPages.Save) is { } save:
+                Press(save);
+                break;
+            default: return false;
+        }
+        setups++;
+        Pause(stop, 5); // the next page comes a moment later
+        return true;
+    }
+    private int setups;
+
+    /// <summary>The button for FFXIV, if it can be pressed.</summary>
+    private static Part? GameOn(List<Part> page) {
+        foreach (var part in page)
+            if (part.Role == PushButton && (part.State & Unavailable) == 0 && part.Name.StartsWith(ArchonPages.Game, StringComparison.Ordinal)) return part;
+        return null;
+    }
+
+    private static ArchonPage PageOf(List<Part> page) =>
+        ArchonPages.Of([.. page.Where(p => p.Role == PushButton && p.Name.Length > 0).Select(p => (p.Name, (p.State & Unavailable) == 0))]);
 
     /// <summary>Ends a live log. False when it has no button for that.</summary>
     public bool Stop() => On(() => {
@@ -185,7 +285,10 @@ public sealed class ArchonDesktop : IDisposable {
     private bool Pick(string path, bool live, CancellationToken stop) {
         nint window = 0;
         for (var until = DateTime.UtcNow + Patience; window == 0; Pause(stop)) {
-            if (DateTime.UtcNow > until) return false;
+            if (DateTime.UtcNow > until) {
+                Why = $"Archon opened no file window {Patience.TotalSeconds:0} seconds after the click on \"Choose\".";
+                return false;
+            }
             EachWindow(desktop, w => {
                 if (IsWindowVisible(w) && ClassOf(w) == "#32770") window = w;
             });
@@ -200,9 +303,15 @@ public sealed class ArchonDesktop : IDisposable {
             Thread.Sleep(Look);
             PostMessage(window, WmCommand, ok ? Ok : Cancel, 0);
             for (var until = DateTime.UtcNow + Look * 10; DateTime.UtcNow < until; Thread.Sleep(Look))
-                if (!IsWindowVisible(window)) return ok;
+                if (!IsWindowVisible(window)) {
+                    if (!ok) Why = Refused();
+                    return ok;
+                }
         }
+        Why = Refused();
         return false;
+
+        string Refused() => box == 0 ? "Archon's file window shows no field for the path." : $"Archon's file window rejected the path of {Path.GetFileName(path)}.";
     }
 
     private static void Pause(CancellationToken stop, int looks = 1) {
@@ -231,31 +340,44 @@ public sealed class ArchonDesktop : IDisposable {
         return null;
     }
 
+    private string Missing(string name, List<Part> page, TimeSpan waited) => UploadErrors.NoButton(name, Window() != 0, pageError,
+        [.. page.Where(p => p.Role == PushButton && p.Name.Length > 0).Select(p => (p.State & Unavailable) == 0 ? p.Name : $"{p.Name} (greyed out)").Distinct()], waited);
+
     private static void Press(Part button) => button.Of.accDoDefaultAction(button.Child);
 
     private readonly record struct Part(IAccessible Of, object Child, int Role, string Name, string Value, int State);
 
     private nint Window() {
         nint found = 0;
-        EachWindow(desktop, w => {
-            if (found == 0 && IsWindowVisible(w) && ClassOf(w) == "Chrome_WidgetWin_1") found = w;
+        // Out of sight there is nothing but it. On the player's desktop there are browsers with the same windows.
+        var id = shown ? app?.Id ?? 0 : 0;
+        EachWindow(shown ? 0 : desktop, w => {
+            if (found != 0 || !IsWindowVisible(w) || ClassOf(w) != "Chrome_WidgetWin_1") return;
+            GetWindowThreadProcessId(w, out var owner);
+            if (id == 0 || owner == id) found = w;
         });
         return found;
     }
 
+    private int pageError; // what Windows returned when the page was last read
+
     private List<Part> Page() {
+        pageError = 0;
         var window = Window();
         if (window == 0) return [];
         // The page is in a window inside of it.
         var page = FindWindowEx(window, 0, "Chrome_RenderWidgetHostHWND", null);
         var id = typeof(IAccessible).GUID;
-        if (AccessibleObjectFromWindow(page != 0 ? page : window, ClientArea, ref id, out var root) != 0 || root is null) return [];
+        pageError = AccessibleObjectFromWindow(page != 0 ? page : window, ClientArea, ref id, out var root);
+        if (pageError != 0 || root is null) return [];
         var parts = new List<Part>();
         Walk(root, 0, parts);
         return parts;
     }
 
-    private static void Walk(IAccessible of, int depth, List<Part> parts) {
+    // What is written in its fields is only read out of sight, where the path of the log is. On the player's desktop somebody
+    // types a password there.
+    private void Walk(IAccessible of, int depth, List<Part> parts) {
         if (depth > 60 || parts.Count > 4000) return;
         parts.Add(Read(of, 0));
         if (of.get_accChildCount(out var count) != 0 || count <= 0) return;
@@ -267,21 +389,22 @@ public sealed class ArchonDesktop : IDisposable {
         }
     }
 
-    private static Part Read(IAccessible of, object child) {
+    private Part Read(IAccessible of, object child) {
         of.get_accName(child, out var name);
-        of.get_accValue(child, out var value);
+        string? value = null;
+        if (!shown) of.get_accValue(child, out value);
         of.get_accRole(child, out var role);
         of.get_accState(child, out var state);
         return new(of, child, role as int? ?? 0, name?.Trim() ?? "", value ?? "", state as int? ?? 0);
     }
 
-    /// <summary>Runs this on a thread of that desktop: only from there can its windows be reached.</summary>
+    /// <summary>Runs this on a thread of the desktop it is on: only from there can its windows be reached.</summary>
     private T On<T>(Func<T> what) {
         T result = default!;
         Exception? error = null;
         var thread = new Thread(() => {
             try {
-                if (!SetThreadDesktop(desktop)) throw new Win32Exception();
+                if (!IsShown && !SetThreadDesktop(desktop)) throw new Win32Exception();
                 result = what();
             } catch (Exception ex) {
                 error = ex;

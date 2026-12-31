@@ -93,8 +93,10 @@ namespace PfPresets
                         if (DrawPrimaryButton("##SaveListingPreset", buttonSize))
                             TrySaveViewedListing();
 
+                        int words = Motion.Mark(ImGui.GetWindowDrawList());
                         DrawIconLabelCentered(FontAwesomeIcon.PlusCircle, "Save as Preset",
                             btnPos, buttonSize, JsOkText);
+                        Motion.Follow(ImGui.GetWindowDrawList(), words);
 
                         if (ImGui.IsItemHovered())
                             PaddedTooltip("Create a preset from the listing you're viewing.");

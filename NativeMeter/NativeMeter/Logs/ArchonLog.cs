@@ -32,7 +32,8 @@ public sealed record ArchonNews(DateTime? BeganUtc, string Site, DateTime? Repor
 /// there, nothing is said. One thread at a time.
 /// </summary>
 /// <param name="settings">Where programs keep their settings: AppData on Windows, .config on Linux.</param>
-public sealed partial class ArchonLog(string settings) {
+/// <param name="program">The app that is used. Lite and the full one each have a login of their own, and a log that says so.</param>
+public sealed partial class ArchonLog(string settings, Func<string?>? program = null) {
     private const int Newest = 3; // a day's file, or the next part of it
 
     [GeneratedRegex(@"^archon[\w-]*-\d{4}-\d\d-\d\d\.\d+\.log$", RegexOptions.IgnoreCase)]
@@ -53,8 +54,9 @@ public sealed partial class ArchonLog(string settings) {
     [GeneratedRegex(@"\[DesktopClientUser\] autologin .*""autoLogInEnabled"":false")]
     private static partial Regex Nobody { get; }
 
-    // It says "nobody" for its first second even when it is about to sign somebody in, so only a name counts here.
-    [GeneratedRegex(@"\[UserEventStream\] connect\(\) called .*""userId"":[^n].*""baseUrl"":""([^""]*)""")]
+    // It says "nobody" for its first second even when it is about to sign somebody in, so only a name counts here. And only with
+    // a login that works: with an old one it knows the name, says "tokenMatchesSiteAndUser":false, and shows the login page.
+    [GeneratedRegex(@"\[UserEventStream\] connect\(\) called (?!.*""tokenMatchesSiteAndUser"":false).*""userId"":[^n].*""baseUrl"":""([^""]*)""")]
     private static partial Regex User { get; }
 
     [GeneratedRegex(@"gameContentEndEncounter \{""timeOffset"":(\d{1,12})")]
@@ -66,7 +68,7 @@ public sealed partial class ArchonLog(string settings) {
     /// <summary>What it says now. Only read again when there is more in it.</summary>
     public ArchonNews Read() {
         if (!Directory.Exists(settings)) return ArchonNews.None;
-        var files = Directory.EnumerateDirectories(settings, "Archon*")
+        var files = Directory.EnumerateDirectories(settings, IsLite() ? Archon.Lite : "Archon*")
             .Select(app => Path.Combine(app, "logs")).Where(Directory.Exists)
             .SelectMany(logs => new DirectoryInfo(logs).EnumerateFiles("archon*.log"))
             .Where(file => Name.IsMatch(file.Name))
@@ -78,6 +80,14 @@ public sealed partial class ArchonLog(string settings) {
         seen = now;
         return news;
     }
+
+    /// <summary>Asked now and then: finding it goes through the list of everything that is installed.</summary>
+    private bool IsLite() {
+        if (DateTime.UtcNow >= nextAsk) (lite, nextAsk) = (program?.Invoke() is { } used && Archon.IsLite(used), DateTime.UtcNow.AddSeconds(10));
+        return lite;
+    }
+    private bool lite;
+    private DateTime nextAsk;
 
     internal static ArchonNews Read(IEnumerable<string> lines) {
         var news = ArchonNews.None;

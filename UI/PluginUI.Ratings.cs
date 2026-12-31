@@ -500,7 +500,7 @@ namespace PfPresets
         {
             // Room behind the words as before them.
             ImGui.Dummy(new Vector2(140f, 0f));
-            if (ImGui.Selectable("  View profile"))
+            if (MenuWords("View profile"))
                 OpenProfile(who);
 
             if (CanFetchProgressFor(who, dutyName, dutyRowId))
@@ -529,7 +529,7 @@ namespace PfPresets
                         ? $"Checked recently - again in {ShortWait(cooling)}"
                         : $"Update progress for {Fit(dutyName!, 220f)}";
 
-                if (ImGui.Selectable($"  {what}") && !blocked)
+                if (MenuWords(what) && !blocked)
                     RequestOneProgress(who, dutyName);
 
                 ImGui.EndDisabled();
@@ -540,7 +540,7 @@ namespace PfPresets
             // Not on yourself. The server refuses a self-report outright, so the item could only
             // ever open a dialog, take a note, and fail - a control whose entire behaviour is to
             // waste somebody's time is worse than one that isn't there.
-            if (!IsSelf(who) && ImGui.Selectable("  Report"))
+            if (!IsSelf(who) && MenuWords("Report"))
                 OpenReportDialog(who);
 
             // Kick sits with Report because both are things you do *about* someone, and it is only
@@ -549,7 +549,7 @@ namespace PfPresets
             if (kick != null)
             {
                 var target = kick.Value;
-                if (ImGui.Selectable("  Kick from party"))
+                if (MenuWords("Kick from party"))
                 {
                     // The real name goes to the game, which is how it finds the member; only the
                     // question put to you is abbreviated.
@@ -565,11 +565,11 @@ namespace PfPresets
             // Omitted rather than disabled when FFLogs has no region for their world: a greyed-out
             // item invites a hover looking for an explanation that isn't worth writing.
             string? region = Worlds?.GetFfLogsRegion(who.World);
-            if (region != null && ImGui.Selectable("  FFLogs"))
+            if (region != null && MenuWords("FFLogs"))
                 NativeMeter.Logs.Links.Go(CharacterLinks.FfLogs(who.Name, who.World, region));
-            if (ImGui.Selectable("  Tomestone"))
+            if (MenuWords("Tomestone"))
                 NativeMeter.Logs.Links.Go(CharacterLinks.Tomestone(who.Name, who.World));
-            if (ImGui.Selectable("  Lodestone"))
+            if (MenuWords("Lodestone"))
                 NativeMeter.Logs.Links.Go(CharacterLinks.LodestoneSearch(who.Name, who.World));
         }
 

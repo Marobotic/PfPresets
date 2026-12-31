@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using NativeMeter.Analysis;
+using NativeMeter.Data;
 
 namespace PfPresets
 {
@@ -76,22 +77,25 @@ namespace PfPresets
                     PaddedTooltip(its == null ? "Nothing of theirs on FFLogs" : "No pulls of this on FFLogs");
             }
             if (pressed && its?.Best is { } open)
-                OpenSaved(its.Pulls.Where(p => Math.Abs((p.Report.StartUtc - open.Report.StartUtc).TotalHours) < 6).Reverse().ToList(), open, MainTab.Presets);
+                OpenSaved(its.Pulls.Where(p => Math.Abs((p.Report.StartUtc - open.Report.StartUtc).TotalHours) < 6).Reverse().ToList(), open, MainTab.Presets, null);
             ImGui.SetCursorScreenPos(resume);
         }
 
-        /// <summary>Pulls out of somebody's logs on their own page, as if they were a raid of the player's.</summary>
-        private void OpenSaved(IReadOnlyList<SavedPull> pulls, SavedPull? at, MainTab back)
+        /// <summary>Pulls out of somebody's logs, as if they were a raid of the player's.</summary>
+        /// <param name="who">Whose raid it is, to open it at everybody who was in it. Without, it is that player's page and nothing else.</param>
+        private void OpenSaved(IReadOnlyList<SavedPull> pulls, SavedPull? at, MainTab back, CharacterIdentity? who)
         {
             var duty = Fights!.DutyOf(pulls[0].Territory);
             var alone = new NativeMeter.Logs.FightRun(duty.Name ?? "A duty", duty.ImageId, pulls.Select(p => new NativeMeter.Logs.RunPull(p.Report.StartUtc,
                 (p.Report.EndUtc - p.Report.StartUtc).TotalSeconds, p.Cleared ? "Cleared" : "Wiped", string.Empty)).ToList());
             (fightOpen, clearOpening) = (null, null);
-            fightOutside = new ShownClear(alone, pulls.Select(p => p.Report).ToList(), Array.Empty<PullReport>(), null, pulls.Select(p => p.Link).ToList(), Alone: true);
+            RaidTeam? team = who is { } raider && ClearLogs != null ? new RaidTeam(raider, pulls) : null;
+            fightOutside = new ShownClear(alone, pulls.Select(p => p.Report).ToArray(), pulls.Select(_ => (IReadOnlyList<PullReport>)Array.Empty<PullReport>()).ToArray(), new MeterSnapshot?[pulls.Count],
+                pulls.Select(p => p.Link).ToList(), Alone: team == null, team);
             int place = at == null ? alone.Best : Math.Max(0, pulls.ToList().IndexOf(at));
             (fightPull, fightWho, fightBoss, fightAll, fightPhase, fightAtTop, rotationFitTo) = (place, string.Empty, string.Empty, false, -1, null, RotationOpens(0));
             analysisOf = default;
-            (fightView, fightReturn, activeTab) = (1, back, MainTab.Fights);
+            (fightView, fightReturn, activeTab) = (team == null ? 1 : 0, back, MainTab.Fights);
         }
     }
 }

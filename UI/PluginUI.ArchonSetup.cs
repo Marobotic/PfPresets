@@ -10,21 +10,15 @@ namespace PfPresets
     /// <summary>
     /// Getting ready to upload, in two steps and no more (Maro, 2026-12-27: "dumbed down as much as possible"): Archon has to
     /// be there, and somebody has to be logged in to it. Each says what it is for and what pressing its button does. What is
-    /// done already is found out and never asked for, and once both are the card is gone. It stands over the list in Battle
-    /// History, and comes up by itself when an upload is pressed before that.
+    /// done already is found out and never asked for, and once both are the card is gone. The onboarding shows it, and it comes up
+    /// over the game when a run is to go live before that. Battle History has a line of its own: PluginUI.ArchonLine.cs.
     /// </summary>
     public partial class PluginUI
     {
-        private const float SetupMax = 560f, SetupPad = 22f, SetupButtonH = 46f, SetupCross = 34f;
+        private const float SetupPad = 22f, SetupButtonH = 46f, SetupCross = 34f;
 
         /// <summary>The window with it is up over the game. It stays when a step fails.</summary>
         private bool setupOpen;
-
-        /// <summary>Whether the list in Battle History shows the card, or would if it were open.</summary>
-        private bool SetupOnPage(FfLogs fflogs) => fflogs.Setup != ArchonSetup.Ready && (!config.ArchonSetupAway || setupAsked);
-
-        /// <summary>An upload was pressed: then it is wanted after all.</summary>
-        private bool setupAsked;
 
         /// <summary>Whether it is to be over the game: something waits for it, and the page doesn't show it already.</summary>
         private bool SetupOverGame(FfLogs fflogs)
@@ -46,31 +40,11 @@ namespace PfPresets
 
         private const float PromptSetupW = 460f;
 
-        /// <summary>Over the list. Nothing once everything is there.</summary>
-        private void DrawSetupOnPage(FfLogs fflogs, float width)
-        {
-            if (fflogs.Job is { Step: UploadStep.NeedsApp or UploadStep.NeedsLogin } && !setupAsked)
-            {
-                setupAsked = true;
-                ImGui.SetScrollY(0f); // the button that was pressed may be far down
-            }
-            if (!SetupOnPage(fflogs))
-            {
-                setupAsked = false;
-                return;
-            }
-            ImGui.Dummy(new Vector2(0f, 16f));
-            Vector2 min = ImGui.GetCursorScreenPos();
-            float cardW = MathF.Min(width, SetupMax), height = DrawArchonSetup(fflogs, min, cardW, draw: true);
-            ImGui.SetCursorScreenPos(min);
-            ImGui.Dummy(new Vector2(width, height));
-        }
-
         /// <returns>How high it is. Without <paramref name="draw"/> that is all it does.</returns>
         private float DrawArchonSetup(FfLogs fflogs, Vector2 min, float width, bool draw)
         {
-            UploadJob? job = fflogs.Job;
-            ArchonSetup setup = fflogs.Setup;
+            UploadJob? job = ArchonJobOf(fflogs);
+            ArchonSetup setup = ArchonSetupOf(fflogs);
             if (setup == ArchonSetup.Installing && job != null)
             {
                 if (draw)
@@ -88,14 +62,14 @@ namespace PfPresets
             };
             string why = setup switch
             {
-                ArchonSetup.Tools => "On Linux, uploading needs xvfb and xdotool. They keep Archon out of your way.",
-                ArchonSetup.LoggingIn or ArchonSetup.LogIn => "Your logs go to your own FFLogs account, so you log in once. PF Analysis never sees your password.",
+                ArchonSetup.Tools => "On Linux, uploading needs xvfb and xdotool. Archon runs in them.",
+                ArchonSetup.LoggingIn or ArchonSetup.LogIn => "Your logs go to your own FFLogs account, so you log in once. You type your password in Archon, not in PF Analysis.",
                 _ => "Archon is FFLogs' free uploader. Without it, logs can't be uploaded from Battle History.",
             };
             string[] steps = setup switch
             {
-                ArchonSetup.Tools => ["Install xvfb and xdotool with your package manager.", "Come back here. It goes on by itself."],
-                ArchonSetup.LoggingIn or ArchonSetup.LogIn => ["Archon opens.", "Pick Final Fantasy XIV and log in with FFLogs.", "Archon hides, and you can upload."],
+                ArchonSetup.Tools => ["Install xvfb and xdotool with your package manager.", "Come back here for the next step."],
+                ArchonSetup.LoggingIn or ArchonSetup.LogIn => ["No FFLogs account yet? Create one, then press the link in FFLogs' email.", "The Archon window opens. Log in there.", "That's it. You can upload now."],
                 _ => ["Downloads Archon from FFLogs, about 200 MB.", "Installs it for you. Nothing to click.", "Then you log in once, and that's it."],
             };
             string error = job is { Step: UploadStep.Failed } ? job.Error : string.Empty;
@@ -107,23 +81,22 @@ namespace PfPresets
                 float height = DrawArchonSetup(fflogs, min, width, draw: false);
                 dl.AddRectFilled(min, min + new Vector2(width, height), ImGui.ColorConvertFloat4ToU32(Field), 24f);
                 dl.AddRect(min, min + new Vector2(width, height), ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.12f)), 24f);
-                using (UiCaptionFont.Push())
-                    dl.AddText(new Vector2(left, y), ImGui.ColorConvertFloat4ToU32(Dim), login ? "Step 2 of 2" : "Step 1 of 2");
+                if (!onboardingActive) // that counts its own steps
+                    using (UiCaptionFont.Push())
+                        dl.AddText(new Vector2(left, y), ImGui.ColorConvertFloat4ToU32(Dim), login ? "Step 2 of 2" : "Step 1 of 2");
                 ImGui.SetCursorScreenPos(new Vector2(min.X + width - 14f - SetupCross, min.Y + 14f));
-                if (CardButton("##setupno", FontAwesomeIcon.Times, SetupCross))
+                if (!onboardingActive && CardButton("##setupno", FontAwesomeIcon.Times, SetupCross))
                 {
                     if (job is { Busy: true })
                         fflogs.Cancel(job);
                     else if (job != null)
                         fflogs.PutAway(job);
-                    (setupOpen, setupAsked) = (false, false);
-                    config.ArchonSetupAway = true;
-                    config.Save();
+                    setupOpen = false;
                 }
-                if (ImGui.IsItemHovered())
+                if (!onboardingActive && ImGui.IsItemHovered())
                     PaddedTooltip("Not now");
             }
-            y += 26f;
+            y += onboardingActive ? 0f : 26f;
             if (draw)
                 FightTextAt(dl, UiHeroFont, title, White, new Vector2(left, y));
             y += 38f;
@@ -146,18 +119,29 @@ namespace PfPresets
                 if (draw)
                 {
                     ImGui.SetCursorScreenPos(new Vector2(left, y));
-                    if (BigButton("##setupyes", waits ? "Show Archon" : login ? "Open Archon and log in" : error.Length > 0 ? "Try again" : "Install Archon",
+                    if (BigButton("##setupyes", waits ? "Focus Archon" : login ? "Open Archon and log in" : error.Length > 0 ? "Try again" : "Install Archon",
                             waits ? FontAwesomeIcon.ExternalLinkAlt : login ? FontAwesomeIcon.SignInAlt : FontAwesomeIcon.ArrowDown, new Vector2(room, SetupButtonH), true))
                     {
                         if (waits)
-                            fflogs.FocusApp();
+                            PressFocus(fflogs);
                         else if (login)
-                            fflogs.LogIn();
+                            PressLogIn(fflogs);
                         else
-                            fflogs.Install();
+                            PressInstall(fflogs);
                     }
                 }
                 y += SetupButtonH;
+                if (login)
+                {
+                    y += 10f;
+                    if (draw)
+                    {
+                        ImGui.SetCursorScreenPos(new Vector2(left, y));
+                        if (BigButton("##setupregister", "Create an FFLogs account", FontAwesomeIcon.ExternalLinkAlt, new Vector2(room, SetupButtonH), false))
+                            Links.Go(ArchonHelper.Register);
+                    }
+                    y += SetupButtonH;
+                }
             }
             else
                 y -= 12f;

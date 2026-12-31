@@ -324,8 +324,14 @@ namespace PfPresets
                 stream.ApplyNewPosts();
 
             var posts = stream.Posts();
+            bool loading = posts.Count == 0 && !stream.EverLoaded && stream.Note == null;
+            float seen = Motion.To(ImGui.GetID($"##seen{clearsView}"), 0, loading ? 0f : 1f, 140f, 24f);
 
-            if (posts.Count == 0)
+            if (loading)
+            {
+                DrawFeedBones(width);
+            }
+            else if (posts.Count == 0)
             {
                 DrawFeedEmpty(stream, clearsView, width);
             }
@@ -336,6 +342,10 @@ namespace PfPresets
                 // list so the flag cannot be swallowed by a frame that did not draw.
                 if (stream.TakeScrollRequest())
                     scroll.ToTop = true;
+
+                // The grey shapes stay under the list until it is there.
+                if (seen < 1f)
+                    DrawFeedBones(width, 1f - seen);
 
                 DrawPostList($"##ClearsScroll{clearsView}",
                     posts, width, scroll,
@@ -355,7 +365,8 @@ namespace PfPresets
                         // from the top. Set on this list's own scroll state rather than a shared
                         // flag: the three lists remember their places apart.
                         scroll.ToTop = true;
-                    });
+                    },
+                    seen: seen);
             }
 
             ImGui.Unindent(FeedMargin);
@@ -401,11 +412,13 @@ namespace PfPresets
         /// row heights, when to ask for another page, the three things a scroll position can mean -
         /// is the same problem twice and was worth solving once.
         /// </summary>
+        /// <param name="seen">How far it has taken the place of the grey shapes that stood for it while it loaded.</param>
         private void DrawPostList(string id, IReadOnlyList<AchievementPost> posts, float width,
             PostListScroll scroll, bool hasMore, bool loadingMore, Action loadMore, string endNote,
-            bool newPosts = false, Action? onNewPosts = null)
+            bool newPosts = false, Action? onNewPosts = null, float seen = 1f)
         {
             ImGui.BeginChild(id, new Vector2(width, -Space.Gutter), false);
+            int drawn = Motion.Mark(ImGui.GetWindowDrawList());
             try
             {
                 // WHERE THEY WERE, in three cases and this order.
@@ -498,6 +511,8 @@ namespace PfPresets
                 // those are load-bearing rather than tidiness.
                 if (newPosts && onNewPosts != null)
                     DrawFloatingNewPostsPill(region, onNewPosts);
+
+                Motion.Shape(ImGui.GetWindowDrawList(), drawn, default, alpha: seen);
             }
             finally
             {
@@ -651,6 +666,26 @@ namespace PfPresets
             ImGui.SetCursorPos(resume);
         }
 
+        /// <summary>The list while it loads: as many cards as fit, without anything on them yet.</summary>
+        private static void DrawFeedBones(float width, float alpha = 1f)
+        {
+            const float body = 73f, height = body + FeedActionHeight, round = 44f;
+            var dl = ImGui.GetWindowDrawList();
+            int drawn = Motion.Mark(dl);
+            Vector2 min = ImGui.GetCursorScreenPos();
+            int columns = width >= FeedTwoColumnWidth ? 2 : 1, rows = Math.Max(1, (int)(ImGui.GetContentRegionAvail().Y / (height + FeedGap)));
+            float cardW = columns == 1 ? width : (width - FeedGap) * 0.5f;
+            for (int i = 0; i < columns * rows; i++)
+            {
+                Vector2 at = min + new Vector2(i % columns * (cardW + FeedGap), i / columns * (height + FeedGap)), text = at + new Vector2(FeedCardPad * 2f + round, 0f);
+                Motion.Bone(dl, at, new Vector2(cardW, height), Radius.Card);
+                Motion.Bone(dl, at + new Vector2(FeedCardPad, (body - round) * 0.5f), new Vector2(round), 10f);
+                Motion.Bone(dl, text + new Vector2(0f, 18f), new Vector2(cardW * 0.4f, 14f), 7f);
+                Motion.Bone(dl, text + new Vector2(0f, 41f), new Vector2(cardW * 0.26f, 12f), 6f);
+            }
+            Motion.Shape(dl, drawn, default, alpha: alpha);
+        }
+
         /// <summary>
         /// What a list says when it has nothing in it.
         ///
@@ -661,19 +696,17 @@ namespace PfPresets
         private void DrawFeedEmpty(ClearsFeed stream, ClearsView view, float width)
         {
             string note = stream.Note
-                ?? (stream.EverLoaded
-                    ? view switch
-                    {
-                        ClearsView.Savage =>
-                            "No savage clears yet. Every clear of the current tier's floors turns up "
-                            + "here - first clears and the weekly farm alike.",
-                        ClearsView.Ultimate =>
-                            "No Ultimate clears yet. They turn up here as people run them.",
-                        _ =>
-                            "No first clears yet. An Ultimate or a savage floor cleared for the first "
-                            + "time turns up here as people get them - yours and everybody else's.",
-                    }
-                    : "Loading...");
+                ?? view switch
+                {
+                    ClearsView.Savage =>
+                        "No savage clears yet. Every clear of the current tier's floors turns up "
+                        + "here - first clears and the weekly farm alike.",
+                    ClearsView.Ultimate =>
+                        "No Ultimate clears yet. They turn up here as people run them.",
+                    _ =>
+                        "No first clears yet. An Ultimate or a savage floor cleared for the first "
+                        + "time turns up here as people get them - yours and everybody else's.",
+                };
 
             // Unformatted: this is the server's own wording, and ImGui's Text* overloads treat
             // their argument as a format string. A stray percent sign in a message somebody edits
@@ -1264,7 +1297,8 @@ namespace PfPresets
                 out bool heartClicked,
                 enabled: canPress,
                 tooltip: heartTip,
-                corners: ImDrawFlags.RoundCornersBottomLeft);
+                corners: ImDrawFlags.RoundCornersBottomLeft,
+                heart: post.Hearted || locked);
 
             if (heartClicked && canPress)
             {
@@ -1317,7 +1351,7 @@ namespace PfPresets
         /// other and takes the shape of whatever it is filling.</param>
         private void FeedActionButton(AchievementPost post, string id, Vector2 origin, float width,
             FontAwesomeIcon icon, string label, Vector4 colour, out bool clicked,
-            bool enabled = true, string tooltip = "", ImDrawFlags corners = ImDrawFlags.RoundCornersNone)
+            bool enabled = true, string tooltip = "", ImDrawFlags corners = ImDrawFlags.RoundCornersNone, bool? heart = null)
         {
             var dl = ImGui.GetWindowDrawList();
 
@@ -1375,8 +1409,13 @@ namespace PfPresets
             using (pluginInterface.UiBuilder.IconFontHandle.Push())
             {
                 Vector2 gs = ImGui.CalcTextSize(icon.ToIconString());
-                dl.AddText(new Vector2(contentX, centreY - gs.Y * 0.5f),
-                    drawColour, icon.ToIconString());
+                var at = new Vector2(contentX, centreY - gs.Y * 0.5f);
+                // A given heart keeps its colour under the pointer, which is still there when it has just been given.
+                if (heart is { } given)
+                    Motion.Heart(dl, ImGui.GetID($"##feed{id}{post.Id}"), icon.ToIconString(), at, given,
+                        hovered ? Ink : Faint with { W = enabled ? 1f : 0.45f }, Accent with { W = enabled ? 1f : 0.45f });
+                else
+                    dl.AddText(at, drawColour, icon.ToIconString());
             }
 
             if (labelWidth > 0)

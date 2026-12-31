@@ -59,14 +59,12 @@ public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, Uplo
     public UploadJob Next(ArchonNews news, DateTime since) {
         if (news.FailedUtc >= since) return this with { Step = UploadStep.Failed, Error = Plain(news.Failure) };
         if (news.Report.Length > 0 && news.ReportUtc >= since && !Live) return this with { Step = UploadStep.Done };
-        if (news.BeganUtc >= since) return news.IsAnotherGame ? this with { Step = UploadStep.Failed, Error = WrongGame } : this with { Step = UploadStep.Uploading };
+        if (news.BeganUtc >= since) return news.IsAnotherGame ? this with { Step = UploadStep.Failed, Error = $"Archon is set to {news.Site}, not to FFLogs. Pick FFXIV in Archon: Settings, FFLogs, Open." } : this with { Step = UploadStep.Uploading };
         return this; // it only has to begin
     }
 
-    private const string WrongGame = "The uploader is set to another game. Pick FFXIV in it: Settings, FFLogs, Open.";
-
     private static string Plain(string failure) => failure.Contains("file_too_large", StringComparison.OrdinalIgnoreCase)
-        ? "This log is too big for FFLogs." : $"FFLogs says: {(failure.Length > 80 ? failure[..80] : failure)}";
+        ? "FFLogs rejected the log: file_too_large." : $"Archon's upload failed: {failure}";
 }
 
 /// <summary>How fast a download is: over the last few seconds, so that the number neither jumps nor lags behind.</summary>

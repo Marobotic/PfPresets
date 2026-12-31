@@ -102,6 +102,9 @@ namespace PfPresets
 
         public void Dispose()
         {
+#if PFP_RATINGS
+            EndPreview();
+#endif
             DisposeOnboardingFonts();
             DisposeScaleFonts();
             DisposeSiteIcons();
@@ -118,6 +121,8 @@ namespace PfPresets
 
         public void Draw()
         {
+            Motion.Frame(pluginInterface.UiBuilder.ShouldUseReducedMotion);
+
             // How big everything is drawn this frame. The game's two faces are made at one size and have to be
             // made again; the others are built again where they are.
             if (UiScale.Update(DeviceMetrics.SizeOf(config.Device)))

@@ -225,7 +225,7 @@ namespace PfPresets
                 v => config.AutoRefresherEnabled = v,
                 IsRecruitmentRefresherActive()
                     ? "Handled by RecruitmentRefresher while that plugin is running."
-                    : "Re-posts your listing before it expires so it stays near the top.",
+                    : "Re-posts your listing before it expires so it is near the top of the list again.",
                 joinNext: numbersFollow);
 
             // THE TWO NUMBERS THAT USED TO LIVE ONLY IN THE FOOTER.
@@ -256,7 +256,7 @@ namespace PfPresets
                     + $"({PfAutomation.MinRefreshAtMinutesLeft}-{PfAutomation.MaxRefreshAtMinutesLeft} minutes).");
                 bool changedB = DrawStepperRow("Stop after", ref maxHours,
                     0, PfAutomation.MaxRefreshDurationHours, 1, "h", "Never",
-                    "Stops auto-refreshing after this long, so a listing does not stay up all "
+                    "Stops auto-refreshing after this long, so a listing is not up all "
                     + "night unattended. Your listing is not cancelled - it just expires "
                     + "normally. Zero means never stop.");
                 if (changedA || changedB)
@@ -270,7 +270,7 @@ namespace PfPresets
             DrawSetting("Auto-adjust locked slots", () => config.AutoAdjustLockedJobsEnabled,
                 v => config.AutoAdjustLockedJobsEnabled = v,
                 "Reopens a seat left locked to one job when its player leaves. "
-                + "Omitted slots stay omitted, and nothing is re-posted unless a seat needs it.",
+                + "Omitted slots aren't changed, and nothing is re-posted unless a seat needs it.",
                 last: true);
 
             EndSettingsSection();
@@ -706,7 +706,7 @@ namespace PfPresets
                 + "loaded to draw that window - nothing is fetched and nobody is asked."
                 + (takenOver
                     ? "\n\nPFRadar is running and does the same job from the same part of the game, "
-                      + "so this stays out of its way."
+                      + "so this one is turned off."
                     : string.Empty),
                 last: true,
                 tag: takenOver ? "Disabled - PFRadar active" : string.Empty);
@@ -728,15 +728,17 @@ namespace PfPresets
 
             string problem = Meter?.Problem ?? string.Empty;
 
-            bool up = Meter?.Running == true;
-            DrawAlphaSetting("Use NativeMeter", () => config.MeterEnabled,
-                v =>
-                {
-                    config.MeterEnabled = v;
-                    Meter?.Apply();
-                },
-                "The damage meter. Off removes it from the screen, and your saved fights stay.",
-                last: problem.Length == 0 && !up, feature: "NativeMeter");
+            bool up = Meter?.OnScreen == true;
+            int choice = (int)config.MeterChoice;
+            if (DrawDropdownRow("Damage meter (Alpha)", MeterChoices, ref choice,
+                    "Keep using ACT: no NativeMeter, and nothing changes in your setup. NativeMeter as an overlay: a DPS meter beside your party list, and it needs ACT on. NativeMeter only: a DPS meter next to your party list that also writes logs for FFLogs, without ACT. None of this deletes your saved fights.",
+                    last: problem.Length == 0 && !up))
+            {
+                if (config.MeterChoice == MeterChoice.Act)
+                    AskAlpha("NativeMeter", () => SetMeterChoice((MeterChoice)choice));
+                else
+                    SetMeterChoice((MeterChoice)choice);
+            }
 
             if (problem.Length > 0)
                 DrawStatusRow(problem, last: !up);
@@ -756,6 +758,16 @@ namespace PfPresets
                 DrawLogSections();
         }
 
+        /// <summary>In the order of <see cref="MeterChoice"/>.</summary>
+        private static readonly string[] MeterChoices = { "Keep using ACT", "NativeMeter as an overlay", "NativeMeter only" };
+
+        private void SetMeterChoice(MeterChoice choice)
+        {
+            config.MeterChoice = choice;
+            config.Save();
+            Meter?.Apply();
+        }
+
         /// <summary>The tabs that are only there for who wants them. For anybody, and nothing else has to be on first.</summary>
         private void DrawTabSettings()
         {
@@ -767,33 +779,28 @@ namespace PfPresets
         }
 
         private void DrawBattleHistorySwitch(bool last)
-            => DrawAlphaSetting("Battle History", () => config.BattleHistory,
+            // On from the start, so turning it back on asks nothing.
+            => DrawSetting("Battle History", () => config.BattleHistory,
                 v =>
                 {
                     config.BattleHistory = v;
+                    Meter?.Apply(); // the grades come and go with it
                     if (v)
                         Meter?.FfLogs.Start();
                 },
-                "Your raids, pull by pull, and a button to send them to FFLogs. With NativeMeter and \"Grade my pulls\" on, it also shows how each pull went.",
-                last: last, feature: "Battle History");
+                "Your raids, pull by pull, with a grade for each pull and a button to send them to FFLogs. PF Analysis doesn't upload your grades. If the raid is on FFLogs, other players can see a grade for it.",
+                last, tag: AlphaTag);
 
         private void DrawBattleRecordRows()
         {
-            DrawAlphaSetting("Use ACT's numbers", () => config.MeterUseLog,
-                v =>
-                {
-                    config.MeterUseLog = v;
-                    Meter!.Apply();
-                },
-                "While ACT or IINACT is running, the meter reads their log and doesn't work everything out a second time.");
-
-            DrawAlphaSetting("Grade my pulls", () => config.MeterAnalyse,
-                v =>
-                {
-                    config.MeterAnalyse = v;
-                    Meter!.Apply();
-                },
-                "Battle History shows how much of each pull you spent casting, as a grade, and what went wrong. Only for you, and it stays on this computer.");
+            if (config.MeterChoice == MeterChoice.Both)
+                DrawAlphaSetting("Use ACT's numbers", () => config.MeterUseLog,
+                    v =>
+                    {
+                        config.MeterUseLog = v;
+                        Meter!.Apply();
+                    },
+                    "While ACT or IINACT is running, the meter reads their log and doesn't work everything out a second time.");
 
             if (DrawButtonRow("Battle Record", string.Empty, Meter!.IsWindowOpen ? "Close" : "Open", FontAwesomeIcon.ExternalLinkAlt))
                 Meter.ToggleWindow();
@@ -1102,10 +1109,8 @@ namespace PfPresets
             bool up = bMin.Y + bSize.Y + 4f + MathF.Min(options.Length * 34f + 16f, maxH) > viewport.Pos.Y + viewport.Size.Y;
             ImGui.SetNextWindowPos(bMin + new Vector2(boxW, up ? -4f : bSize.Y + 4f), ImGuiCond.Always, new Vector2(1f, up ? 1f : 0f));
             ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, maxH));
-            PushIosMenuStyle();
-            if (ImGui.BeginPopup(popup))
+            if (BeginIosMenu(popup))
             {
-                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
                 for (int i = 0; i < options.Length; i++)
                 {
                     if (IosMenuCheckItem(options[i], i == value) && i != value)
@@ -1114,10 +1119,8 @@ namespace PfPresets
                         changed = true;
                     }
                 }
-                ImGui.PopStyleVar();
-                ImGui.EndPopup();
+                EndIosMenu();
             }
-            PopIosMenuStyle();
 
             EndSettingsRow(row, last);
             return changed;
@@ -1252,9 +1255,7 @@ namespace PfPresets
                         ImGui.ColorConvertFloat4ToU32(AccentYellow), tag);
                 }
 
-            float t = switchAnim.TryGetValue($"set{label}", out float anim) ? anim : (value ? 1f : 0f);
-            DrawFbSwitch(dl, new Vector2(switchX, row.CentreY - FbSwitchH * 0.5f), value, ref t);
-            switchAnim[$"set{label}"] = t;
+            DrawFbSwitch(dl, new Vector2(switchX, row.CentreY - FbSwitchH * 0.5f), value, $"##setrow{label}");
 
             if (rowClicked)
             {

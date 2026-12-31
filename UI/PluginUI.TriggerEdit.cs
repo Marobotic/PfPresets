@@ -122,7 +122,7 @@ namespace PfPresets
                         ImGui.TextColored(FbSlate400, line);
 
             int seconds = (int)Math.Round(triggers.SecondsOf(trigger.Id) ?? 0);
-            if (DrawStepperRow("Stays for", ref seconds, 0, 30, 1, " s", says.Seconds is { } normal ? $"{normal:0.#} s" : "Normal", string.Empty))
+            if (DrawStepperRow("Shows for", ref seconds, 0, 30, 1, " s", says.Seconds is { } normal ? $"{normal:0.#} s" : "Normal", string.Empty))
                 triggers.SetSeconds(trigger.Id, seconds > 0 ? seconds : null);
             if (triggers.IsEdited(trigger.Id) && DrawButtonRow("Your own version", string.Empty, "Reset", FontAwesomeIcon.Undo))
             {

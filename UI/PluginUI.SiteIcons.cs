@@ -67,7 +67,7 @@ namespace PfPresets
         /// <summary>
         /// An embedded PNG as a texture, decoded once and kept for the session.
         ///
-        /// Shared by the site favicons and the Ultimate totems - both are small images baked into
+        /// Shared by the site favicons and the bosses' pictures - both are small images baked into
         /// the assembly, and both want the same "return null until it lands, never ask twice"
         /// behaviour. Callers draw a fallback while it is null, so a slow decode costs a moment of
         /// plainness rather than a gap.

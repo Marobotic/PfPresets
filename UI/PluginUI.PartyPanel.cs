@@ -1613,7 +1613,6 @@ namespace PfPresets
         }
 
         /// <summary>The Dancing Mad switch, as the last row under the list.</summary>
-        private float dmuSwitchT = 1f;
 
         /// <summary>The Dancing Mad switch, as the dashboard mockup ends the roster: a hairline over
         /// the setting's sentence and an iOS switch at the right. The whole row toggles.</summary>
@@ -1652,7 +1651,7 @@ namespace PfPresets
                     dl.AddText(new Vector2(left + 2f, cy + (i - lines.Count * 0.5f) * lh),
                         ImGui.ColorConvertFloat4ToU32(PfSlate300), lines[i]);
             }
-            DrawFbSwitch(dl, new Vector2(right - FbSwitchW, cy - FbSwitchH * 0.5f), config.DmuProgressMechanicsEnabled, ref dmuSwitchT);
+            DrawFbSwitch(dl, new Vector2(right - FbSwitchW, cy - FbSwitchH * 0.5f), config.DmuProgressMechanicsEnabled, "##dmuswitch");
 
             ImGui.SetCursorScreenPos(new Vector2(originX ?? cursor.X, cursor.Y + rowH + HoverRowGap));
         }

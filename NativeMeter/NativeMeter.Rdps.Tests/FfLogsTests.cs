@@ -435,19 +435,21 @@ public sealed class FfLogsTests : IDisposable {
         // open since before the job, as it is from the plugin's start on.
         const string starts = """[2026-12-25T08:30:02.000Z] [info]  [UserEventStream] connect() called {"tokenMatchesSiteAndUser":false,"userId":null,"baseUrl":"https://www.fflogs.com"}""";
         const string nobody = """[2026-12-25T08:30:02.100Z] [info]  [DesktopClientUser] autologin {"source":"attempt-autologin","autoLogInEnabled":false,"hasSavedEmail":false,"hasSavedPassword":false}""";
-        string saved = nobody.Replace("false", "true"), somebody = starts.Replace("null", "123").Replace("30:02", "30:03"), elsewhere = somebody.Replace("fflogs", "warcraftlogs");
+        string saved = nobody.Replace("false", "true"), somebody = starts.Replace("null", "123").Replace("false", "true").Replace("30:02", "30:03"), elsewhere = somebody.Replace("fflogs", "warcraftlogs");
 
         // Its buttons were pressed for the player: until it begins there is nothing for them to do, whoever is signed in.
         Assert.Equal(UploadStep.Opening, After(before, failedBefore, starts, saved, somebody).Step);
         Assert.Equal(UploadStep.Opening, After(before, starts, nobody).Step);
         Assert.Null(ArchonLog.Read([starts, nobody]).SignedInUtc);
+        // A login that has run out: the app still knows the name, and shows the login page.
+        Assert.Null(ArchonLog.Read([starts, saved, somebody.Replace("AndUser\":true", "AndUser\":false")]).SignedInUtc);
         Assert.Null(ArchonLog.Read([starts, nobody, elsewhere]).SignedInUtc); // for another game
         Assert.Equal(UploadStep.Uploading, After(starts, saved, somebody, begun).Step);
         Assert.Equal(UploadStep.Uploading, After(before, begun).Step);
         Assert.Equal(UploadStep.Done, After(begun, done).Step);
-        Assert.Equal("FFLogs says: Network Error", After(begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: Network Error").Says);
-        Assert.Equal("This log is too big for FFLogs.", After(begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: file_too_large").Says);
-        Assert.StartsWith("The uploader is set to another game.", After(begun + "baseUrl: 'https://www.warcraftlogs.com'").Says);
+        Assert.Equal("Archon's upload failed: Network Error", After(begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: Network Error").Says);
+        Assert.Equal("FFLogs rejected the log: file_too_large.", After(begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: file_too_large").Says);
+        Assert.StartsWith("Archon is set to https://www.warcraftlogs.com, not to FFLogs.", After(begun + "baseUrl: 'https://www.warcraftlogs.com'").Says);
 
         // Whether it is at something, which is not to be cut off. A live log has its report from the start and goes on.
         const string anew = "[2026-12-25T09:02:00.000Z] [info]  Archon App Lite v9.7.55 is starting...";
@@ -462,6 +464,75 @@ public sealed class FfLogsTests : IDisposable {
 
         job = job with { Live = true };
         Assert.Equal(UploadStep.Uploading, After(begun.Replace("upload-a-log", "live log"), done).Step); // it has a report from the start, and goes on
+    }
+
+    /// <summary>Its pages as 9.7.55 shows them on Windows 11, from the first start to the login.</summary>
+    [Fact]
+    public void EveryPageOfArchonIsKnown() {
+        static ArchonPage Of(params string[] buttons) => ArchonPages.Of([.. buttons.Select(b => (b.TrimStart('-'), !b.StartsWith('-')))]);
+        Assert.Equal(ArchonPage.PickGame, Of("World of Warcraft WoW: Midnight", "Final Fantasy XIV FFXIV", "Elder Scrolls Online ESO", "-Back", "Next"));
+        Assert.Equal(ArchonPage.PickLanguage, Of("Back", "Save"));
+        Assert.Equal(ArchonPage.Login, Of("World of Warcraft", "-Final Fantasy XIV", "Fellowship", "-? Go Back", "Log In"));
+        Assert.Equal(ArchonPage.OtherGame, Of("-World of Warcraft", "Final Fantasy XIV", "Fellowship", "Log In"));
+        Assert.Equal(ArchonPage.Ready, Of("World of Warcraft", "Final Fantasy XIV", "Live Log", "Upload a Log", "Choose..."));
+        Assert.Equal(ArchonPage.Unknown, Of());
+    }
+
+    /// <summary>A connection that breaks off goes on where it was, and one from which nothing comes doesn't wait for ever.</summary>
+    [Fact]
+    public async Task ADownloadThatBreaksOffGoesOn() {
+        var all = new byte[300_000];
+        new Random(1).NextBytes(all);
+        var release = new ArchonRelease("1", "a.exe", Convert.ToBase64String(System.Security.Cryptography.SHA512.HashData(all)), all.Length);
+        var to = Path.GetTempFileName();
+        try {
+            var broken = new Broken(all, giveUpAfter: 1);
+            using (var http = new HttpClient(broken)) await ArchonHelper.Download(http, "https://x/a.exe", to, release, (_, _) => { }, TimeSpan.FromSeconds(0.3), default);
+            Assert.Equal(all, File.ReadAllBytes(to));
+            Assert.Equal([0L, 100_000L], broken.Asked);
+
+            using var dead = new HttpClient(new Broken(all, giveUpAfter: int.MaxValue));
+            var said = await Assert.ThrowsAsync<ArchonException>(() => ArchonHelper.Download(dead, "https://x/a.exe", to, release with { Size = 1 << 30 }, (_, _) => { }, TimeSpan.FromSeconds(0.3), default));
+            Assert.StartsWith("The Archon download stopped at 0 of 1024 MB: no data for", said.Message);
+        } finally {
+            File.Delete(to);
+        }
+    }
+
+    /// <summary>Sends the first 100,000 bytes and then nothing more, as often as it is told to; after that all of it.</summary>
+    private sealed class Broken(byte[] all, int giveUpAfter) : HttpMessageHandler {
+        public List<long> Asked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop) {
+            var from = request.Headers.Range?.Ranges.Single().From ?? 0;
+            Asked.Add(from);
+            Stream body = Asked.Count > giveUpAfter ? new MemoryStream(all, (int)from, all.Length - (int)from) : new Stuck(from == 0 ? all[..100_000] : []);
+            return Task.FromResult(new HttpResponseMessage(from > 0 ? System.Net.HttpStatusCode.PartialContent : System.Net.HttpStatusCode.OK) { Content = new StreamContent(body) });
+        }
+    }
+
+    private sealed class Stuck(byte[] first) : MemoryStream(first) {
+        public override async ValueTask<int> ReadAsync(Memory<byte> into, CancellationToken stop = default) {
+            var n = Read(into.Span);
+            if (n == 0) await Task.Delay(Timeout.Infinite, stop);
+            return n;
+        }
+    }
+
+    /// <summary>Which program failed, at what, and what came back. Never only that something did.</summary>
+    [Fact]
+    public void AFailedUploadSaysExactlyWhy() {
+        var waited = TimeSpan.FromSeconds(12);
+        Assert.Equal("Archon opened no window in 12 seconds.", UploadErrors.NoButton("Go!", false, 0, [], waited));
+        Assert.Equal("Windows error 0x80070005: Archon's page can't be read.", UploadErrors.NoButton("Go!", true, unchecked((int)0x80070005), [], waited));
+        Assert.Equal("Archon's page was still empty after 12 seconds.", UploadErrors.NoButton("Go!", true, 0, [], waited));
+        Assert.Equal("No usable \"Go!\" button in Archon after 12 seconds. Buttons on the page: Log In, Go! (greyed out).", UploadErrors.NoButton("Go!", true, 0, ["Log In", "Go! (greyed out)"], waited));
+        Assert.Equal("Archon closed, exit code 1.", UploadErrors.Closed(1));
+        Assert.Equal("Archon closed, exit code 0xC0000005.", UploadErrors.Closed(unchecked((int)0xC0000005)));
+        Assert.StartsWith("Windows error 5: ", UploadErrors.Of(new System.ComponentModel.Win32Exception(5)));
+        Assert.Equal("GitHub answered HTTP 404 (NotFound).", UploadErrors.Of(new HttpRequestException("x", null, System.Net.HttpStatusCode.NotFound)));
+        Assert.StartsWith("No connection to GitHub (NameResolutionError): ", UploadErrors.Of(new HttpRequestException(HttpRequestError.NameResolutionError, "x")));
+        Assert.Equal("InvalidOperationException: gone", UploadErrors.Of(new InvalidOperationException("gone")));
     }
 
     [Fact]

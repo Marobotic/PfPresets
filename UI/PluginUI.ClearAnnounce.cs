@@ -1029,12 +1029,10 @@ namespace PfPresets
             bool filled = post.Hearted || locked;
             bool canPress = !locked && !IsOwnClear(post);
 
-            Vector4 heartColour = filled
-                ? Accent
-                : onHeart && canPress ? Ink : Faint;
-
-            AnnounceGlyph(dl, FontAwesomeIcon.Heart, heartMin, heartMax,
-                heartColour with { W = alpha * actionFade });
+            string heart = FontAwesomeIcon.Heart.ToIconString();
+            using (AnnIconFont.Push())
+                Motion.Heart(dl, ImGui.GetID("##announceheart"), heart, heartMin + (heartMax - heartMin - ImGui.CalcTextSize(heart)) * 0.5f, filled,
+                    (onHeart && canPress ? Ink : Faint) with { W = alpha * actionFade }, Accent with { W = alpha * actionFade });
 
             // ── The close ──
             AnnounceGlyph(dl, FontAwesomeIcon.Times, closeMin, closeMax,
@@ -1204,7 +1202,7 @@ namespace PfPresets
                 + "to type one.");
             moved |= DrawDragRow("Down", ref offsetY, -4000, 4000, "px",
                 "Nudges the banner up and down. Negative moves it towards the top of the screen. A "
-                + "nudge rather than a position, so the default stays right on a screen of any size.");
+                + "nudge rather than a position, so the default works on a screen of any size.");
             if (moved)
             {
                 config.ClearAnnouncementOffsetX = offsetX;
@@ -1212,7 +1210,7 @@ namespace PfPresets
                 announceSettingsDirty = true;
             }
 
-            if (DrawStepperRow("How long it stays", ref seconds, 2, 30, 1, "s", null,
+            if (DrawStepperRow("How long it shows", ref seconds, 2, 30, 1, "s", null,
                     "Seconds at full before it fades out. The rise in and the drift out are on top of "
                     + "this. The countdown pauses while your cursor is on it, so it cannot disappear "
                     + "as you reach for it."))
@@ -1233,7 +1231,7 @@ namespace PfPresets
 
             // The preview: a row with a Play button, playing a sample where a real one would appear.
             if (DrawButtonRow("Preview", "Plays a sample announcement where a real one would appear, "
-                    + "start to finish - how it arrives, how long it stays and how it leaves. Press "
+                    + "start to finish - how it arrives, how long it shows and how it leaves. Press "
                     + "again to restart it.", "Play", FontAwesomeIcon.Play)
                 && WarmAnnounceFonts())
                 StartAnnouncement(AnnouncePreviewPost, sample: true);
@@ -1271,6 +1269,34 @@ namespace PfPresets
         /// offset: a one-to-one drag overshoots on anything with a fine value, and this is the
         /// figure every application that has one of these settles near.</summary>
         private const float DragChipPixelsPerStep = 2f;
+
+        /// <summary>
+        /// The number over the one that is dragged, where the pointer doesn't cover it. It hangs behind the pull, more the faster
+        /// that is, and swings out when it stops.
+        /// </summary>
+        /// <param name="tip">Where it points to.</param>
+        private void DrawDragBubble(uint id, string label, Vector2 tip, bool active)
+        {
+            var io = ImGui.GetIO();
+            float shown = Motion.To(id, 0, active ? 1f : 0f, 480f, 32f, from: 0f);
+            float lean = Motion.To(id, 1, active && !Motion.Reduced ? Math.Clamp(io.MouseDelta.X / MathF.Max(0.001f, io.DeltaTime) * -0.0009f, -0.65f, 0.65f) : 0f, 150f, 11f);
+            if (shown < 0.01f)
+                return;
+
+            // Over everything: a row at the top of the page has no room for it in its own window.
+            var dl = ImGui.GetForegroundDrawList();
+            int drawn = Motion.Mark(dl);
+            uint fill = ImGui.ColorConvertFloat4ToU32(Ink);
+            using (UiSegmentFont.Push())
+            {
+                Vector2 ts = ImGui.CalcTextSize(label), half = new(ts.X * 0.5f + 11f, 13f);
+                Vector2 centre = tip - new Vector2(0f, 6f + half.Y);
+                dl.AddRectFilled(centre - half, centre + half, fill, Radius.Small);
+                dl.AddTriangleFilled(tip - new Vector2(6f, 7f), tip - new Vector2(-6f, 7f), tip, fill);
+                dl.AddText(centre - ts * 0.5f, ImGui.ColorConvertFloat4ToU32(Ground), label);
+            }
+            Motion.Shape(dl, drawn, tip, 0.5f + 0.5f * shown, shown, turn: lean);
+        }
 
         /// <summary>
         /// A number you change by holding the mouse on it and moving sideways.
@@ -1361,6 +1387,7 @@ namespace PfPresets
                 dl.AddText(pos + (size - ts) * 0.5f,
                     ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 1)), label);
             }
+            DrawDragBubble(ImGui.GetID($"##dragchip_{id}"), label, new Vector2(pos.X + size.X * 0.5f, pos.Y - 5f), active);
             uint arrow = ImGui.ColorConvertFloat4ToU32(hot || active ? new Vector4(1, 1, 1, 0.8f) : FbSlate500);
             float my = pos.Y + size.Y * 0.5f;
             dl.AddLine(new Vector2(pos.X + 11f, my - 3.5f), new Vector2(pos.X + 7.5f, my), arrow, 1.4f);
@@ -1370,7 +1397,8 @@ namespace PfPresets
 
             if (hot)
             {
-                PaddedTooltip("Drag sideways to change. Double-click to type a number.");
+                if (!active)
+                    PaddedTooltip("Drag sideways to change. Double-click to type a number.");
 
                 if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
                 {

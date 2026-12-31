@@ -387,10 +387,7 @@ namespace PfPresets
                     dl.AddText(new Vector2(min.X, cy - ImGui.GetTextLineHeight() * 0.5f),
                         ImGui.ColorConvertFloat4ToU32(lit ? new Vector4(1f, 1f, 1f, 1f) : FbSlate400), Fit(trigger.Name, right - min.X));
 
-                string key = $"trigger{trigger.Id}";
-                float t = switchAnim.TryGetValue(key, out float anim) ? anim : (on ? 1f : 0f);
-                DrawFbSwitch(dl, new Vector2(min.X + width - FbSwitchW, cy - FbSwitchH * 0.5f), on, ref t);
-                switchAnim[key] = t;
+                DrawFbSwitch(dl, new Vector2(min.X + width - FbSwitchW, cy - FbSwitchH * 0.5f), on, "##switch");
                 ImGui.PopID();
             }
             ImGui.SetCursorScreenPos(new Vector2(min.X, next + (last ? 0f : 1f)));
@@ -405,9 +402,7 @@ namespace PfPresets
             bool pressed = ImGui.InvisibleButton($"##{key}", new Vector2(FbSwitchW + 6f, height));
             if (ImGui.IsItemHovered())
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            float t = switchAnim.TryGetValue(key, out float anim) ? anim : (on ? 1f : 0f);
-            DrawFbSwitch(ImGui.GetWindowDrawList(), new Vector2(leftCentre.X, leftCentre.Y - FbSwitchH * 0.5f), on, ref t);
-            switchAnim[key] = t;
+            DrawFbSwitch(ImGui.GetWindowDrawList(), new Vector2(leftCentre.X, leftCentre.Y - FbSwitchH * 0.5f), on, $"##{key}");
             return pressed;
         }
 

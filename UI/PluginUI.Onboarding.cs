@@ -41,7 +41,13 @@ namespace PfPresets
         /// thing again for everybody, so it is not something to do lightly - a step that only
         /// explains something belongs in the changelog, not here.
         /// </summary>
+#if PFP_RATINGS
+        // 3 (5.0.1): Battle History, the grades, the choice of a damage meter, Extreme Clipping, Holmgang and Archon. Whoever has seen an older
+        // one is only shown those. 2 was never released, and whoever tried it sees them once more (Maro: "show onboarding for everyone again").
+        private const int OnboardingVersion = 3;
+#else
         private const int OnboardingVersion = 1;
+#endif
 
         /// <summary>The steps, in the order they are written. Not every run shows all of them - see
         /// <see cref="OnboardingSequence"/>.</summary>
@@ -61,6 +67,13 @@ namespace PfPresets
 
             /// <summary>The summary, and the only exit.</summary>
             Done = 8,
+
+            Battles = 9,
+            Meter = 10,
+            Archon = 11,
+            Grades = 12,
+            Clipping = 13,
+            Holmgang = 14,
         }
 
         private bool onboardingActive;
@@ -69,6 +82,16 @@ namespace PfPresets
         /// <summary>Which path is being walked. Decided on the welcome page and never again -
         /// pressing Back from the first tour step returns to the fork, which resets it.</summary>
         private bool onboardingRecommended;
+
+        /// <summary>Only the steps that are new, for who has been through the rest: no fork, and nothing of theirs is reset.</summary>
+        private bool onboardingNews;
+
+        /// <summary>Who was only shown what is new ends there, and not in Settings.</summary>
+#if PFP_RATINGS
+        private bool EndsInBattles => onboardingNews && config.BattleHistory;
+#else
+        private static bool EndsInBattles => false;
+#endif
 
         /// <summary>Whether the first-run check has run this session. The check itself is one
         /// integer comparison, but it must not fire again after the run has been closed, and it
@@ -199,14 +222,14 @@ namespace PfPresets
         /// A build compiled without ratings drops the four steps that describe features it does not
         /// have, rather than showing four pages nobody can act on.
         /// </summary>
-        private OnbStep[] OnboardingSequence => onboardingRecommended
+        private OnbStep[] OnboardingSequence => onboardingNews ? OnboardingNew : onboardingRecommended
             ? OnboardingTour
             : OnboardingSetup;
 
         private static readonly OnbStep[] OnboardingSetup =
 #if PFP_RATINGS
         {
-            OnbStep.Window, OnbStep.Colour, OnbStep.Announce,
+            OnbStep.Window, OnbStep.Colour, OnbStep.Announce, OnbStep.Battles, OnbStep.Grades, OnbStep.Meter, OnbStep.Clipping, OnbStep.Holmgang, OnbStep.Archon,
             OnbStep.Profile, OnbStep.Clears, OnbStep.Preset, OnbStep.Done,
         };
 #else
@@ -218,6 +241,7 @@ namespace PfPresets
         private static readonly OnbStep[] OnboardingTour =
 #if PFP_RATINGS
         {
+            OnbStep.Battles, OnbStep.Grades, OnbStep.Meter, OnbStep.Clipping, OnbStep.Holmgang, OnbStep.Archon,
             OnbStep.Profile, OnbStep.Clears, OnbStep.Preset, OnbStep.Done,
         };
 #else
@@ -225,6 +249,8 @@ namespace PfPresets
             OnbStep.Preset, OnbStep.Done,
         };
 #endif
+
+        private static readonly OnbStep[] OnboardingNew = { OnbStep.Battles, OnbStep.Grades, OnbStep.Meter, OnbStep.Clipping, OnbStep.Holmgang, OnbStep.Archon, OnbStep.Done };
 
         /// <summary>
         /// Opens the run on a fresh install, once.
@@ -238,27 +264,37 @@ namespace PfPresets
             if (onboardingChecked)
                 return;
 
+#if PFP_RATINGS
+            // A new version can load in the middle of a raid. The sheet waits until that is over.
+            if (Fights is { } fights && (fights.Here != 0 || fights.Fighting))
+                return;
+#endif
             onboardingChecked = true;
 
             if (config.OnboardingSeenVersion >= OnboardingVersion)
                 return;
 
-            StartOnboarding();
+            StartOnboarding(onlyNew: config.OnboardingSeenVersion > 0);
         }
 
         /// <summary>Runs it again from the top. What Settings' Replay button calls.</summary>
         public void ReplayOnboarding() => StartOnboarding();
 
-        private void StartOnboarding()
+        private void StartOnboarding(bool onlyNew = false)
         {
             // Checked before opening, so a replay from Settings does not re-arm the first-run check
             // and open it a second time on the next frame.
             onboardingChecked = true;
 
-            onboardingStep = OnbStep.Welcome;
+            onboardingNews = onlyNew;
+            onboardingStep = onlyNew ? OnboardingNew[0] : OnbStep.Welcome;
             onboardingRecommended = false;
             onboardingAnim = 0f;
             onboardingActive = true;
+#if PFP_RATINGS
+            onbMeterPicked = false;
+            LookForLagTools();
+#endif
 
             // The plugin's own windows go away underneath. Not cosmetic: they are still ImGui
             // windows if left visible, they would still take focus and clicks, and the sheet is not
@@ -284,7 +320,8 @@ namespace PfPresets
             config.Save();
 
 #if PFP_RATINGS
-            activeTab = MainTab.Settings;
+            EndPreview();
+            activeTab = EndsInBattles ? MainTab.Fights : MainTab.Settings;
 #endif
             isMainWindowVisible = true;
         }
@@ -317,6 +354,8 @@ namespace PfPresets
 
             if (next < 0)
             {
+                if (onboardingNews)
+                    return;
                 onboardingRecommended = false;
                 GoToOnboardingStep(OnbStep.Welcome);
                 return;
@@ -442,6 +481,12 @@ namespace PfPresets
                     case OnbStep.Colour: DrawOnbColour(dl, box); break;
 #if PFP_RATINGS
                     case OnbStep.Announce: DrawOnbAnnounce(dl, box); break;
+                    case OnbStep.Battles: DrawOnbBattles(dl, box); break;
+                    case OnbStep.Grades: DrawOnbGrades(dl, box); break;
+                    case OnbStep.Meter: DrawOnbMeter(dl, box); break;
+                    case OnbStep.Clipping: DrawOnbClipping(dl, box); break;
+                    case OnbStep.Holmgang: DrawOnbHolmgang(dl, box); break;
+                    case OnbStep.Archon: DrawOnbArchon(dl, box); break;
                     case OnbStep.Profile: DrawOnbProfile(dl, box); break;
                     case OnbStep.Clears: DrawOnbClears(dl, box); break;
 #endif
@@ -496,6 +541,10 @@ namespace PfPresets
                 dl.AddRectFilled(vMin, vMax, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.05f)), 4f);
                 dl.AddRect(vMin, vMax, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.05f)), 4f, ImDrawFlags.None, 1f);
                 OnbText(dl, vMin + new Vector2(5f, 1.5f), FbSlate400, VersionLabel);
+#if PFP_RATINGS
+                if (onbPreview != null)
+                    OnbChip(dl, new Vector2(vMax.X + 8f, vMin.Y), "Preview", AccentAlpha(0.18f), Accent, vMax.Y - vMin.Y, 7f, 4f);
+#endif
             }
 
             DrawOnboardingSkip(o, dl);
@@ -555,16 +604,20 @@ namespace PfPresets
             float midY = o.Y + OnbH - OnbFooterH * 0.5f - 4f;
 
             const float segW = 24f, segH = 4f, segGap = 5f;
+            float reached = Motion.To(ImGui.GetID("##onbrail"), 0, at + 1f, 200f, 26f);
             for (int i = 0; i < seq.Length; i++)
             {
                 var min = OnbSnap(new Vector2(o.X + OnbPadX + i * (segW + segGap),
                     midY - segH * 0.5f));
-                dl.AddRectFilled(min, min + new Vector2(segW, segH),
-                    ImGui.ColorConvertFloat4ToU32(i <= at ? Accent : new Vector4(1, 1, 1, 0.12f)), Radius.Pill);
+                dl.AddRectFilled(min, min + new Vector2(segW, segH), ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.12f)), Radius.Pill);
+                float part = Math.Clamp(reached - i, 0f, 1f);
+                if (part > 0f)
+                    dl.AddRectFilled(min, min + new Vector2(segW * part, segH), ImGui.ColorConvertFloat4ToU32(Accent), Radius.Pill);
             }
 
             bool last = onboardingStep == OnbStep.Done;
-            string nextLabel = last ? "Open Settings" : "Next";
+            bool asks = onboardingStep == OnbStep.Holmgang;
+            string nextLabel = asks ? "Accept" : !last ? "Next" : EndsInBattles ? "Open Battle History" : "Open Settings";
 
             const float btnH = 38f;
             float nextW = MathF.Round(OnbPillWidth(nextLabel));
@@ -575,10 +628,31 @@ namespace PfPresets
             {
                 if (last)
                     FinishOnboarding();
+#if PFP_RATINGS
+                else if (asks)
+                    AnswerHolmgang(true);
+#endif
                 else
+                {
+#if PFP_RATINGS
+                    if (onboardingStep == OnbStep.Meter)
+                        PickOnbMeter(OnbMeterNow);
+#endif
                     StepOnboarding(1);
+                }
             }
 
+#if PFP_RATINGS
+            if (asks)
+            {
+                float noW = MathF.Round(OnbPillWidth("Decline", 26f));
+                nextX -= 10f + noW;
+                if (OnbPill("Decline##OnbNo", new Vector2(nextX, midY - btnH * 0.5f - o.Y), new Vector2(noW, btnH), FbNeutral800, FbNeutral700, PfSlate300, glass: true))
+                    AnswerHolmgang(false);
+            }
+#endif
+            if (onboardingNews && at == 0)
+                return;
             float backW = MathF.Round(OnbPillWidth("Back", 26f));
             float backX = nextX - 10f - backW;
 
@@ -634,10 +708,11 @@ namespace PfPresets
             ImGui.SetCursorPos(pos);
             ImGui.InvisibleButton(marker >= 0 ? label.Substring(marker) : $"##{label}", size);
             bool hot = ImGui.IsItemHovered();
-            bool clicked = ImGui.IsItemClicked();
+            bool clicked = ImGui.IsItemClicked(), held = ImGui.IsItemActive();
 
             Vector2 at = OnbSnap(ImGui.GetWindowPos() + pos);
             var dl = ImGui.GetWindowDrawList();
+            int drawn = Motion.Mark(dl);
             if (hot)
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
 
@@ -652,11 +727,13 @@ namespace PfPresets
             if (glass)
                 dl.AddRect(at, at + size, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.1f)), Radius.Pill, ImDrawFlags.None, 1f);
 
+            int words = Motion.Mark(dl);
             using (OnbBodyBold.Push())
             {
                 Vector2 ts = ImGui.CalcTextSize(shown);
                 OnbText(dl, at + (size - ts) * 0.5f, glass && hot ? new Vector4(1, 1, 1, 1) : ink, shown);
             }
+            Motion.Press(dl, ImGui.GetID(marker >= 0 ? label.Substring(marker) : $"##{label}"), drawn, words, at, size, held, leans: !glass);
 
             return clicked;
         }
@@ -677,7 +754,7 @@ namespace PfPresets
         {
             var seq = OnboardingSequence;
             int index = Array.IndexOf(seq, onboardingStep);
-            string text = $"Step {Math.Max(0, index) + 1} of {seq.Length}";
+            string text = $"{(onboardingNews ? "New, step" : "Step")} {Math.Max(0, index) + 1} of {seq.Length}";
 
             using (UiLabelFont.Push())
             {

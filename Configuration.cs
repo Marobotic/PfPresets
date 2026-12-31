@@ -16,7 +16,7 @@ namespace PfPresets
         /// <summary>The schema this build writes. Bump alongside a new case in <see cref="Migrate"/>.
         /// Deliberately the same number in the ratings and non-ratings builds: the v2 and v3 fields
         /// are inert data, so a config written by one build must load cleanly in the other.</summary>
-        public const int CurrentVersion = 11;
+        public const int CurrentVersion = 12;
 
         // ── Preset Storage ────────────────────────────────────────
         public List<PfPresetData> Presets { get; set; } = new();
@@ -575,7 +575,7 @@ namespace PfPresets
         /// Whether there is Battle History: its tab, the marks out of it on profiles and in the party, the cards that ask
         /// about a run, and FFLogs. Off, none of it runs, whatever the settings under it say.
         /// </summary>
-        public bool BattleHistory { get; set; }
+        public bool BattleHistory { get; set; } = true;
 
         /// <summary>
         /// Whether the damage meter runs - see <see cref="MeterHost"/>.
@@ -584,6 +584,16 @@ namespace PfPresets
         /// turn this one on.
         /// </summary>
         public bool MeterEnabled { get; set; }
+
+#if PFP_RATINGS
+        /// <summary>The meter's switch and its log's, as the one choice they are.</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public MeterChoice MeterChoice
+        {
+            get => !MeterEnabled ? MeterChoice.Act : MeterWriteLog ? MeterChoice.Native : MeterChoice.Both;
+            set => (MeterEnabled, MeterWriteLog) = (value != MeterChoice.Act, value == MeterChoice.Native);
+        }
+#endif
 
         /// <summary>Whether it has been on before, so the old plugin's data is brought over once.</summary>
         public bool MeterImported { get; set; }
@@ -614,7 +624,7 @@ namespace PfPresets
             set => (FightsLiveHighEnd, FightsAskLive) = (value == NativeMeter.Logs.LiveLogs.HighEnd, value == NativeMeter.Logs.LiveLogs.Ask);
         }
 
-        /// <summary>Whether what the player did in each pull is worked out, and graded.</summary>
+        // RETIRED (2026-12-31): the grades have no switch any more, they come with Battle History. Kept so saved configs load.
         public bool MeterAnalyse { get; set; }
 
         /// <summary>How many raids Battle History has on a page: 10, 20 or 30.</summary>
@@ -638,7 +648,7 @@ namespace PfPresets
         /// <summary>Whether it asks, on coming out of one that wasn't live, to upload it.</summary>
         public bool FightsAskUpload { get; set; }
 
-        /// <summary>The card in Battle History that sets Archon up was put away. Pressing an upload brings it back.</summary>
+        // RETIRED (2026-12-31): Battle History always says how Archon is doing. Kept so saved configs load.
         public bool ArchonSetupAway { get; set; }
 
         /// <summary>A folder with such logs besides the ones ACT and IINACT use themselves. Empty for none.</summary>
@@ -880,6 +890,15 @@ namespace PfPresets
                 FinderTab = BattleHistory = MeterImported;
 #endif
                 Version = 11;
+            }
+
+            // Battle History is on for everybody now, once: whoever turns it off after this keeps it off.
+            if (Version < 12)
+            {
+#if PFP_RATINGS
+                BattleHistory = true;
+#endif
+                Version = 12;
             }
 
             log.Information($"[Migration] Configuration upgraded from v{startVersion} to v{Version}.");

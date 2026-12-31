@@ -17,6 +17,8 @@ namespace NativeMeter.Logs;
 /// <param name="folder">Where it goes on Linux, and what is downloaded.</param>
 public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable {
     public const string Page = "https://github.com/RPGLogs/Uploaders-archon-lite/releases/latest";
+    /// <summary>Where an account is made. FFLogs sends an email with a link after that, and only then does the login work.</summary>
+    public const string Register = "https://www.fflogs.com/register";
     private const string Releases = "https://github.com/RPGLogs/Uploaders-archon-lite/releases";
     private static readonly TimeSpan InstallTime = TimeSpan.FromMinutes(10);
 
@@ -38,48 +40,91 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     public async Task Install(Action<long, long> progress, CancellationToken stop) {
         Directory.CreateDirectory(folder);
         var part = Path.Combine(folder, Linux ? "archon-lite.part" : "archon-lite-setup.exe");
+        var code = 0;
         try {
             var release = ArchonRelease.Parse(await http.GetStringAsync($"{Releases}/latest/download/{(Linux ? "latest-linux.yml" : "latest.yml")}", stop))
-                ?? throw new ArchonException("FFLogs has changed its downloads.");
-            await Download($"{Releases}/download/v{release.Version}/{release.File}", part, release, progress, stop);
+                ?? throw new ArchonException("The Archon download list on GitHub (latest.yml) can't be read: version, file name, size or checksum missing.");
+            await Download(http, $"{Releases}/download/v{release.Version}/{release.File}", part, release, progress, Stalled, stop);
             progress(release.Size, release.Size);
             if (Linux) File.Move(part, AppImage, overwrite: true);
-            else await RunInstaller(part, stop);
-        } catch (HttpRequestException) {
-            throw new ArchonException("The download didn't work. Check your internet.");
+            else code = await RunInstaller(part, stop);
+        } catch (Exception ex) when (ex is HttpRequestException or HttpIOException) {
+            throw new ArchonException($"The Archon download failed. {UploadErrors.Of(ex)}");
+        } catch (System.ComponentModel.Win32Exception ex) {
+            throw new ArchonException($"Windows didn't start the Archon installer. {UploadErrors.Of(ex)}");
         } catch (IOException ex) when ((ex.HResult & 0xFFFF) is 112 or 39) { // disk full
-            throw new ArchonException("There is not enough space on your disk.");
+            throw new ArchonException($"Disk full on {Path.GetPathRoot(Path.GetFullPath(folder))} during the Archon download.");
         } finally {
-            File.Delete(part);
+            try {
+                File.Delete(part);
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                // a virus scanner still has it: the next download writes over it
+            }
         }
-        if (Find() is null) throw new ArchonException("The Archon App didn't install.");
+        if (Find() is null) throw new ArchonException($"The Archon installer ended with exit code {code}, and Windows lists no installed Archon.");
     }
 
-    private async Task Download(string url, string to, ArchonRelease release, Action<long, long> progress, CancellationToken stop) {
-        using var answer = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop);
-        answer.EnsureSuccessStatusCode();
-        await using var from = await answer.Content.ReadAsStreamAsync(stop);
+    /// <summary>How long nothing may come before the connection counts as gone.</summary>
+    private static readonly TimeSpan Stalled = TimeSpan.FromSeconds(30);
+    private const int Tries = 5;
+
+    /// <summary>A connection that breaks off, or from which nothing more comes, is made anew, and the download goes on where it was.</summary>
+    internal static async Task Download(HttpClient http, string url, string to, ArchonRelease release, Action<long, long> progress, TimeSpan stalled, CancellationToken stop) {
         await using var file = File.Create(to);
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
         var buffer = new byte[1 << 17];
         long there = 0;
-        for (int n; (n = await from.ReadAsync(buffer, stop)) > 0;) {
-            sha.AppendData(buffer, 0, n);
-            await file.WriteAsync(buffer.AsMemory(0, n), stop);
-            progress(Math.Min(there += n, release.Size - 1), release.Size);
+        for (var turn = 1; there < release.Size; turn++) {
+            using var quiet = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            quiet.CancelAfter(stalled);
+            try {
+                using var ask = new HttpRequestMessage(HttpMethod.Get, url);
+                if (there > 0) ask.Headers.Range = new(there, null);
+                using var answer = await http.SendAsync(ask, HttpCompletionOption.ResponseHeadersRead, quiet.Token);
+                answer.EnsureSuccessStatusCode();
+                if (there > 0 && answer.StatusCode != System.Net.HttpStatusCode.PartialContent) { // from the beginning, then
+                    file.SetLength(there = 0);
+                    sha.GetHashAndReset();
+                }
+                await using var from = await answer.Content.ReadAsStreamAsync(quiet.Token);
+                for (int n; (n = await from.ReadAsync(buffer, quiet.Token)) > 0;) {
+                    quiet.CancelAfter(stalled);
+                    sha.AppendData(buffer, 0, n);
+                    await file.WriteAsync(buffer.AsMemory(0, n), stop);
+                    progress(Math.Min(there += n, release.Size - 1), release.Size);
+                }
+                if (there < release.Size && turn == Tries) throw new ArchonException($"The Archon download ended early, at {there >> 20} of {release.Size >> 20} MB.");
+            } catch (OperationCanceledException) when (!stop.IsCancellationRequested) {
+                if (turn == Tries) throw new ArchonException($"The Archon download stopped at {there >> 20} of {release.Size >> 20} MB: no data for {stalled.TotalSeconds:0} seconds.");
+            } catch (Exception ex) when (turn < Tries && ex is HttpIOException or HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError }) {
+                await Task.Delay(TimeSpan.FromSeconds(turn), stop);
+            }
         }
-        if (Convert.ToBase64String(sha.GetHashAndReset()) != release.Sha512) throw new ArchonException("The download was damaged. Try again.");
+        if (Convert.ToBase64String(sha.GetHashAndReset()) != release.Sha512) throw new ArchonException("The Archon download is damaged: the SHA-512 checksum is wrong.");
     }
 
     /// <summary>Its installer asks nothing with /S, and installs for this user only.</summary>
-    private static async Task RunInstaller(string setup, CancellationToken stop) {
+    /// <returns>Its exit code.</returns>
+    private static async Task<int> RunInstaller(string setup, CancellationToken stop) {
         using var time = CancellationTokenSource.CreateLinkedTokenSource(stop);
         time.CancelAfter(InstallTime);
-        using var installer = Process.Start(new ProcessStartInfo(setup, "/S")) ?? throw new ArchonException("The Archon App didn't install.");
+        using var installer = await StartInstaller(setup, stop) ?? throw new ArchonException("Windows started no process for the Archon installer.");
         try {
             await installer.WaitForExitAsync(time.Token);
+            return installer.ExitCode;
         } catch (OperationCanceledException) when (!stop.IsCancellationRequested) {
-            throw new ArchonException("Installing the Archon App took too long.");
+            throw new ArchonException($"The Archon installer was still running after {InstallTime.TotalMinutes:0} minutes.");
+        }
+    }
+
+    /// <summary>A virus scanner may hold a program that has only just been written: Windows says then that it is in use (32).</summary>
+    private static async Task<Process?> StartInstaller(string setup, CancellationToken stop) {
+        for (var turn = 1; ; turn++) {
+            try {
+                return Process.Start(new ProcessStartInfo(setup, "/S"));
+            } catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 32 && turn < 10) {
+                await Task.Delay(TimeSpan.FromSeconds(2), stop);
+            }
         }
     }
 
@@ -142,14 +187,14 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     /// <summary>Opens it if it isn't open. Returns at once; <see cref="WaitOpen"/> says when it is there.</summary>
     /// <param name="atBoot">Nobody has asked for it yet. Then one that the player has open is left alone.</param>
     public async Task Open(bool atBoot = false) {
-        var program = Find() ?? throw new ArchonException("FFLogs is not set up yet.");
+        var program = Find() ?? throw new ArchonException("Archon is not installed on this PC.");
         try {
             if (!Linux) {
                 beat ??= new Timer(_ => ReturnOnWindows(), null, BeatEvery, BeatEvery);
                 await opening.WaitAsync();
                 try {
                     if (IsOpen || (atBoot && Archon.IsRunning(system))) return;
-                    if (!await hidden.CloseOthers(program)) throw new ArchonException("Close Archon, then try again.");
+                    if (!await hidden.CloseOthers(program)) throw new ArchonException(hidden.Why);
                     hidden.Open(program, show: false);
                 } finally {
                     opening.Release();
@@ -163,8 +208,8 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
                 Return();
             }, null, BeatEvery, BeatEvery);
             BootKeeper(program, BootEvery);
-        } catch (System.ComponentModel.Win32Exception) {
-            throw new ArchonException("The FFLogs uploader didn't start.");
+        } catch (System.ComponentModel.Win32Exception ex) {
+            throw new ArchonException($"Windows didn't start Archon. {UploadErrors.Of(ex)}");
         }
     }
 
@@ -215,13 +260,28 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     /// <summary>The plugin is going: nothing is opened any more.</summary>
     private volatile bool left;
 
+    /// <summary>
+    /// Windows: answers what a new one asks before the login, out of sight. "ok" when nobody has to log in after that; the
+    /// others are those of <see cref="Tell"/>.
+    /// </summary>
+    public async Task<string> Prepare(CancellationToken stop) {
+        if (!Windows) return "login"; // nobody can read its page there: the player sees it as it is
+        if (hidden.IsShown) return "login";
+        await Open();
+        return await Tell("prepare", string.Empty, stop);
+    }
+
+    /// <summary>What its page shows, where that can be read.</summary>
+    public ArchonPage Shows => Windows && IsOpen ? hidden.Shows() : ArchonPage.Unknown;
+
     /// <summary>Opens it where the player sees it.</summary>
     public async Task Show(CancellationToken stop) {
         if (Linux) {
             await Open();
             await WaitOpen(TimeSpan.FromSeconds(40), stop);
         }
-        if (await Tell("shown", string.Empty, stop) == "busy") throw new ArchonException("FFLogs is busy with another run.");
+        var answer = await Tell("shown", string.Empty, stop);
+        if (answer == "busy" || (Windows && answer != "ok")) throw new ArchonException(WhyOf(answer));
     }
 
     /// <summary>Brings it to the front. On Linux nothing here can do that: there it is only opened again if it was closed.</summary>
@@ -243,8 +303,8 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     /// "stop": ends a live log; "shown", "hidden": where the app is to be; "again": closes the app and opens it anew.
     /// </summary>
     /// <returns>
-    /// "ok"; "manual" when the app is shown and its buttons can't be pressed; "busy" when it is at another run; "signin" when
-    /// nobody is signed in, which only Windows can tell; "nodialog" when its window wasn't what it should be; "none" when nobody answered.
+    /// "ok"; "manual" when the app is shown and its buttons can't be pressed; "busy" when it is at another run; "login" when
+    /// nobody is logged in and "signin" when its page has no place for a log, which only Windows can tell; "nodialog" when its window wasn't what it should be; "none" when nobody answered.
     /// </returns>
     public async Task<string> Tell(string what, string with, CancellationToken stop, int seconds = 70) {
         if (!Linux) return await TellWindows(what, with, stop);
@@ -268,22 +328,46 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         }
     }
 
+    /// <summary>What an answer of <see cref="Tell"/> other than "ok" means, for the player.</summary>
+    public string WhyOf(string answer) => Linux ? UploadErrors.OfKeeper(answer) : why;
+    private string why = string.Empty; // Windows
+
+    /// <summary>How it ended, when it is gone in the middle of a job.</summary>
+    public string Ended => hidden.Ended ?? "Archon was closed.";
+
     private async Task<string> TellWindows(string what, string with, CancellationToken stop) {
         try {
-            if (what is "upload" or "live") return IsOpen ? hidden.Give(with, what == "live", stop) : "none";
+            if (what is "upload" or "live" or "prepare") {
+                if (!IsOpen) {
+                    // Or why it couldn't be opened anew before this.
+                    why = hidden.Ended ?? (why.Length > 0 ? why : "Archon is not running.");
+                    return "none";
+                }
+                var answer = what == "prepare" ? hidden.Prepare(stop) : hidden.Give(with, what == "live", stop);
+                why = hidden.Why;
+                return answer;
+            }
+            why = string.Empty;
             if (what == "stop" && hidden.Stop()) return "ok";
             // Everything else is the app opened anew, and so is a live log that has no button to end it.
             await opening.WaitAsync(stop);
             try {
                 await hidden.Close();
-                if (Find() is not { } program) return "none";
-                if (!await hidden.CloseOthers(program)) return "busy";
+                if (Find() is not { } program) {
+                    why = "Archon is not installed on this PC.";
+                    return "none";
+                }
+                if (!await hidden.CloseOthers(program)) {
+                    why = hidden.Why;
+                    return "busy";
+                }
                 hidden.Open(program, show: what == "shown");
                 return "ok";
             } finally {
                 opening.Release();
             }
         } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or COMException or InvalidOperationException) {
+            why = $"The control of Archon failed. {UploadErrors.Of(ex)}";
             return "none"; // it went while it was being told
         }
     }

@@ -95,7 +95,9 @@ namespace PfPresets
             }
             if (rotationMine.Ready is not { } mine)
             {
-                DrawAnalysisNote("Reading the rotation...", width);
+                for (int i = 0; i < 5; i++)
+                    Motion.Bone(ImGui.GetWindowDrawList(), ImGui.GetCursorScreenPos() + new Vector2(0f, i * 44f), new Vector2(width, 34f), 10f);
+                ImGui.Dummy(new Vector2(width, 5f * 44f));
                 return;
             }
 
@@ -224,10 +226,8 @@ namespace PfPresets
             }
             ImGui.SetNextWindowPos(min + new Vector2(0f, height + 4f));
             ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, 400f));
-            PushIosMenuStyle();
-            if (ImGui.BeginPopup("##rotationpulls"))
+            if (BeginIosMenu("##rotationpulls"))
             {
-                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
                 if (IosMenuCheckItem("Nothing", rotationWith == null && rotationLadder == null))
                     (rotationWith, rotationLadder) = (null, null);
                 DrawLadderItems(report);
@@ -240,10 +240,8 @@ namespace PfPresets
                         (rotationWith, rotationLadder) = (other.StartUtc, null);
                     ImGui.PopID();
                 }
-                ImGui.PopStyleVar();
-                ImGui.EndPopup();
+                EndIosMenu();
             }
-            PopIosMenuStyle();
 
             float x = min.X + width - buttons;
             if (RotationButton("##rotationout", FontAwesomeIcon.Minus, "Zoom out", new Vector2(x, min.Y), height))

@@ -21,8 +21,7 @@ namespace PfPresets
     /// a fight with no clear on record would be making a claim this cannot back: there is no
     /// Lodestone achievement and no logged kill, but people clear without logging and people hide
     /// their profiles, so "no record" is not "hasn't done it". A row of crosses beside somebody's
-    /// name states the opposite in the plainest possible visual language. The "5 / 7" beside the
-    /// heading carries the shape of what is missing without asserting anything about it.
+    /// name states the opposite in the plainest possible visual language.
     /// </summary>
     public partial class PluginUI
     {
@@ -32,26 +31,17 @@ namespace PfPresets
         // depending on which panel you read it in.
 
         /// <summary>
-        /// The fight's own totem, for an Ultimate.
+        /// The boss's own picture, the same kind for every fight. Ultimates had their totems until Maro wanted one look
+        /// for all of them (2026-12-31).
         ///
-        /// Named by the roster's slug, so an eighth Ultimate needs a file dropped in and nothing
-        /// else - the roster already produces the slug, and a missing image falls back to the glyph
-        /// below rather than to a gap.
-        ///
-        /// Only Ultimates have one. Savage and the trials keep their glyph: there is no per-fight
-        /// mark for them that anybody would recognise, and inventing one would be decoration.
+        /// Named by the roster's slug, so a new fight needs a file dropped in and nothing else. One that came out after
+        /// this was built has the glyph below.
         /// </summary>
-        private IDalamudTextureWrap? FightTotem(string sectionKey, string slug, float height)
-            => sectionKey switch
-            {
-                "ultimate" => SmallTexture($"PfPresets.Data.Icons.totems.{slug}.png", height),
-                // A boss's own picture. One that came out after this was built has the glyph below.
-                _ => SmallTexture($"PfPresets.Data.Icons.bosses.{slug}.jpg", height),
-            };
+        private IDalamudTextureWrap? FightPicture(string slug, float height)
+            => SmallTexture($"PfPresets.Data.Icons.bosses.{slug}.jpg", height);
 
         /// <summary>
-        /// The mark on a cleared pill, by section - and the fallback for an Ultimate whose totem
-        /// has not decoded yet or was never added.
+        /// The mark on a cleared pill whose fight has no picture, or not yet.
         /// </summary>
         private static FontAwesomeIcon SectionIcon(string key) => key switch
         {
@@ -74,7 +64,7 @@ namespace PfPresets
         /// <param name="beside">The pills beside their heading, and not under it.</param>
         private void DrawClears(CharacterIdentity who, ClearsResponse? clears, float width, bool beside)
         {
-            const float line = 28f, headings = 128f;
+            const float line = 28f, headings = 84f;
             var dl = ImGui.GetWindowDrawList();
             Vector2 at = ImGui.GetCursorScreenPos();
             float edge = DrawClearsRefresh(who, clears, at.X + width, at.Y, line), y = at.Y;
@@ -102,16 +92,12 @@ namespace PfPresets
             float widest = headings;
             using (UiNameFont.Push())
                 foreach (ClearsSection s in shown)
-                    widest = MathF.Max(widest, ImGui.CalcTextSize(s.Label).X + 64f);
+                    widest = MathF.Max(widest, ImGui.CalcTextSize(s.Label).X + 18f);
             ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(PillGap, PillGap));
             for (int i = 0; i < shown.Count; i++)
             {
                 ClearsSection section = shown[i];
-                float name;
-                using (UiNameFont.Push())
-                    name = ImGui.CalcTextSize(section.Label).X;
                 Text(UiNameFont, section.Label, White, at.X);
-                Text(UiPlainFont, $"{section.Cleared} of {section.Total}", Dim, at.X + name + 8f);
                 float from = beside ? at.X + widest : at.X;
                 ImGui.SetCursorScreenPos(new Vector2(from, beside ? y + 1f : y + line + 4f));
                 DrawPillRow(section, (beside && i == 0 ? edge - 16f : at.X + width) - from);
@@ -168,7 +154,7 @@ namespace PfPresets
         ///
         /// THE PILLS CARRY THE ROW SIZE, NOT THE CAPTION SIZE. They were set at caption, matching
         /// the heading above them, which made the fight names the smallest text on the profile -
-        /// and they are its content, not its labelling. The totem or glyph at the head of each pill
+        /// and they are its content, not its labelling. The picture or glyph at the head of each pill
         /// is measured from the line height, so it grows with them and nothing else has to change.
         /// </summary>
         private float MeasurePill(string sectionKey, ClearedFight fight)
@@ -177,7 +163,7 @@ namespace PfPresets
 
             using (UiPillFont.Push())
             {
-                w += MarkWidth(sectionKey, fight, ImGui.GetTextLineHeight()) + 5f;
+                w += MarkWidth(fight, ImGui.GetTextLineHeight()) + 5f;
                 w += ImGui.CalcTextSize(fight.Label).X;
 
                 if (fight.HasParse)
@@ -188,23 +174,13 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// How wide the mark at the head of a pill is.
-        ///
-        /// A totem keeps its aspect ratio at the pill's own height rather than being squared off:
-        /// they are drawn objects, and squashing them to a glyph's proportions is both uglier and
-        /// smaller than the space allows. Called by the measure and the draw so the two agree.
+        /// How wide the mark at the head of a pill is. Called by the measure and the draw so the two agree.
         /// </summary>
-        private float MarkWidth(string sectionKey, ClearedFight fight, float lineHeight)
-        {
-            var totem = FightTotem(sectionKey, fight.Slug, TotemHeight(lineHeight));
-            if (totem == null || totem.Height <= 0)
-                return IconWidth();
+        private float MarkWidth(ClearedFight fight, float lineHeight)
+            => FightPicture(fight.Slug, PictureSize(lineHeight)) == null ? IconWidth() : MathF.Round(PictureSize(lineHeight));
 
-            return MathF.Round(TotemHeight(lineHeight) * totem.Width / totem.Height);
-        }
-
-        /// <summary>The totem fills the pill's height less a hair of margin.</summary>
-        private static float TotemHeight(float lineHeight) => lineHeight + 4f;
+        /// <summary>The picture is square, and fills the pill's height less a hair of margin.</summary>
+        private static float PictureSize(float lineHeight) => lineHeight + 4f;
 
         private float IconWidth()
         {
@@ -260,18 +236,11 @@ namespace PfPresets
             dl.AddRectFilled(pos, max, ImGui.ColorConvertFloat4ToU32(fill), corner);
 
             float x = pos.X + PillPadX;
-            float iconW = MarkWidth(sectionKey, fight, lineH);
-            var totem = FightTotem(sectionKey, fight.Slug, TotemHeight(lineH));
-
-            if (totem != null)
+            float iconW = MarkWidth(fight, lineH);
+            if (FightPicture(fight.Slug, PictureSize(lineH)) is { } picture)
             {
-                float th = TotemHeight(lineH);
-                var topLeft = new Vector2(x, pos.Y + (height - th) * 0.5f);
-                Vector2 corner2 = new Vector2(topLeft.X + iconW, topLeft.Y + th);
-                if (sectionKey == "ultimate")
-                    dl.AddImage(totem.Handle, topLeft, corner2);
-                else
-                    dl.AddImageRounded(totem.Handle, topLeft, corner2, Vector2.Zero, Vector2.One, 0xFFFFFFFF, th * 0.5f);
+                var topLeft = new Vector2(x, pos.Y + (height - iconW) * 0.5f);
+                dl.AddImageRounded(picture.Handle, topLeft, topLeft + new Vector2(iconW), Vector2.Zero, Vector2.One, 0xFFFFFFFF, iconW * 0.5f);
             }
             else
             {
@@ -282,8 +251,7 @@ namespace PfPresets
 
                     // The glyph takes the parse's colour when there is one, so a pill reads as its
                     // bracket at a glance and the number is confirmation rather than the only
-                    // signal. A totem is left alone - it is artwork, and tinting it would only
-                    // muddy something already recognisable.
+                    // signal.
                     dl.AddText(new Vector2(x + (iconW - gs.X) * 0.5f, pos.Y + (height - gs.Y) * 0.5f),
                         ImGui.ColorConvertFloat4ToU32(onFill), glyph);
                 }

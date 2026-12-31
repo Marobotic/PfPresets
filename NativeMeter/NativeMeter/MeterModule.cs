@@ -71,7 +71,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     private Task? warmup;
 
     public async Task LoadAsync() {
-        await KamiToolKitLibrary.InitializeAsync(PluginInterface, "NativeMeter");
+        if (config.OnScreen) await KamiToolKitLibrary.InitializeAsync(PluginInterface, "NativeMeter");
 
         // Every finished battle is kept on disk (history/), across sessions. Read before the game's thread is needed.
         var history = History = new Data.HistoryStore(System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history"));
@@ -89,11 +89,12 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
                 () => ObjectTable.LocalPlayer?.Name.TextValue ?? string.Empty);
             logs = new ActLogs(tracker, history, text, config, ObjectTable, ClientState, Condition, Log, PluginInterface.ConfigFile.DirectoryName!,
                 () => new SavedLog(new SheetFacts(DataManager), Reports!, ex => Failed("Grading a saved log", ex)));
-            Try("callouts", () => callouts = new CalloutService(tracker, Condition, ClientState, ChatGui, Log, Framework, PluginInterface.GetPluginConfigDirectory(),
+            if (config.OnScreen) Try("callouts", () => callouts = new CalloutService(tracker, Condition, ClientState, ChatGui, Log, Framework, PluginInterface.GetPluginConfigDirectory(),
                 () => LineCapture.Prepare(SigScanner, Log)));
             // Subscribed after the tracker's own handler, so each frame's events are processed before the meter ticks.
             Framework.Update += OnFrameworkUpdate;
         });
+        if (!config.OnScreen) return;
 
         battleRecord = new BattleRecordAddon {
             InternalName = WindowName,
@@ -129,6 +130,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
 
     /// <summary>Adds the chat commands nobody holds. Called again once the old plugin, which has the same ones, is gone.</summary>
     public void AddCommands() {
+        if (!config.OnScreen) return;
         if (!CommandManager.Commands.ContainsKey(Command)) CommandManager.AddHandler(Command, new CommandInfo(OnCommand) {
             HelpMessage = "Open or close the Battle Record window.\n"
                 + "/nmeter dump → write the shown/current/last encounter (events + rDPS) as JSON to the plugin config folder\n"
@@ -142,8 +144,10 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     }
 
     public async ValueTask DisposeAsync() {
-        CommandManager.RemoveHandler(Command);
-        CommandManager.RemoveHandler(MoveCommand);
+        if (config.OnScreen) { // else they may be the old plugin's
+            CommandManager.RemoveHandler(Command);
+            CommandManager.RemoveHandler(MoveCommand);
+        }
 
         warmupCancel.Cancel();
         if (warmup is not null) {
@@ -211,7 +215,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             battleRecord = null;
         }
 
-        await KamiToolKitLibrary.DisposeAsync();
+        if (config.OnScreen) await KamiToolKitLibrary.DisposeAsync();
         OldPulls?.Dispose();
         if (Reports is { } reports) {
             try {
@@ -259,7 +263,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
 
     /// <summary>The log's lines are made while the log is to be written, a trigger set runs here or pulls are to be judged, and otherwise nothing of it is in the game.</summary>
     private void CaptureLines() {
-        var write = config.WriteLog || config.LogNeeded();
+        var write = config.WriteLog;
         if (!write) file = null;
         else file ??= new LogFileSink(LogFolders.OurFolder(PluginInterface.GetPluginConfigDirectory()));
         var triggers = callouts?.Sink;

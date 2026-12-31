@@ -43,6 +43,8 @@
     <EmbeddedResource Include="../NativeMeter/Analysis/enrage.json" LogicalName="Analysis.enrage.json" />
     <!-- What starts and stops the meter in PF Analysis. MeterHostTests.cs has stand-ins for everything around it. -->
     <Compile Include="../../Core/MeterHost.cs" Link="Linked/MeterHost.cs" />
+    <Compile Include="../../Core/MeterPlan.cs" Link="Linked/MeterPlan.cs" />
+    <Compile Include="../../Core/Spring.cs" Link="Linked/Spring.cs" />
     <Compile Include="../NativeMeter/Configuration.cs" Link="Linked/Configuration.cs" />
   </ItemGroup>
 </Project>

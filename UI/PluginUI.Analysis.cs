@@ -78,7 +78,7 @@ namespace PfPresets
             if (outside)
             {
                 analysisMine = fightOutside!.Reports.Cast<PullReport?>().ToArray();
-                analysisPulls = fightWho.Length == 0 ? analysisMine : new[] { fightOutside.Others.FirstOrDefault(r => r.Who == fightWho) };
+                analysisPulls = fightWho.Length == 0 ? analysisMine : fightOutside.Others.Select(there => there.FirstOrDefault(r => r.Who == fightWho)).ToArray();
             }
             else analysisMine = run.Pulls.Select(pull => reports
                 .Select(r => (Report: r, Shared: Math.Min(r.EndUtc.Ticks, pull.StartUtc.AddSeconds(pull.Seconds).Ticks) - Math.Max(r.StartUtc.Ticks, pull.StartUtc.Ticks)))
@@ -124,7 +124,7 @@ namespace PfPresets
         }
 
         private string NoReport() => fightWho.Length == 0 ? "This pull was too short to say anything about."
-            : analysisParty is { IsCompleted: false } ? "Reading..." : $"There is nothing about {fightWho} in this pull.";
+            : analysisParty is { IsCompleted: false } || TeamReading ? "Reading..." : TeamError is { Length: > 0 } why ? why : $"There is nothing about {fightWho} in this pull.";
 
         // ── Fights from before ────────────────────────────────────
 
@@ -136,7 +136,7 @@ namespace PfPresets
         /// </summary>
         private void JudgeOldFights(FfLogs fflogs)
         {
-            if (!config.MeterAnalyse || Meter?.OldPulls is not { Reading: null } old || Meter.Reports is not { Written.IsCompleted: true } || Meter.Logs?.Progress != null
+            if (Meter?.OldPulls is not { Reading: null } old || Meter.Reports is not { Written.IsCompleted: true } || Meter.Logs?.Progress != null
                 || Fights!.Fighting || DateTime.UtcNow < oldFightsNext)
                 return;
             oldFightsNext = DateTime.UtcNow.AddSeconds(0.25);

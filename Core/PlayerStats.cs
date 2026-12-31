@@ -60,7 +60,10 @@ namespace PfPresets
     }
 
     /// <summary>A pull out of somebody's logs, judged like one of the player's own.</summary>
-    internal sealed record SavedPull(PullReport Report, uint Territory, bool Cleared, int Players, string Link);
+    internal sealed record SavedPull(PullReport Report, uint Territory, bool Cleared, int Players, int Level, string Code, int Fight)
+    {
+        public string Link => $"https://www.fflogs.com/reports/{Code}#fight={Fight}";
+    }
 
     /// <summary>
     /// What the server has saved of how somebody does. It is the same for everybody who looks, and it is read from FFLogs again
@@ -185,7 +188,7 @@ namespace PfPresets
             {
                 var pull = new OtherPull(f.J, f.S, f.X) { Level = levelOf(f.Z), Won = f.K, Phases = new[] { new BossPhase(string.Empty, 0, f.S, 0, 1) } };
                 if (meter.ReportOf(pull, f.Z, DateTimeOffset.FromUnixTimeMilliseconds(f.At).UtcDateTime) is { } report)
-                    judged.Add(new SavedPull(report with { Party = new[] { new PartyMark(who.Name, f.J, report.Uptime, who.World) } }, f.Z, f.K, f.N, $"https://www.fflogs.com/reports/{f.C}#fight={f.F}"));
+                    judged.Add(new SavedPull(report with { Party = new[] { new PartyMark(who.Name, f.J, report.Uptime, who.World) } }, f.Z, f.K, f.N, pull.Level, f.C, f.F));
             }
             return judged.OrderBy(p => p.Report.StartUtc).ToList();
         }

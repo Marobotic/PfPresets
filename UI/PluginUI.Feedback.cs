@@ -72,7 +72,6 @@ namespace PfPresets
         private volatile bool feedbackJustSent;
         private volatile string feedbackStatus = string.Empty;
 
-        private float fbSwitchT = 1f;
         private DateTime fbSheetOpenedAt;
         private DateTime? fbToastAt;
 
@@ -323,34 +322,15 @@ namespace PfPresets
                     Fit("Include my character name", width - FbPad * 3f - FbSwitchW));
             }
 
-            DrawFbSwitch(dl, new Vector2(max.X - FbPad - FbSwitchW, cy2 - FbSwitchH * 0.5f), feedbackIncludeName, ref fbSwitchT);
+            DrawFbSwitch(dl, new Vector2(max.X - FbPad - FbSwitchW, cy2 - FbSwitchH * 0.5f), feedbackIncludeName, "##FeedbackName");
 
             ImGui.SetCursorScreenPos(new Vector2(left, max.Y));
             ImGui.Dummy(new Vector2(width, 0));
         }
 
-        /// <summary>The iOS switch: a pill track, a white knob sliding across with a little overshoot.</summary>
-        private static void DrawFbSwitch(ImDrawListPtr dl, Vector2 min, bool on, ref float fbSwitchT)
-        {
-            float target = on ? 1f : 0f;
-            float step = ImGui.GetIO().DeltaTime / 0.25f;
-            fbSwitchT = fbSwitchT < target ? MathF.Min(target, fbSwitchT + step) : MathF.Max(target, fbSwitchT - step);
-
-            // cubic-bezier(0.34, 1.56, 0.64, 1) - an ease-out-back, mirrored when turning off.
-            static float Back(float x) => 1f + 2.70158f * MathF.Pow(x - 1f, 3f) + 1.70158f * MathF.Pow(x - 1f, 2f);
-            float eased = on ? Back(fbSwitchT) : 1f - Back(1f - fbSwitchT);
-
-            Vector4 track = Vector4.Lerp(FbNeutral700, FbBlue, Math.Clamp(fbSwitchT, 0f, 1f));
-            dl.AddRectFilled(min, min + new Vector2(FbSwitchW, FbSwitchH),
-                ImGui.ColorConvertFloat4ToU32(track), FbSwitchH * 0.5f);
-
-            const float inset = (FbSwitchH - FbKnob) * 0.5f;
-            float travel = FbSwitchW - FbKnob - inset * 2f;
-            var knobCentre = min + new Vector2(inset + FbKnob * 0.5f + travel * eased, FbSwitchH * 0.5f);
-            dl.AddCircleFilled(knobCentre + new Vector2(0, 1.5f), FbKnob * 0.5f + 0.5f,
-                ImGui.ColorConvertFloat4ToU32(new Vector4(0, 0, 0, 0.25f)), 24); // shadow-md
-            dl.AddCircleFilled(knobCentre, FbKnob * 0.5f, ImGui.ColorConvertFloat4ToU32(FbWhite), 24);
-        }
+        /// <summary>The iOS switch: a pill track and a white knob.</summary>
+        private static void DrawFbSwitch(ImDrawListPtr dl, Vector2 min, bool on, string id)
+            => DrawSwitch(dl, ImGui.GetID(id), min, new Vector2(FbSwitchW, FbSwitchH), FbKnob, on, FbNeutral700, FbBlue, FbWhite, FbWhite, shadow: true);
 
         /// <summary>Full width, rounded-2xl, ios-blue with its glow; "Send" and a paper plane.</summary>
         private void DrawFbSendButton(ImDrawListPtr dl, float left, float width)
@@ -368,14 +348,8 @@ namespace PfPresets
 
             float alpha = disabled ? 0.5f : 1f;
 
-            // active:scale-[0.98]
             Vector2 bMin = min, bMax = min + size;
-            if (held)
-            {
-                Vector2 inset = size * 0.01f;
-                bMin += inset;
-                bMax -= inset;
-            }
+            int drawn = Motion.Mark(dl);
 
             // shadow-lg shadow-blue-500/25
             for (int i = 1; i <= 4; i++)
@@ -396,11 +370,13 @@ namespace PfPresets
             const float icon = FbGlyph, gap = 7f; // w-4, space-x-2
             Vector2 centre = (bMin + bMax) * 0.5f;
             float x = centre.X - (ts.X + gap + icon) * 0.5f;
+            int words = Motion.Mark(dl);
             using (UiBodyFont.Push())
                 dl.AddText(new Vector2(x, centre.Y - ts.Y * 0.5f),
                     ImGui.ColorConvertFloat4ToU32(FbWhite with { W = alpha }), label);
             DrawGlyphAtOn(dl, FontAwesomeIcon.PaperPlane, new Vector2(x + ts.X + gap, centre.Y - icon * 0.5f),
                 icon, FbWhite with { W = alpha }, UiIconSmall);
+            Motion.Press(dl, ImGui.GetID("##FeedbackSend"), drawn, words, min, size, held, leans: !disabled);
 
             if (clicked)
                 SendFeedback();

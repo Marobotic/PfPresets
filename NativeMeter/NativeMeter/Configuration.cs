@@ -7,6 +7,9 @@ namespace NativeMeter;
 /// IPluginConfiguration again: Dalamud would save it over that file.
 /// </summary>
 public sealed class Configuration(string toggleHotkey, Action<string> save) {
+    /// <summary>Has a window, numbers in the party list, an info bar entry, a hotkey, commands and triggers. Off, it only keeps and grades the fights.</summary>
+    public bool OnScreen { get; init; } = true;
+
     /// <summary>What a right-click on somebody in the window does, with their name.</summary>
     public Action<string>? NameMenu { get; init; }
 
@@ -21,9 +24,6 @@ public sealed class Configuration(string toggleHotkey, Action<string> save) {
 
     /// <summary>Write a log of our own, in ACT's format.</summary>
     public bool WriteLog { get; set; }
-
-    /// <summary>Write one now although that is off: a run is going up live, and nobody else writes a log of it.</summary>
-    public Func<bool> LogNeeded { get; init; } = () => false;
 
     /// <summary>Say after every pull what went wrong in it, and how much of it was spent casting.</summary>
     public bool Analyse { get; set; }

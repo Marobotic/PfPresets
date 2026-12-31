@@ -34,17 +34,6 @@ namespace PfPresets
         /// <summary>An ultimate, say: every pull begins with the same boss, and some came to the next one. In a dungeon each pull is somebody else.</summary>
         private bool HasPhases => analysisMine.Any(r => r?.Phases.Count > 1) && analysisMine.Where(r => r?.Phases.Count > 0).Select(r => r!.Phases[0].Name).Distinct().Count() == 1;
 
-        /// <summary>For under a bar: how far it came, or who it was where they differ. Empty when there is no room for that.</summary>
-        private string BarSays(FightRun run, int pull, bool same, float room)
-        {
-            string left = LeftOf(run, pull) is { Length: > 5 } l ? l[..^5] : string.Empty, name = BossOf(run, pull);
-            if (HasPhases && pull < analysisMine.Length && analysisMine[pull] is { Phases.Count: > 0 } report)
-                return $"P{report.Phases.Count} {left}".Trim();
-            if (same)
-                return left;
-            return ImGui.CalcTextSize(name).X <= room ? name : name.Split(' ')[0] is var first && ImGui.CalcTextSize(first).X <= room ? first : string.Empty;
-        }
-
         /// <summary>"49% left" of a pull that was lost.</summary>
         private string LeftOf(FightRun run, int pull) => run.Pulls[pull].Result is not ("Cleared" or "Killed")
             && pull < analysisMine.Length && analysisMine[pull] is { Phases: { Count: > 0 } phases } && phases[^1].Hp > 0
@@ -72,7 +61,7 @@ namespace PfPresets
         private float DrawBosses(FightRun run, Vector2 min, float width)
         {
             var bosses = Enumerable.Range(0, run.Pulls.Count).Select(i => (Name: BossOf(run, i), Pull: i)).Where(b => b.Name.Length > 0).GroupBy(b => b.Name).ToList();
-            // An ultimate's are picked on a player's page, and its bars say how far each pull came.
+            // An ultimate's are picked on a player's page, and its marks say how far each pull came.
             if (bosses.Count < 2 || HasPhases)
                 return 0f;
             var chips = new List<(string Name, string Label)> { (string.Empty, "All") };
@@ -93,13 +82,35 @@ namespace PfPresets
                     foreach (var (name, label) in chips)
                         if (IosMenuCheckItem(label, name == fightBoss))
                             PickBoss(run, name);
-                    EndPillMenu();
+                    EndIosMenu();
                 }
                 return BossRowH + 12f;
             }
 
             var dl = ImGui.GetWindowDrawList();
             float x = min.X;
+            using (UiPlainFont.Push())
+            {
+                // The one that is on slides, under the words of all of them.
+                float from = 0f;
+                foreach (var (name, label) in chips)
+                {
+                    float w = ImGui.CalcTextSize(label).X + padX * 2f;
+                    dl.AddRectFilled(min + new Vector2(from, 0f), min + new Vector2(from + w, BossRowH), ImGui.ColorConvertFloat4ToU32(RuleStrong), 10f);
+                    from += w + gap;
+                }
+                from = 0f;
+                foreach (var (name, label) in chips)
+                {
+                    float w = ImGui.CalcTextSize(label).X + padX * 2f;
+                    if (name == fightBoss)
+                    {
+                        var (low, high) = Motion.Glide(ImGui.GetID("##bosson"), from, from + w);
+                        dl.AddRectFilled(min + new Vector2(low, 0f), min + new Vector2(high, BossRowH), ImGui.ColorConvertFloat4ToU32(Accent), 10f);
+                    }
+                    from += w + gap;
+                }
+            }
             foreach (var (name, label) in chips)
                 using (UiPlainFont.Push())
                 {
@@ -111,7 +122,8 @@ namespace PfPresets
                     bool hot = ImGui.IsItemHovered(), on = name == fightBoss;
                     if (hot)
                         ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                    dl.AddRectFilled(new Vector2(x, min.Y), new Vector2(x, min.Y) + size, ImGui.ColorConvertFloat4ToU32(on ? Accent : hot ? BorderControl : RuleStrong), 10f);
+                    if (hot && !on)
+                        dl.AddRectFilled(new Vector2(x, min.Y), new Vector2(x, min.Y) + size, ImGui.ColorConvertFloat4ToU32(BorderControl), 10f);
                     dl.AddText(new Vector2(x + padX, min.Y + (BossRowH - ts.Y) * 0.5f), ImGui.ColorConvertFloat4ToU32(on ? White : OnPicture), label);
                     x += size.X + gap;
                 }
@@ -150,26 +162,12 @@ namespace PfPresets
             return pressed;
         }
 
-        /// <summary>When it returns true, <see cref="EndPillMenu"/> has to follow.</summary>
+        /// <summary>When it returns true, <see cref="EndIosMenu"/> has to follow.</summary>
         private bool BeginPillMenu(string id, Vector2 at)
         {
             ImGui.SetNextWindowPos(at);
             ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, 400f));
-            PushIosMenuStyle();
-            if (!ImGui.BeginPopup(id))
-            {
-                PopIosMenuStyle();
-                return false;
-            }
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
-            return true;
-        }
-
-        private static void EndPillMenu()
-        {
-            ImGui.PopStyleVar();
-            ImGui.EndPopup();
-            PopIosMenuStyle();
+            return BeginIosMenu(id);
         }
 
         // ── The enrage ────────────────────────────────────────────

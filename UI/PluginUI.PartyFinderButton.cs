@@ -150,7 +150,9 @@ namespace PfPresets
                         isMainWindowVisible = true;
                     }
 
+                    int words = Motion.Mark(ImGui.GetWindowDrawList());
                     DrawIconLabelCentered(LogoIcon, PfOpenButtonLabel, btnPos, size, JsOkText);
+                    Motion.Follow(ImGui.GetWindowDrawList(), words);
 
                     if (ImGui.IsItemHovered())
                         // The label names the plugin now, so the tooltip is where the job goes -

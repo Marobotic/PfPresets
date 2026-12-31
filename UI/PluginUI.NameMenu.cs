@@ -60,19 +60,17 @@ namespace PfPresets
                 | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove);
             if (nameMenuOpens)
                 ImGui.OpenPopup("##name");
-            PushIosMenuStyle();
-            if (open && ImGui.BeginPopup("##name"))
+            if (open && BeginIosMenu("##name", spaced: true))
             {
                 if (about.World.Length > 0)
                     DrawPlayerMenuItems(new CharacterIdentity(about.Name, about.World));
-                else if (ImGui.Selectable("  Find profile"))
+                else if (MenuWords("Find profile"))
                     FindProfile(about.Name);
-                ImGui.EndPopup();
+                EndIosMenu();
             }
             else if (!nameMenuOpens)
                 nameMenu = null;
             nameMenuOpens = false;
-            PopIosMenuStyle();
             ImGui.End();
         }
 

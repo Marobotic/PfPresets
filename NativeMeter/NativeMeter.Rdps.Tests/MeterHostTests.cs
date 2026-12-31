@@ -24,6 +24,12 @@ namespace NativeMeter.Rdps.Tests {
             Assert.Equal(expected, dalamud.Starts);
         }
 
+        /// <summary>It counts a start before the start is through, and stops on another thread too.</summary>
+        private static async Task Until(Func<bool> there) {
+            for (int i = 0; i < 100 && !there(); i++) await Task.Delay(50);
+            Assert.True(there());
+        }
+
         [Fact]
         public async Task AfterAFailedStartOnlyTheSwitchOrTheOldPluginLeavingTriesAgain() {
             dalamud.Starting = Broken;
@@ -84,10 +90,50 @@ namespace NativeMeter.Rdps.Tests {
             await StartsStayAt(1);
             Assert.Equal((false, ""), (seen!.UseLog, seen.LogFolder));
 
-            (config.MeterUseLog, config.MeterLogFolder, config.MeterWriteLog) = (true, "D:\\logs", true);
+            (config.MeterUseLog, config.MeterLogFolder) = (true, "D:\\logs");
             host.Apply();
             await StartsStayAt(1);
-            Assert.Equal((true, "D:\\logs", true), (seen.UseLog, seen.LogFolder, seen.WriteLog));
+            Assert.Equal((true, "D:\\logs", false), (seen.UseLog, seen.LogFolder, seen.WriteLog));
+
+            config.MeterChoice = MeterChoice.Native;
+            host.Apply();
+            await StartsStayAt(1);
+            Assert.Equal((false, true), (seen.UseLog, seen.WriteLog));
+        }
+
+        /// <summary>For ACT only there is nothing on screen, so the old plugin may stay; the grades are made all the same.</summary>
+        [Fact]
+        public async Task WithActOnlyTheGradesRunOutOfSight() {
+            NativeMeter.Configuration? seen = null;
+            dalamud.Starting = meter => seen = meter.Config;
+            dalamud.OldPluginLoaded = true;
+            config.MeterChoice = MeterChoice.Act;
+            host.Start();
+            await StartsStayAt(1);
+            Assert.Equal((false, true, false, true), (seen!.OnScreen, seen.UseLog, seen.WriteLog, seen.Analyse));
+            await Until(() => host.Running && !host.OnScreen && dalamud.OldPluginLoaded);
+
+            // Its window and the rest are made when it starts.
+            config.MeterChoice = MeterChoice.Both;
+            host.Apply();
+            await StartsStayAt(2);
+            await Until(() => host.OnScreen && !dalamud.OldPluginLoaded && !seen!.WriteLog);
+
+            (config.MeterChoice, config.BattleHistory) = (MeterChoice.Act, false);
+            host.Apply();
+            await StartsStayAt(2);
+            await Until(() => !host.Running);
+        }
+
+        [Fact]
+        public void OnlyNativeMeterOnlyWritesALog() {
+            foreach (var history in (bool[])[true, false])
+                foreach (var numbers in (bool[])[true, false]) {
+                    Assert.False(MeterPlan.Of(MeterChoice.Act, history, numbers).WriteLog);
+                    Assert.False(MeterPlan.Of(MeterChoice.Both, history, numbers).WriteLog);
+                    Assert.True(MeterPlan.Of(MeterChoice.Native, history, numbers).WriteLog);
+                    foreach (var choice in Enum.GetValues<MeterChoice>()) Assert.Equal(history, MeterPlan.Of(choice, history, numbers).Grades);
+                }
         }
 
         [Fact]
@@ -163,10 +209,10 @@ namespace Dalamud.Plugin.Services {
 
 namespace PfPresets {
     public sealed class Configuration {
-        public bool MeterEnabled = true, MeterImported = true;
+        public bool MeterImported = true;
         public string MeterHotkey = "", MeterLogFolder = "";
-        public bool MeterUseLog, MeterWriteLog;
-        public bool MeterAnalyse { get; set; }
+        public bool MeterUseLog, BattleHistory = true;
+        public MeterChoice MeterChoice = MeterChoice.Both;
         public void Save() { }
     }
 }
@@ -176,7 +222,6 @@ namespace NativeMeter.Logs {
 
     public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string ownFolder, IPluginLog log) : IAsyncDisposable {
         public Func<bool> CanWriteLog { get; init; } = () => false;
-        public bool NeedsOurLog => false;
         public object[] Given => [logFolder, pluginConfigs, ownFolder, log];
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

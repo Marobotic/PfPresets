@@ -697,6 +697,16 @@ namespace PfPresets
         private const float ButtonHeight = 36f;
         private const float ButtonPadX = 14f;
 
+        /// <summary>A button in the style that is on, which gives when it is pressed. See <see cref="Motion.Press"/>.</summary>
+        private static bool PressButton(string label, Vector2 size, bool leans = false)
+        {
+            var dl = ImGui.GetWindowDrawList();
+            int drawn = Motion.Mark(dl);
+            bool clicked = ImGui.Button(label, size);
+            Motion.Press(dl, ImGui.GetID(label), drawn, drawn, ImGui.GetItemRectMin(), ImGui.GetItemRectSize(), ImGui.IsItemActive(), leans);
+            return clicked;
+        }
+
         /// <summary>The one filled button on a surface: accent fill, ground-coloured text, square.</summary>
         private static bool DrawPrimaryButton(string label, Vector2 size)
         {
@@ -707,7 +717,7 @@ namespace PfPresets
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Radius.Control);
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,
                 new Vector2(ButtonPadX, ImGui.GetStyle().FramePadding.Y));
-            bool clicked = ImGui.Button(label, size);
+            bool clicked = PressButton(label, size, leans: true);
             ImGui.PopStyleVar();
             ImGui.PopStyleVar();
             ImGui.PopStyleColor(4);
@@ -731,7 +741,7 @@ namespace PfPresets
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Radius.Control);
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,
                 new Vector2(ButtonPadX, ImGui.GetStyle().FramePadding.Y));
-            bool clicked = ImGui.Button(label, size);
+            bool clicked = PressButton(label, size);
             ImGui.PopStyleVar(2);
             ImGui.PopStyleColor(4);
             return clicked;
@@ -889,7 +899,10 @@ namespace PfPresets
                 ImGui.EndDisabled();
 
             Vector4 ink = style == ActionStyle.Primary ? OnAccent : Ink;
+            var dl = ImGui.GetWindowDrawList();
+            int words = Motion.Mark(dl);
             DrawIconLabelCentered(icon, label, at, size, ink, enabled ? 1f : 0.5f, UiIconSmall);
+            Motion.Follow(dl, words);
 
             return clicked && enabled;
         }
@@ -912,7 +925,7 @@ namespace PfPresets
             ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,
                 new Vector2(ButtonPadX, ImGui.GetStyle().FramePadding.Y));
-            bool clicked = ImGui.Button(label, size);
+            bool clicked = PressButton(label, size);
             ImGui.PopStyleVar();
             ImGui.PopStyleVar(2);
             ImGui.PopStyleColor(5);
@@ -936,7 +949,7 @@ namespace PfPresets
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Radius.Control);
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,
                 new Vector2(ButtonPadX, ImGui.GetStyle().FramePadding.Y));
-            bool clicked = ImGui.Button(label, size);
+            bool clicked = PressButton(label, size);
             ImGui.PopStyleVar(2);
             ImGui.PopStyleColor(4);
             return clicked;
@@ -958,7 +971,7 @@ namespace PfPresets
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Radius.Control);
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,
                 new Vector2(ButtonPadX, ImGui.GetStyle().FramePadding.Y));
-            bool clicked = ImGui.Button(label, size);
+            bool clicked = PressButton(label, size);
             ImGui.PopStyleVar(2);
             ImGui.PopStyleColor(4);
             return clicked;
@@ -1053,9 +1066,7 @@ namespace PfPresets
                 128, flags) || cleared;
 
             // focus:ring-2 ring-ios-blue - the accent, while you are typing in it.
-            if (ImGui.IsItemActive())
-                dl.AddRect(origin - new Vector2(1f), origin + new Vector2(width, height) + new Vector2(1f),
-                    ImGui.ColorConvertFloat4ToU32(Accent), Radius.Control + 1f, ImDrawFlags.None, 2f);
+            DrawFocusRing(dl, ImGui.GetID($"##{id}ring"), origin, origin + new Vector2(width, height), Radius.Control);
 
             ImGui.PopStyleVar();
             ImGui.PopStyleColor(5);
@@ -1546,7 +1557,7 @@ namespace PfPresets
         /// </summary>
         private static bool DrawSquareToggle(string id, ref bool value)
         {
-            const float trackW = 36f, trackH = 20f, knob = 16f, inset = 2f;
+            const float trackW = 36f, trackH = 20f, knob = 16f;
 
             float lineHeight = ImGui.GetTextLineHeight();
             Vector2 origin = ImGui.GetCursorScreenPos();
@@ -1561,24 +1572,12 @@ namespace PfPresets
             float top = origin.Y + (height - trackH) * 0.5f;
             var dl = ImGui.GetWindowDrawList();
 
-            Vector4 track = value ? Accent : ColorFromHex("#39393d");
-            if (hot)
-                track = value ? AccentHover : Raised;
-
-            dl.AddRectFilled(new Vector2(origin.X, top), new Vector2(origin.X + trackW, top + trackH),
-                ImGui.ColorConvertFloat4ToU32(track), Radius.Pill);
+            DrawSwitch(dl, ImGui.GetID($"##toggle{id}"), new Vector2(origin.X, top), new Vector2(trackW, trackH), knob, value,
+                hot ? Raised : ColorFromHex("#39393d"), hot ? AccentHover : Accent, Dim, OnAccent);
 
             if (!value)
                 dl.AddRect(new Vector2(origin.X, top), new Vector2(origin.X + trackW, top + trackH),
                     ImGui.ColorConvertFloat4ToU32(BorderControl), Radius.Pill, ImDrawFlags.None, 1f);
-
-            // A true circle, not a rounded square. AddCircleFilled rather than a rect with a large
-            // radius: ImGui's rounded rect approximates each corner with a fixed number of segments,
-            // and at 16px across that reads as an octagon.
-            float knobX = value ? origin.X + trackW - knob - inset : origin.X + inset;
-            float knobY = top + (trackH - knob) * 0.5f;
-            dl.AddCircleFilled(new Vector2(knobX + knob * 0.5f, knobY + knob * 0.5f), knob * 0.5f,
-                ImGui.ColorConvertFloat4ToU32(value ? OnAccent : Dim));
 
             return clicked;
         }

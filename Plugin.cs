@@ -412,6 +412,17 @@ namespace PfPresets
                 return;
             }
 
+#if PFP_RATINGS
+            // What a new player sees, on a computer that has everything already: see PluginUI.Preview.cs.
+            // "onboarding noclippy" and "onboarding xivalexander" also pretend that one of those was found.
+            string shown = args.Trim();
+            if (shown.StartsWith("onboarding", StringComparison.OrdinalIgnoreCase) || shown.Equals("archon", StringComparison.OrdinalIgnoreCase))
+            {
+                chatGui.Print($"[PF Analysis] {(shown.Equals("archon", StringComparison.OrdinalIgnoreCase) ? this.ui.PreviewArchon() : this.ui.PreviewOnboarding(shown))}");
+                return;
+            }
+#endif
+
             // "/pfpdebug overlay" reports the coordinates the two buttons drawn over the game's own
             // windows are placed from. Whether the game's client area starts at the desktop origin
             // decides whether those two spaces agree, and that is a property of the machine rather

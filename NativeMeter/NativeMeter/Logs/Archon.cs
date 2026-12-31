@@ -43,7 +43,15 @@ public static class Archon {
         ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
         : Path.Combine(Home(), ".config");
 
-    private static string? FindInstalled() {
+    /// <summary>The name of the one that is installed from here, of its program and of its folder in the settings.</summary>
+    public const string Lite = "Archon App Lite";
+
+    /// <summary>Lite before the full one, when both are there: it is the one all of this was made with.</summary>
+    private static string? FindInstalled() => Installed().OrderByDescending(IsLite).FirstOrDefault();
+
+    public static bool IsLite(string program) => Path.GetFileNameWithoutExtension(program) == Lite;
+
+    private static IEnumerable<string> Installed() {
         foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine }) {
             foreach (var place in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" }) {
                 using var installed = root.OpenSubKey(place);
@@ -51,11 +59,10 @@ public static class Archon {
                     using var entry = installed!.OpenSubKey(name);
                     if (entry?.GetValue("DisplayName") is not string title || !title.StartsWith("Archon", StringComparison.OrdinalIgnoreCase)) continue;
                     var program = ProgramsOf(entry.GetValue("DisplayIcon") as string ?? "", entry.GetValue("UninstallString") as string ?? "").FirstOrDefault(File.Exists);
-                    if (program is not null) return program;
+                    if (program is not null) yield return program;
                 }
             }
         }
-        return null;
     }
 
     /// <summary>The program an entry of Windows' list is about. Its icon is given as "program,0", and beside it is "Uninstall program".</summary>

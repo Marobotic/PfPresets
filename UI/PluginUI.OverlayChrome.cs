@@ -22,7 +22,7 @@ namespace PfPresets
 
         /// <summary>
         /// A full iOS button with a glyph before its label: the accent with a soft glow when it is
-        /// the primary action, the glass grey otherwise; a small press; dimmed when disabled.
+        /// the primary action, the glass grey otherwise; dimmed when disabled.
         /// </summary>
         private bool DrawIosButton(string label, string id, FontAwesomeIcon icon, Vector2 size, bool primary,
             bool enabled = true)
@@ -37,11 +37,7 @@ namespace PfPresets
 
             float alpha = enabled ? 1f : 0.45f;
             Vector2 bMin = min, bMax = min + size;
-            if (held)
-            {
-                bMin += size * 0.01f;
-                bMax -= size * 0.01f;
-            }
+            int drawn = Motion.Mark(dl);
 
             if (primary)
             {
@@ -57,7 +53,9 @@ namespace PfPresets
             }
 
             Vector4 ink = primary || hot ? new Vector4(1, 1, 1, alpha) : PfSlate300 with { W = alpha };
+            int words = Motion.Mark(dl);
             DrawIconLabelCentered(icon, label, bMin, bMax - bMin, ink, 1f, UiIconSmall);
+            Motion.Press(dl, ImGui.GetID(id), drawn, words, min, size, held, leans: primary && enabled);
             return clicked;
         }
 
@@ -83,13 +81,21 @@ namespace PfPresets
             bool changed = ImGui.InputTextMultiline(id, ref text, capacity, size - new Vector2(pad * 2f), flags);
             PopFbBareInput();
 
-            if (ImGui.IsItemActive())
-                dl.AddRect(min - new Vector2(1f), max + new Vector2(1f), ImGui.ColorConvertFloat4ToU32(Accent),
-                    Radius.Card + 1f, ImDrawFlags.None, 2f);
+            DrawFocusRing(dl, ImGui.GetID(id), min, max, Radius.Card);
 
             ImGui.SetCursorScreenPos(new Vector2(min.X, max.Y));
             ImGui.Dummy(new Vector2(size.X, 0f));
             return changed;
+        }
+
+        /// <summary>The accent round the field of the last item while somebody writes in it. It closes in on it.</summary>
+        private static void DrawFocusRing(ImDrawListPtr dl, uint id, Vector2 min, Vector2 max, float radius)
+        {
+            float on = Motion.To(id, 0, ImGui.IsItemActive() ? 1f : 0f, 500f, 40f);
+            if (on < 0.01f)
+                return;
+            var grow = new Vector2(1f + (1f - on) * 4f);
+            dl.AddRect(min - grow, max + grow, ImGui.ColorConvertFloat4ToU32(Accent with { W = MathF.Min(1f, on) }), radius + grow.X, ImDrawFlags.None, 2f);
         }
 
         /// <summary>A tinted note - the colour at 12% behind, 25% round it, the words in it.</summary>
@@ -205,8 +211,33 @@ namespace PfPresets
 
         // ── Settings rows ─────────────────────────────────────────
 
-        /// <summary>Each switch's position through its slide, by id.</summary>
-        private readonly System.Collections.Generic.Dictionary<string, float> switchAnim = new();
+        /// <summary>
+        /// A switch: a round track, and a knob that stretches towards where it goes and is flatter for as long as it is stretched.
+        /// Its place is on the way there too, so the track takes its colour as the knob gets there.
+        /// </summary>
+        private static void DrawSwitch(ImDrawListPtr dl, uint id, Vector2 min, Vector2 size, float knob, bool on,
+            Vector4 offTrack, Vector4 onTrack, Vector4 offKnob, Vector4 onKnob, bool shadow = false)
+        {
+            float inset = (size.Y - knob) * 0.5f, travel = size.X - knob - inset * 2f, left = on ? inset + travel : inset;
+            var (low, high) = Motion.Glide(id, left, left + knob);
+            low = MathF.Max(low, inset * 0.5f);
+            high = MathF.Max(low + knob, MathF.Min(high, size.X - inset * 0.5f));
+            float t = Math.Clamp(((low + high - knob) * 0.5f - inset) / travel, 0f, 1f);
+            dl.AddRectFilled(min, min + size, ImGui.ColorConvertFloat4ToU32(Vector4.Lerp(offTrack, onTrack, t)), size.Y * 0.5f);
+
+            float round = (knob - MathF.Min(knob * 0.14f, (high - low - knob) * 0.25f)) * 0.5f, y = min.Y + size.Y * 0.5f;
+            if (shadow)
+                Knob(1.5f, round + 0.5f, new Vector4(0, 0, 0, 0.25f));
+            Knob(0f, round, Vector4.Lerp(offKnob, onKnob, t));
+
+            // Two half circles. A box with round corners has too few points at this size and looks like an octagon.
+            void Knob(float down, float radius, Vector4 colour)
+            {
+                dl.PathArcTo(new Vector2(min.X + low + round, y + down), radius, MathF.PI * 0.5f, MathF.PI * 1.5f, 14);
+                dl.PathArcTo(new Vector2(min.X + high - round, y + down), radius, -MathF.PI * 0.5f, MathF.PI * 0.5f, 14);
+                dl.PathFillConvex(ImGui.ColorConvertFloat4ToU32(colour));
+            }
+        }
 
         /// <summary>A caption over a card, inset to the card's text - the Feedback tab's section
         /// headings.</summary>
@@ -259,9 +290,10 @@ namespace PfPresets
         {
             ImGui.PushStyleColor(ImGuiCol.PopupBg, ColorFromHex("#2c2c2e") with { W = 0.98f });
             ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(1, 1, 1, 0.1f));
-            ImGui.PushStyleColor(ImGuiCol.Header, new Vector4(1, 1, 1, 0.08f));
-            ImGui.PushStyleColor(ImGuiCol.HeaderHovered, new Vector4(1, 1, 1, 0.08f));
-            ImGui.PushStyleColor(ImGuiCol.HeaderActive, new Vector4(1, 1, 1, 0.12f));
+            // None of its own: one highlight slides between the rows, see BeginIosMenu.
+            ImGui.PushStyleColor(ImGuiCol.Header, Vector4.Zero);
+            ImGui.PushStyleColor(ImGuiCol.HeaderHovered, Vector4.Zero);
+            ImGui.PushStyleColor(ImGuiCol.HeaderActive, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.Separator, new Vector4(1, 1, 1, 0.08f));
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1, 1, 1, 1));
             ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, Radius.Card);
@@ -278,11 +310,79 @@ namespace PfPresets
             ImGui.PopStyleColor(7);
         }
 
+        /// <summary>Where the open menu was asked for, and the row under the pointer, from the top of the menu's content.</summary>
+        private static Vector2 menuFrom;
+        private static (float Top, float Bottom, bool Red)? menuHot;
+        private static float menuHeld;
+
+        /// <summary>
+        /// A menu. It grows out of the place that was pressed, and one highlight slides from row to row.
+        /// When it returns true, <see cref="EndIosMenu"/> has to follow.
+        /// </summary>
+        /// <param name="spaced">For rows that are only words, see <see cref="MenuWords"/>. The others have their room in them.</param>
+        private static bool BeginIosMenu(string popup, bool spaced = false)
+        {
+            PushIosMenuStyle();
+            if (!ImGui.BeginPopup(popup))
+            {
+                PopIosMenuStyle();
+                return false;
+            }
+            if (!spaced)
+                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
+            else
+                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6f, 10f));
+            if (ImGui.IsWindowAppearing())
+                (menuFrom, menuHot, menuHeld) = (ImGui.GetMousePos(), null, 0f);
+
+            // Under the rows, so it is where the pointer was a frame ago.
+            if (menuHot is { } hot)
+            {
+                Vector2 top = ImGui.GetCursorScreenPos();
+                var (low, high) = Motion.Glide(ImGui.GetID("##hot"), hot.Top, hot.Bottom);
+                ImGui.GetWindowDrawList().AddRectFilled(new Vector2(top.X, top.Y + low), new Vector2(top.X + ImGui.GetContentRegionAvail().X, top.Y + high),
+                    ImGui.ColorConvertFloat4ToU32(Vector4.Lerp(new Vector4(1, 1, 1, 0.08f), KoFi with { W = 0.15f }, Motion.To(ImGui.GetID("##hot"), 0, hot.Red ? 1f : 0f, 400f, 40f))), Radius.Small);
+            }
+            menuTop = ImGui.GetCursorScreenPos().Y;
+            menuHot = null;
+            return true;
+        }
+        private static float menuTop;
+
+        private static void EndIosMenu()
+        {
+            Vector2 min = ImGui.GetWindowPos(), max = min + ImGui.GetWindowSize();
+            float grown = Motion.To(ImGui.GetID("##grown"), 0, 1f, 460f, 27f, from: 0f);
+            // All of it, its ground too: that was drawn before anything in here.
+            Motion.Shape(ImGui.GetWindowDrawList(), 0, Vector2.Clamp(menuFrom, min, max), 0.72f + 0.28f * grown, grown * 2.2f);
+            ImGui.PopStyleVar();
+            ImGui.EndPopup();
+            PopIosMenuStyle();
+        }
+
+        /// <summary>The last item is a row of a menu: the highlight goes there when the pointer is on it.</summary>
+        private static bool MenuRowHot(bool red = false)
+        {
+            if (!ImGui.IsItemHovered())
+                return false;
+            menuHot = (ImGui.GetItemRectMin().Y - menuTop, ImGui.GetItemRectMax().Y - menuTop, red);
+            return true;
+        }
+
+        /// <summary>A row of a menu that is only words.</summary>
+        private static bool MenuWords(string label)
+        {
+            bool chosen = ImGui.Selectable($"  {label}");
+            MenuRowHot();
+            return chosen;
+        }
+
         /// <summary>
         /// One row of an iOS menu: a glyph and the label, 34px, a rounded highlight under the
         /// cursor; red for an action that destroys something. True when chosen - the popup closes.
         /// </summary>
-        private bool IosMenuItem(string label, FontAwesomeIcon icon, bool destructive = false)
+        /// <param name="hold">It has to be held until it is full. For what can't be undone, in place of a question.</param>
+        private bool IosMenuItem(string label, FontAwesomeIcon icon, bool destructive = false, bool hold = false)
         {
             const float rowH = 34f, glyph = 14f;
             var dl = ImGui.GetWindowDrawList();
@@ -290,17 +390,26 @@ namespace PfPresets
             float w = MathF.Max(170f, ImGui.GetContentRegionAvail().X);
 
             bool chosen = ImGui.InvisibleButton($"##menu{label}", new Vector2(w, rowH));
-            bool hot = ImGui.IsItemHovered();
-            if (hot)
-            {
+            if (MenuRowHot(destructive))
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                dl.AddRectFilled(min, min + new Vector2(w, rowH),
-                    ImGui.ColorConvertFloat4ToU32(destructive ? KoFi with { W = 0.15f } : new Vector4(1, 1, 1, 0.08f)), Radius.Small);
+            if (hold)
+            {
+                const float holds = 0.7f;
+                menuHeld = ImGui.IsItemActive() && ImGui.IsItemHovered() ? menuHeld + Motion.Seconds / holds : MathF.Max(0f, menuHeld - Motion.Seconds * 5f);
+                chosen = menuHeld >= 1f;
+                if (menuHeld > 0f)
+                {
+                    dl.PushClipRect(min, new Vector2(min.X + w * MathF.Min(1f, menuHeld), min.Y + rowH), true);
+                    dl.AddRectFilled(min, min + new Vector2(w, rowH), ImGui.ColorConvertFloat4ToU32(KoFi with { W = 0.4f }), Radius.Small);
+                    dl.PopClipRect();
+                }
             }
 
-            Vector4 ink = destructive ? KoFi : new Vector4(1, 1, 1, 1);
+            Vector4 ink = destructive ? KoFi : new Vector4(1, 1, 1, 1), sign = destructive ? KoFi : FbSlate400;
+            if (hold)
+                ink = sign = Vector4.Lerp(ink, new Vector4(1, 1, 1, 1), MathF.Min(1f, menuHeld * 3f));
             DrawGlyphAtOn(dl, icon, new Vector2(min.X + 8f, min.Y + (rowH - glyph) * 0.5f), glyph,
-                destructive ? KoFi : FbSlate400, UiIconSmall);
+                sign, UiIconSmall);
             using (UiBodyFont.Push())
             {
                 float lh = ImGui.GetTextLineHeight();
@@ -326,12 +435,8 @@ namespace PfPresets
             float w = MathF.Max(MathF.Max(190f, labelW + check + 26f), ImGui.GetContentRegionAvail().X);
 
             bool chosen = ImGui.InvisibleButton($"##menucheck{label}", new Vector2(w, rowH));
-            bool hot = ImGui.IsItemHovered();
-            if (hot)
-            {
+            if (MenuRowHot())
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                dl.AddRectFilled(min, min + new Vector2(w, rowH), ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.08f)), Radius.Small);
-            }
             if (selected)
                 DrawGlyphAtOn(dl, FontAwesomeIcon.Check, new Vector2(min.X + 8f, min.Y + (rowH - check) * 0.5f), check, Accent, UiIconSmall);
             using (UiBodyFont.Push())
@@ -375,15 +480,9 @@ namespace PfPresets
 
             if (value >= 0 && value < n)
             {
-                float target = value;
-                float at = segmentAnim.TryGetValue(id, out float v) ? v : target;
-                at += (target - at) * MathF.Min(1f, ImGui.GetIO().DeltaTime * 14f);
-                if (MathF.Abs(target - at) < 0.001f)
-                    at = target;
-                segmentAnim[id] = at;
-
-                var iMin = new Vector2(min.X + pad + segW * at, min.Y + pad);
-                var iMax = iMin + new Vector2(segW, height - pad * 2f);
+                var (low, high) = Motion.Glide(ImGui.GetID(id), pad + segW * value, pad + segW * (value + 1));
+                var iMin = new Vector2(min.X + MathF.Max(1f, low), min.Y + pad);
+                var iMax = new Vector2(min.X + MathF.Min(width - 1f, high), min.Y + height - pad);
                 dl.AddRectFilled(iMin + new Vector2(0, 1.5f), iMax + new Vector2(0, 1.5f),
                     ImGui.ColorConvertFloat4ToU32(new Vector4(0, 0, 0, 0.35f)), Radius.Control - 1f); // shadow-segmented
                 dl.AddRectFilled(iMin, iMax, ImGui.ColorConvertFloat4ToU32(FbBlue), Radius.Control - 1f);
@@ -456,8 +555,5 @@ namespace PfPresets
         private static readonly Vector4 FbSeparator = new(0.329f, 0.329f, 0.345f, 0.35f);
 
         private static readonly Vector4 FbBorder = new(1f, 1f, 1f, 0.05f);
-
-        /// <summary>Where each segmented picker's blue indicator is, sliding toward the choice.</summary>
-        private readonly Dictionary<string, float> segmentAnim = new();
     }
 }

@@ -660,25 +660,27 @@ namespace PfPresets
             float fieldX = winX + SearchBarInset;
 
             bool searching = searchQuery.Length > 0;
-            float fieldW = searching
-                ? width - SearchBarInset * 2f
-                : MathF.Max(120f, width - SearchBarInset * 2f - actionsW - gap);
+            float whole = width - SearchBarInset * 2f, beside = MathF.Max(120f, whole - actionsW - gap);
+            float open = Motion.To(ImGui.GetID("##searching"), 0, searching ? 1f : 0f, 260f, 25f);
+            float fieldW = MathF.Min(whole, beside + (whole - beside) * open);
 
             ImGui.SetCursorScreenPos(new Vector2(fieldX, controlY));
             DrawSearchFieldClearable("SearchPresets", "Search presets", ref searchQuery, fieldW,
                 out _, controlH);
 
-            if (searching)
+            // They are gone before the field is over them.
+            float shown = 1f - open * 6f;
+            if (searching && shown <= 0f)
             {
                 ImGui.SetCursorScreenPos(new Vector2(winX, origin.Y + barHeight));
                 return;
             }
 
             // Both actions are meaningless while the editor owns the preset being edited.
-            bool editingInProgress = isEditorWindowVisible;
+            bool editingInProgress = isEditorWindowVisible, off = editingInProgress || searching;
 
             var dl = ImGui.GetWindowDrawList();
-            float alpha = editingInProgress ? 0.45f : 1f;
+            float alpha = (editingInProgress ? 0.45f : 1f) * Math.Clamp(shown, 0f, 1f);
 
             // New preset - the dashboard mockup's white button: black text, rounded-xl, a soft
             // shadow, a little press. The one bright thing on the row, because it is the one
@@ -688,23 +690,21 @@ namespace PfPresets
             ImGui.SetCursorScreenPos(newPos);
             bool createClicked = ImGui.InvisibleButton("##CreatePreset", newSize);
             bool createHovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled);
-            bool createHeld = ImGui.IsItemActive() && !editingInProgress;
+            bool createHeld = ImGui.IsItemActive() && !off;
             {
                 Vector2 bMin = newPos, bMax = newPos + newSize;
-                if (createHeld)
-                {
-                    bMin += newSize * 0.025f;
-                    bMax -= newSize * 0.025f;
-                }
+                int drawn = Motion.Mark(dl);
                 for (int i = 1; i <= 3; i++)
                     dl.AddRectFilled(bMin + new Vector2(-i, 3f - i * 0.5f), bMax + new Vector2(i, 2f + i),
                         ImGui.ColorConvertFloat4ToU32(new Vector4(0, 0, 0, 0.12f * alpha)), Radius.Control + i);
-                Vector4 fill = createHovered && !editingInProgress ? ColorFromHex("#e2e8f0") : new Vector4(1, 1, 1, 1);
+                Vector4 fill = createHovered && !off ? ColorFromHex("#e2e8f0") : new Vector4(1, 1, 1, 1);
                 dl.AddRectFilled(bMin, bMax, ImGui.ColorConvertFloat4ToU32(fill with { W = alpha }), Radius.Control);
+                int words = Motion.Mark(dl);
                 DrawIconLabelLeft(FontAwesomeIcon.Plus, newLabel, bMin, bMax - bMin,
                     new Vector4(0, 0, 0, alpha), NewPresetPadX, UiIconSmall);
+                Motion.Press(dl, ImGui.GetID("##CreatePreset"), drawn, words, newPos, newSize, createHeld, leans: !off);
             }
-            if (createClicked && !editingInProgress)
+            if (createClicked && !off)
             {
                 // Detached: it is not in the list, not counted and not on disk until Save is
                 // pressed. See Configuration.CreateDetachedPreset.
@@ -719,15 +719,11 @@ namespace PfPresets
             ImGui.SetCursorScreenPos(importPos);
             bool importClicked = ImGui.InvisibleButton("##ImportPreset", importSize);
             bool importHovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled);
-            bool importHeld = ImGui.IsItemActive() && !editingInProgress;
+            bool importHeld = ImGui.IsItemActive() && !off;
             {
-                bool lit = importHovered && !editingInProgress;
+                bool lit = importHovered && !off;
                 Vector2 bMin = importPos, bMax = importPos + importSize;
-                if (importHeld)
-                {
-                    bMin += importSize * 0.025f;
-                    bMax -= importSize * 0.025f;
-                }
+                int drawn = Motion.Mark(dl);
                 dl.AddRectFilled(bMin, bMax, ImGui.ColorConvertFloat4ToU32(
                     (lit ? new Vector4(1, 1, 1, 0.1f) : ColorFromHex("#1e1e22") with { W = 0.75f }) with { W = (lit ? 0.1f : 0.75f) * alpha }),
                     Radius.Control);
@@ -735,15 +731,16 @@ namespace PfPresets
                     Radius.Control, ImDrawFlags.None, 1f);
                 DrawIconLabelLeft(FontAwesomeIcon.FileImport, importLabel, bMin, bMax - bMin,
                     (lit ? new Vector4(1, 1, 1, 1) : PfSlate300) with { W = alpha }, ImportPadX, UiIconSmall);
+                Motion.Press(dl, ImGui.GetID("##ImportPreset"), drawn, drawn, importPos, importSize, importHeld, leans: false);
             }
-            if (importClicked && !editingInProgress)
+            if (importClicked && !off)
                 OpenShareImport();
-            if ((createHovered || importHovered) && !editingInProgress)
+            if ((createHovered || importHovered) && !off)
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
 
             if (editingInProgress && (createHovered || importHovered))
                 PaddedTooltip("Finish or close the current preset first.");
-            else if (importHovered)
+            else if (importHovered && !off)
                 PaddedTooltip("Import a preset from a share code.");
 
             // NO RULE UNDER IT. The toolbar sits on the ground with the cards below it, and the
@@ -1171,11 +1168,7 @@ namespace PfPresets
             bool applyHeld = ImGui.IsItemActive() && canRecruit;
 
             Vector2 aMin = applyPos, aMax = applyPos + applySize;
-            if (applyHeld)
-            {
-                aMin += applySize * 0.01f;
-                aMax -= applySize * 0.01f;
-            }
+            int drawn = Motion.Mark(dl);
 
             if (canRecruit)
             {
@@ -1213,8 +1206,10 @@ namespace PfPresets
             }
 
             Vector4 label = !canRecruit ? Faint : compWarn ? OnAccent : new Vector4(1, 1, 1, 1);
+            int words = Motion.Mark(dl);
             DrawIconLabelCentered(FontAwesomeIcon.Play, "Apply preset", aMin, aMax - aMin, label,
                 1f, UiIconSmall);
+            Motion.Press(dl, ImGui.GetID($"##apply_{preset.Id}"), drawn, words, applyPos, applySize, applyHeld, leans: canRecruit);
 
             float sx = left + applyW + smallGap;
 
@@ -1226,11 +1221,12 @@ namespace PfPresets
                 bool clicked = ImGui.InvisibleButton(id, new Vector2(small, small));
                 bool hot = ImGui.IsItemHovered();
                 bool held = ImGui.IsItemActive();
-                var bMin = held ? min + new Vector2(small * 0.025f) : min;
-                var bMax = held ? min + new Vector2(small * 0.975f) : min + new Vector2(small);
+                Vector2 bMin = min, bMax = min + new Vector2(small);
+                int drawn = Motion.Mark(dl);
                 dl.AddRectFilled(bMin, bMax, ImGui.ColorConvertFloat4ToU32(hot ? FbNeutral700 : FbNeutral800), Radius.Control);
                 dl.AddRect(bMin, bMax, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.1f)), Radius.Control, ImDrawFlags.None, 1f);
                 DrawGlyphAtOn(dl, icon, bMin, bMax.X - bMin.X, hot ? new Vector4(1, 1, 1, 1) : PfSlate300, UiIconSmall);
+                Motion.Press(dl, ImGui.GetID(id), drawn, drawn, min, new Vector2(small), held, leans: false);
                 if (hot)
                 {
                     ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
@@ -1249,29 +1245,19 @@ namespace PfPresets
                 ImGui.OpenPopup($"presetmenu_{preset.Id}");
 
             // The iOS menu: icons, roomy rows, a rounded card, Delete in red.
-            PushIosMenuStyle();
-            if (ImGui.BeginPopup($"presetmenu_{preset.Id}"))
+            if (BeginIosMenu($"presetmenu_{preset.Id}"))
             {
-                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(0, 0));
-
                 // Safe to mutate config.Presets here: DrawPresetList iterates a snapshot.
                 if (IosMenuItem("Duplicate", FontAwesomeIcon.Copy)) config.DuplicatePreset(preset.Id);
                 IosMenuSeparator();
                 if (IosMenuItem("Move up", FontAwesomeIcon.ArrowUp)) config.MovePresetUp(preset.Id);
                 if (IosMenuItem("Move down", FontAwesomeIcon.ArrowDown)) config.MovePresetDown(preset.Id);
                 IosMenuSeparator();
-                if (IosMenuItem("Delete", FontAwesomeIcon.TrashAlt, destructive: true))
-                {
-                    var doomed = preset;
-                    AskConfirm("Delete preset", $"Delete \"{doomed.Name}\"?", "Delete",
-                        () => config.DeletePreset(doomed.Id),
-                        detail: "This cannot be undone.");
-                }
+                if (IosMenuItem("Hold to delete", FontAwesomeIcon.TrashAlt, destructive: true, hold: true))
+                    config.DeletePreset(preset.Id);
 
-                ImGui.PopStyleVar();
-                ImGui.EndPopup();
+                EndIosMenu();
             }
-            PopIosMenuStyle();
         }
 
         /// <summary>
@@ -1927,7 +1913,7 @@ namespace PfPresets
                 "While you're recruiting as party leader, five seconds after a member leaves the "
                 + "listing is read back and any slot left locked to a single job is widened to "
                 + "that job's role - White Mage to regen healers, Viper to melee - so the freed "
-                + "seat is easier to fill. Omitted slots stay omitted, and if every slot already "
+                + "seat is easier to fill. Omitted slots aren't changed, and if every slot already "
                 + "asks for a role your listing is left up untouched.");
         }
 

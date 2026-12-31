@@ -52,6 +52,7 @@ namespace PfPresets
         public static Vector2 GetWindowSize() => U(Real.GetWindowSize());
         public static float GetWindowWidth() => U(Real.GetWindowWidth());
         public static float GetWindowHeight() => U(Real.GetWindowHeight());
+        public static bool IsWindowAppearing() => Real.IsWindowAppearing();
         public static bool IsWindowFocused() => Real.IsWindowFocused();
         public static bool IsWindowFocused(ImGuiFocusedFlags flags) => Real.IsWindowFocused(flags);
         public static bool IsWindowHovered() => Real.IsWindowHovered();
@@ -122,6 +123,7 @@ namespace PfPresets
         public static bool IsItemHovered() => Real.IsItemHovered();
         public static bool IsItemHovered(ImGuiHoveredFlags flags) => Real.IsItemHovered(flags);
         public static bool IsItemActive() => Real.IsItemActive();
+        public static uint GetID(ImU8String strId) => Real.GetID(strId);
         public static bool IsItemActivated() => Real.IsItemActivated();
         public static bool IsItemDeactivated() => Real.IsItemDeactivated();
         public static bool IsItemDeactivatedAfterEdit() => Real.IsItemDeactivatedAfterEdit();

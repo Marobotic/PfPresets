@@ -84,7 +84,7 @@ namespace PfPresets
             float left = MathF.Round(box.X + (OnbContentW - OnbNarrowW) * 0.5f);
 
             const string recommendedLine =
-                "Landscape, purple, notifications on, then a quick tour of what the plugin does.";
+                "Landscape, purple, notifications on. You only pick your damage meter, then a quick tour.";
             const string customLine =
                 "Pick your window, colour and notifications first, then the same tour.";
 
@@ -106,7 +106,7 @@ namespace PfPresets
             {
                 leadLh = ImGui.GetTextLineHeight() * 1.5f;
                 leadH = OnbWrap(
-                    "Presets, listing automation, clears and party progression. Two minutes to "
+                    "Presets, listing automation, clears, and your raids with grades. Two minutes to "
                     + "set up, or none at all.", OnbNarrowW).Count * leadLh;
             }
 
@@ -125,7 +125,7 @@ namespace PfPresets
             using (OnbLead.Push())
             {
                 y += OnbWrapped(dl,
-                    "Presets, listing automation, clears and party progression. Two minutes to "
+                    "Presets, listing automation, clears, and your raids with grades. Two minutes to "
                     + "set up, or none at all.",
                     new Vector2(left, y), OnbNarrowW, Dim, leadLh);
             }
@@ -234,6 +234,8 @@ namespace PfPresets
 #if PFP_RATINGS
             config.ClearAnnouncementsEnabled = true;
             config.ClearAnnouncementClickThrough = false;
+            config.BattleHistory = true;
+            Meter?.Apply();
 #endif
             config.Save();
 
@@ -814,17 +816,11 @@ namespace PfPresets
                 using (OnbTiny.Push())
                     OnbText(dl, new Vector2(at.X + 14f, at.Y + 32f), Faint, subtitle);
 
-                const float trackW = 42f, trackH = 25f, knob = 21f, inset = 2f;
+                const float trackW = 42f, trackH = 25f, knob = 21f;
                 var track = OnbSnap(new Vector2(max.X - 14f - trackW,
                     at.Y + (OnbToggleRowH - trackH) * 0.5f));
 
-                dl.AddRectFilled(track, track + new Vector2(trackW, trackH),
-                    ImGui.ColorConvertFloat4ToU32(value ? Accent : ColorFromHex("#3a3a3c")),
-                    Radius.Pill);
-
-                float knobX = value ? track.X + trackW - knob - inset : track.X + inset;
-                dl.AddCircleFilled(new Vector2(knobX + knob * 0.5f, track.Y + trackH * 0.5f),
-                    knob * 0.5f, ImGui.ColorConvertFloat4ToU32(Ink));
+                DrawSwitch(dl, ImGui.GetID($"{id}switch"), track, new Vector2(trackW, trackH), knob, value, ColorFromHex("#3a3a3c"), Accent, Ink, Ink);
             }
             finally
             {
@@ -1092,9 +1088,8 @@ namespace PfPresets
             //
             // Four of the five, deliberately. The real card draws a pill for a clear and nothing at
             // all for a fight with no clear on record, so a party that has the door boss down and is
-            // progging the rest is what a card in the middle of a tier actually looks like - and
-            // the heading's "4 / 5" carries the shape of what is left without asserting anything
-            // about it. Lindwurm is the one with no parse, which is a state the real card has and
+            // progging the rest is what a card in the middle of a tier actually looks like.
+            // Lindwurm is the one with no parse, which is a state the real card has and
             // the figure needs: a clear nobody logged is the neutral pill, not a seventh colour.
             (string Name, string Slug, double Percentile)[] savages =
             {
@@ -1169,28 +1164,27 @@ namespace PfPresets
                 ImGui.ColorConvertFloat4ToU32(RuleHair), 1f);
             ny += 12f;
 
-            OnbClearBand(dl, cardX, cardW, ny, "ultimate", "Ultimate", "3 / 7", ultimates);
-            OnbClearBand(dl, cardX, cardW, ny + bandOneH + 12f, "savage", "Current Savage tier",
-                "4 / 5", savages);
+            OnbClearBand(dl, cardX, cardW, ny, "ultimate", "Ultimates", ultimates);
+            OnbClearBand(dl, cardX, cardW, ny + bandOneH + 12f, "savage", "Savage", savages);
         }
 
         /// <summary>
-        /// One band of the profile card: a small-caps heading with a count on the right, and the
-        /// run of clear pills under it. Returns its height.
+        /// One band of the profile card: a heading, and the run of clear pills
+        /// under it. Returns its height.
         ///
         /// THE PILLS ARE DRAWN THE WAY THE REAL ONES ARE, not approximated. They take their fill
         /// from <see cref="ParseColor"/> at the percentile given, their ink from
-        /// <see cref="ReadableOn"/>, their mark from the fight's own totem, and their neutral
+        /// <see cref="ReadableOn"/>, their mark from the boss's own picture, and their neutral
         /// state from <see cref="NoParseFill"/> - so a purple parse here is the same purple a
         /// purple parse is everywhere else in the plugin. The first version carried hand-picked
         /// hexes lifted off the mockup, which meant the one figure introducing the parse brackets
         /// was the one place in the plugin that did not use them.
         /// </summary>
-        /// <param name="sectionKey">"ultimate" or "savage" - decides both the totem lookup and the
-        /// glyph a fight with no totem falls back to, exactly as the real pill does.</param>
+        /// <param name="sectionKey">"ultimate" or "savage" - decides the glyph a fight with no
+        /// picture falls back to, exactly as the real pill does.</param>
         /// <param name="clears">Name, slug, and percentile; NaN for a clear nobody logged.</param>
         private float OnbClearBand(ImDrawListPtr dl, float cardX, float cardW, float y,
-            string sectionKey, string heading, string count,
+            string sectionKey, string heading,
             (string Name, string Slug, double Percentile)[] clears)
         {
             float headH;
@@ -1198,9 +1192,7 @@ namespace PfPresets
             using (OnbTiny.Push())
             {
                 OnbText(dl, new Vector2(cardX + 14f, y), Dim, heading);
-                Vector2 cs = ImGui.CalcTextSize(count);
-                OnbText(dl, new Vector2(cardX + cardW - 14f - cs.X, y), Faint, count);
-                headH = cs.Y;
+                headH = ImGui.GetTextLineHeight();
             }
 
             float room = cardW - 28f;
@@ -1281,14 +1273,12 @@ namespace PfPresets
             return 7f * 2f + OnbPillMarkWidth(sectionKey, slug, lineH) + 5f + nameW + parseW;
         }
 
-        /// <summary>How wide the mark at the head of a pill is: a totem keeps its own aspect at the
-        /// pill's height, and anything without one falls back to the section's glyph.</summary>
+        /// <summary>How wide the mark at the head of a pill is: a picture fills its height, and
+        /// anything without one falls back to the section's glyph.</summary>
         private float OnbPillMarkWidth(string sectionKey, string slug, float lineH)
         {
-            var totem = FightTotem(sectionKey, slug, lineH + 4f);
-
-            if (totem != null && totem.Height > 0)
-                return MathF.Round((lineH + 4f) * totem.Width / totem.Height);
+            if (FightPicture(slug, lineH + 4f) != null)
+                return MathF.Round(lineH + 4f);
 
             using (UiIconSmall.Push())
                 return ImGui.CalcTextSize(SectionIcon(sectionKey).ToIconString()).X;
@@ -1315,21 +1305,17 @@ namespace PfPresets
             float height = lineH + 8f;
             float width = OnbClearPillWidth(sectionKey, name, slug, percentile);
 
-            // A totem keeps its own aspect at the pill's height rather than being squared off -
-            // they are drawn objects, and squashing one to a glyph's proportions is both uglier and
-            // smaller than the room allows.
-            var totem = FightTotem(sectionKey, slug, lineH + 4f);
-            float totemH = lineH + 4f;
+            var picture = FightPicture(slug, lineH + 4f);
             float markW = OnbPillMarkWidth(sectionKey, slug, lineH);
 
             var max = at + new Vector2(width, height);
 
             dl.AddRectFilled(at, max, ImGui.ColorConvertFloat4ToU32(fill), height * 0.5f);
 
-            if (totem != null)
+            if (picture != null)
             {
-                var topLeft = OnbSnap(new Vector2(at.X + 7f, at.Y + (height - totemH) * 0.5f));
-                dl.AddImage(totem.Handle, topLeft, topLeft + new Vector2(markW, totemH));
+                var topLeft = OnbSnap(new Vector2(at.X + 7f, at.Y + (height - markW) * 0.5f));
+                dl.AddImageRounded(picture.Handle, topLeft, topLeft + new Vector2(markW), Vector2.Zero, Vector2.One, 0xFFFFFFFF, markW * 0.5f);
             }
             else
             {
@@ -1776,11 +1762,11 @@ namespace PfPresets
             }
 
 #if PFP_RATINGS
-            const int summaryRows = 3;
+            const int summaryRows = 6;
 #else
             const int summaryRows = 2;
 #endif
-            const float summaryRowH = 42f;
+            const float summaryRowH = 33f;
             float summaryH = 8f + summaryRows * summaryRowH;
 
             float footH;
@@ -1835,13 +1821,31 @@ namespace PfPresets
 
             OnbSummaryRule(dl, left, rowY);
             OnbSummaryRow(dl, left, rowY, "Clear announcements", notif, swatch: false);
+            rowY += summaryRowH;
+
+            OnbSummaryRule(dl, left, rowY);
+            OnbSummaryRow(dl, left, rowY, "Damage meter", MeterChoices[(int)(onbPreview != null ? onbPreviewMeter : config.MeterChoice)], swatch: false);
+            rowY += summaryRowH;
+
+            OnbSummaryRule(dl, left, rowY);
+            OnbSummaryRow(dl, left, rowY, "Extreme Clipping", OnbClipOn ? "On" : "Off", swatch: false);
+            rowY += summaryRowH;
+
+            OnbSummaryRule(dl, left, rowY);
+            OnbSummaryRow(dl, left, rowY, "Uploads to FFLogs", (Fights == null ? null : (NativeMeter.Logs.ArchonSetup?)ArchonSetupOf(Fights.FfLogs)) switch
+            {
+                NativeMeter.Logs.ArchonSetup.Ready => "Ready",
+                NativeMeter.Logs.ArchonSetup.Installing => "Archon is being installed",
+                NativeMeter.Logs.ArchonSetup.LogIn or NativeMeter.Logs.ArchonSetup.LoggingIn => "Not logged in yet",
+                _ => "Archon isn't installed yet",
+            }, swatch: false);
 #endif
 
             y += summaryH + 14f;
 
             using (OnbTiny.Push())
                 OnbWrapped(dl,
-                    "Everything here is in Settings, under Appearance and Clears.",
+                    "Everything here is in Settings.",
                     new Vector2(left, y), OnbNarrowW, Faint, ImGui.GetTextLineHeight() * 1.4f);
         }
 
@@ -1854,7 +1858,7 @@ namespace PfPresets
         {
             using (OnbSmall.Push())
             {
-                float mid = top + 21f;
+                float mid = top + 16.5f;
                 OnbText(dl, new Vector2(left + 16f, mid - ImGui.GetTextLineHeight() * 0.5f), Dim, label);
 
                 Vector2 vs = ImGui.CalcTextSize(value);

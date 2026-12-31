@@ -116,7 +116,7 @@ namespace PfPresets
                     || condition[ConditionFlag.OccupiedInCutSceneEvent] || condition[ConditionFlag.WatchingCutscene],
                 FfLogs.IsLogging, up,
                 // By itself only when nothing is left to set up: else the question leads there.
-                AskLive: (on && config.FightsLive == LiveLogs.Ask) || (always && !ready), on && config.FightsAskUpload, walkedIn,
+                AskLive: (on && config.FightsLive == LiveLogs.Ask && FfLogs.CanUpload) || (always && !ready), on && config.FightsAskUpload && FfLogs.CanUpload, walkedIn,
                 CanLog: FfLogs.CanGoLive, GoesLive: always && ready,
                 on && config.FightsAskAnalysis, territory == 0 && DateTime.UtcNow - Prompt.Until < TimeSpan.FromMinutes(1) && Analysed(Prompt.Since, Prompt.Until)));
             if (Prompt.TakeStart())
@@ -144,6 +144,10 @@ namespace PfPresets
 
         private string EnglishName(ContentFinderCondition cfc) =>
             data.GetExcelSheet<ContentFinderCondition>(Dalamud.Game.ClientLanguage.English).GetRowOrDefault(cfc.RowId)?.Name.ExtractText() ?? string.Empty;
+
+        /// <summary>The icon of an action, and its recast in seconds.</summary>
+        public (uint Icon, float Recast) ActionOf(uint action) =>
+            data.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(action) is { } row ? (row.Icon, row.Recast100ms / 10f) : default;
 
         /// <summary>The level of the newest dungeons and raids.</summary>
         public int MaxLevel => maxLevel != 0 ? maxLevel : maxLevel = data.GetExcelSheet<ContentFinderCondition>().Where(c => c.ContentType.RowId is 2 or 4 or 5).Max(c => c.ClassJobLevelRequired);

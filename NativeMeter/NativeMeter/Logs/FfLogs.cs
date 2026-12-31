@@ -56,7 +56,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     private readonly LogList list = new();
     private readonly LogOwners owners = new();
     private readonly ArchonHelper app = new(Util.GetHostPlatform(), Path.Combine(ownFolder, "app"));
-    private readonly ArchonLog archon = new(Archon.SettingsFolder(Util.GetHostPlatform()));
+    private readonly ArchonLog archon = new(Archon.SettingsFolder(Util.GetHostPlatform()), () => Archon.Find(Util.GetHostPlatform()));
     private readonly object archonGate = new();
     private Task look = Task.CompletedTask, work = Task.CompletedTask, reading = Task.CompletedTask;
     private DateTime nextLook, nextRead;
@@ -91,12 +91,8 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     }
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> wanted = new();
 
-    /// <summary>Whether the meter could write one, should a run go live without ACT. Asked on any thread.</summary>
+    /// <summary>Whether the meter writes one itself. Asked on any thread.</summary>
     public Func<bool> CanWriteLog { get; set; } = () => false;
-
-    /// <summary>A live run is what the meter has to write its log for, whatever the setting says.</summary>
-    public bool NeedsOurLog => needsOurLog;
-    private volatile bool needsOurLog;
 
     /// <summary>A run could go live now: there is a log, or there will be one.</summary>
     public bool CanGoLive => IsLogging || CanWriteLog();
@@ -114,6 +110,12 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         : job is { Step: UploadStep.SignIn } ? ArchonSetup.LoggingIn
         : News.SignedInUtc is null ? ArchonSetup.LogIn : ArchonSetup.Ready;
     public ArchonNews News { get; private set; } = ArchonNews.None;
+
+    private volatile bool appOpen;
+    /// <summary>How the app is doing now, for the line over Battle History.</summary>
+    public ArchonState State => ArchonStates.Of(system != OSPlatform.OSX, worksAlone, Installed, News.SignedInUtc is not null, appOpen, job);
+    /// <summary>It is installed, logged in to and running. Before that there is no upload button anywhere (Maro, 2026-12-31).</summary>
+    public bool CanUpload => State == ArchonState.Active;
 
     /// <summary>The upload that is going on, or how the last one went. Null when there was none, or it has been put away.</summary>
     public UploadJob? Job => job;
@@ -182,6 +184,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 News = ReadArchon();
                 worksAlone = app.CanWorkAlone;
                 if (system != OSPlatform.OSX) Installed = app.Find() is not null;
+                appOpen = app.IsOpen || app.IsOthers;
                 // What an upload waited for has been done some other way: it goes on by itself.
                 if (job is { Step: UploadStep.NeedsApp or UploadStep.NeedsLogin } asks && Setup == ArchonSetup.Ready && waiting is { } next) Do(asks, ending => GoOn(next, ending));
                 ReadOwners();
@@ -267,7 +270,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         Do(job is { Step: UploadStep.NeedsApp or UploadStep.Failed } known ? known : Blank, async ending => {
             if (!app.CanInstall) {
                 Links.Go(ArchonHelper.Page);
-                throw new ArchonException("Install the FFLogs uploader from the page that opened.");
+                throw new ArchonException("The plugin can't install Archon on a Mac. Use the download page that opened.");
             }
             Step(UploadStep.Installing);
             try {
@@ -342,7 +345,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         var file = LogOf(from, to, who);
         var path = Path.Combine(ownFolder, $"{Path.GetFileNameWithoutExtension(file?.Path)}_{from.ToLocalTime():HHmmss}.log");
         Queue(new UploadJob(from, to, false, UploadStep.Preparing, Path: ForApp(path)), async ending => {
-            if (file is null) throw new ArchonException("There is no log of this run.");
+            if (file is null) throw new ArchonException($"No combat log on this PC covers this run, {from.ToLocalTime():HH:mm} to {to.ToLocalTime():HH:mm}.");
             if (NeedsSetup(e => Send(e))) return;
             await Send(ending);
 
@@ -350,11 +353,11 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 Step(UploadStep.Preparing);
                 Clean(ownFolder);
                 foreach (var log in Files.Where(f => !f.Ours && f.BeganUtc < to && (f.Growing || f.WrittenUtc > from))) owners.Read(log.Path, stopping);
-                file = LogOf(from, to, who) ?? throw new ArchonException("There is no log of this run.");
+                file = LogOf(from, to, who) ?? throw new ArchonException($"No combat log on this PC covers this run, {from.ToLocalTime():HH:mm} to {to.ToLocalTime():HH:mm}.");
                 var duties = LogFights.Find(file.Path, file.Growing, done => job = job! with { Progress = done }, stopping)
                     .Where(d => d.Fights.Any(f => FightRuns.Overlap(f.StartUtc, f.StartUtc.AddSeconds(f.Seconds), from, to))).ToList();
-                if (duties.Count == 0) throw new ArchonException("There is no log of this run.");
-                if (!LogCut.Write(file.Path, duties, path, stopping)) throw new ArchonException("This log is damaged.");
+                if (duties.Count == 0) throw new ArchonException($"No pull from {from.ToLocalTime():HH:mm} to {to.ToLocalTime():HH:mm} in the combat log {Path.GetFileName(file.Path)}.");
+                if (!LogCut.Write(file.Path, duties, path, stopping)) throw new ArchonException($"Damaged combat log: a line checksum or the start of {Path.GetFileName(file.Path)} is wrong.");
                 size = new FileInfo(path).Length;
                 pulls = duties.Sum(d => d.Fights.Count(f => FightRuns.Overlap(f.StartUtc, f.StartUtc.AddSeconds(f.Seconds), from, to)));
                 pace = new Pace(over: 9); // it goes by whole pulls
@@ -363,7 +366,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                     while (job is { Busy: true }) {
                         await Task.Delay(StepEvery, stopping);
                         await Advance("upload", stopping);
-                        if (DateTime.UtcNow - handedUtc > GiveUp) throw new ArchonException("FFLogs took too long.");
+                        if (DateTime.UtcNow - handedUtc > GiveUp) throw new ArchonException($"The upload was not finished after {GiveUp.TotalMinutes:0} minutes.");
                     }
                 } finally {
                     LogList.TryDelete(new FileInfo(path)); // the app sends its own, much smaller version of it
@@ -391,13 +394,13 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                 try {
                     var file = await BeingWritten(end.Token);
                     using var relay = LogRelay.Start(file.Path, territory, Path.Combine(LiveFolder, $"Network_{DateTime.Now:yyyyMMdd_HHmmss}.log"), stopping)
-                        ?? throw new ArchonException("This log is damaged.");
+                        ?? throw new ArchonException($"Damaged combat log: a line checksum or the start of {Path.GetFileName(file.Path)} is wrong.");
                     LiveSince = since;
                     relay.Pump();
                     // Nothing goes up before the log is in the duty: a report with nothing in it has no place on FFLogs.
                     for (var until = DateTime.UtcNow + EntersIn; !relay.HasBegun; await Wait(PumpEvery, end.Token)) {
                         end.Token.ThrowIfCancellationRequested();
-                        if (DateTime.UtcNow > until) throw new ArchonException("The log doesn't have this run.");
+                        if (DateTime.UtcNow > until) throw new ArchonException($"The combat log shows no entry into this duty after {EntersIn.TotalMinutes:0} minutes.");
                         relay.Pump();
                     }
                     await Hand("live", end.Token);
@@ -419,14 +422,13 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                     // the player has ended it
                 } finally {
                     LiveSince = null;
-                    needsOurLog = false;
                     if (job is { } run) job = run with { ToUtc = DateTime.UtcNow };
                     KeepLive(last: true);
                 }
                 // The last pull goes up once the app has seen its end. Then the report is closed, and the app is free again.
                 await Wait(end.IsCancellationRequested ? EndedLines : LastLines, stopping);
                 // Never begun in all that time: the run is in its log, and can go up from its card.
-                if (job is not { Step: UploadStep.Uploading }) throw new ArchonException("This run didn't go live. You can upload it.");
+                if (job is not { Step: UploadStep.Uploading }) throw new ArchonException("Archon started no live log before the end of this run. Use the upload button on this run's card.");
                 // Not with the job's own end: "Stop" now only means that nobody wants to wait for the last lines.
                 await app.Tell("stop", string.Empty, stop.Token);
                 Finish(ReadArchon());
@@ -434,13 +436,12 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         });
     }
 
-    /// <summary>The log that is being written, ACT's or IINACT's first. Without one the meter begins its own, which says who is here before anything else. <see cref="Look"/> finds it.</summary>
+    /// <summary>The log that is being written, ACT's or IINACT's first, and else the meter's own. <see cref="Look"/> finds it.</summary>
     private async Task<LogFile> BeingWritten(CancellationToken stopping) {
         for (var until = DateTime.UtcNow + LogComesIn; ; await Task.Delay(StepEvery, stopping)) {
             foreach (var log in Files.Where(f => f.Growing && !f.Ours)) owners.Read(log.Path, stopping);
             if (owners.PickLive(Files, Character, DateTime.UtcNow) is { } file) return file;
-            needsOurLog = true;
-            if (DateTime.UtcNow > until) throw new ArchonException("No log is being written.");
+            if (DateTime.UtcNow > until) throw new ArchonException($"No program wrote a combat log in the last {LogComesIn.TotalSeconds:0} seconds.");
         }
     }
 
@@ -473,30 +474,33 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     private async Task Hand(string what, CancellationToken stopping) {
         Step(UploadStep.Opening);
         hands++;
-        if (!app.CanWorkAlone) throw new ArchonException(system == OSPlatform.OSX ? "This doesn't work on a Mac yet." : "Install xvfb and xdotool, then try again.");
+        if (!app.CanWorkAlone) throw new ArchonException(system == OSPlatform.OSX ? "The plugin can't control Archon on a Mac." : "xvfb-run or xdotool is missing in /usr/bin. Install both packages.");
         KeepOthers();
         await app.Open();
-        if (!await app.WaitOpen(OpensIn, stopping)) throw new ArchonException("FFLogs didn't open. Try again.");
+        if (!await app.WaitOpen(OpensIn, stopping)) throw new ArchonException($"Archon was not running {OpensIn.TotalSeconds:0} seconds after the start.");
         if (app.IsShown) await app.Tell("hidden", string.Empty, stopping);
+        var why = string.Empty;
         for (var turn = 0; turn < 3; turn++) {
             handed = true;
             handedUtc = DateTime.UtcNow.AddSeconds(-1);
             var answer = await app.Tell(what, job!.Path, stopping);
             if (answer == "ok") return;
             handed = false;
-            if (answer == "busy") throw new ArchonException("FFLogs is busy with another run.");
+            why = app.WhyOf(answer);
+            log.Warning($"[FFLogs] Try {turn + 1} of 3 with {Path.GetFileName(app.Find())}: {answer}. {why}");
+            if (answer == "busy") throw new ArchonException(why);
             // It only counts as signed out when it hasn't signed anybody in since it was opened: it may just be slow. On Linux
             // nobody can tell a page that wants a sign-in from one that has changed.
-            if ((answer == "signin" && !(ReadArchon().SignedInUtc >= app.OpenedUtc)) || (turn == 1 && system == OSPlatform.Linux)) {
-                if (!await SignIn(stopping)) throw new ArchonException("Log in to Archon, then try again.");
+            if (answer == "login" || (answer == "signin" && !(ReadArchon().SignedInUtc >= app.OpenedUtc)) || (turn == 1 && system == OSPlatform.Linux)) {
+                if (!await SignIn(stopping)) throw new ArchonException(app.IsShown ? $"No FFLogs login in Archon after {GiveUp.TotalMinutes:0} minutes." : $"No FFLogs login in Archon. {app.Ended}");
             } else await app.Tell("again", string.Empty, stopping); // its window wasn't what it should be: from the beginning
         }
-        throw new ArchonException("FFLogs didn't take it. Try again.");
+        throw new ArchonException(why);
     }
 
     /// <summary>What the player has going up in an Archon of their own is not cut off.</summary>
     private void KeepOthers() {
-        if (app.IsOthers && ReadArchon().Working) throw new ArchonException("Archon is busy with a log. Close it, then try again.");
+        if (app.IsOthers && ReadArchon().Working) throw new ArchonException("Archon is already uploading a log that was started in Archon's own window.");
     }
 
     /// <summary>Shows the app until somebody has signed in, and puts it out of sight again. With a sign-in it still knows, that is at once.</summary>
@@ -505,9 +509,16 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         var since = DateTime.UtcNow;
         KeepOthers();
         Step(UploadStep.SignIn);
+        // Its own questions first, so that the player only sees the login. With a login it still knows there is nothing to see.
+        if (await app.Prepare(stopping) == "ok") {
+            News = ReadArchon();
+            Step(UploadStep.Opening);
+            return true;
+        }
         await app.Show(stopping);
         var there = DateTime.UtcNow;
-        for (; !(ReadArchon().SignedInUtc >= since); await Task.Delay(StepEvery, stopping)) {
+        // Its page says it best. Where that can't be read, its log does.
+        for (; app.Shows is var page && page != ArchonPage.Ready && !(page != ArchonPage.Login && ReadArchon().SignedInUtc >= since); await Task.Delay(StepEvery, stopping)) {
             var waited = DateTime.UtcNow - there;
             if (waited > GiveUp || (waited > ShowsIn && !app.IsShown)) return false;
         }
@@ -532,7 +543,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         // The app has gone, or doesn't begin. It is given the job once more.
         var gone = !app.IsOpen;
         if (gone || (next.Step == UploadStep.Opening && now - handedUtc > BeginsIn)) {
-            if (hands > 1) throw new ArchonException("FFLogs didn't begin. Try again.");
+            if (hands > 1) throw new ArchonException(gone ? $"The upload stopped. {app.Ended}" : $"Archon's log shows no start of the upload {BeginsIn.TotalSeconds:0} seconds after the click on \"Go!\".");
             if (!gone) await app.Tell("again", string.Empty, stopping);
             await Hand(what, stopping);
             return;
@@ -621,7 +632,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
             if (job is { } failed) Fail(failed, ex.Message);
             log.Warning($"[FFLogs] Not uploaded: {ex.Message}");
         } catch (Exception ex) {
-            if (job is { } failed) Fail(failed, "That didn't work. Try again.");
+            if (job is { } failed) Fail(failed, UploadErrors.Of(ex));
             log.Error(ex, "[FFLogs] An upload failed");
         }
     });

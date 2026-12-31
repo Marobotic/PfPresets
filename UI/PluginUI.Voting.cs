@@ -281,13 +281,11 @@ namespace PfPresets
             if (opened || (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Right)))
                 ImGui.OpenPopup("rowctx");
 
-            PushIosMenuStyle();
-            if (ImGui.BeginPopup("rowctx"))
+            if (BeginIosMenu("rowctx", spaced: true))
             {
                 items();
-                ImGui.EndPopup();
+                EndIosMenu();
             }
-            PopIosMenuStyle();
         }
 
         /// <summary>

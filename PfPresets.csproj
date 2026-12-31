@@ -2,9 +2,9 @@
     <PropertyGroup>
         <AssemblyName>PfPresets</AssemblyName>
         <RootNamespace>PfPresets</RootNamespace>
-        <Version>5.0.0.0</Version>
-        <FileVersion>5.0.0.0</FileVersion>
-        <AssemblyVersion>5.0.0.0</AssemblyVersion>
+        <Version>5.0.1.0</Version>
+        <FileVersion>5.0.1.0</FileVersion>
+        <AssemblyVersion>5.0.1.0</AssemblyVersion>
         <TargetFramework>net10.0-windows</TargetFramework>
         <Platforms>x64</Platforms>
         <Nullable>enable</Nullable>
@@ -151,18 +151,17 @@
     <EmbeddedResource Include="Data\Icons\tomestone.png" />
     <EmbeddedResource Include="Data\Icons\fflogs.png" />
 
-    <!-- The Ultimate totems, one per fight, on the pills in a profile card's clears. A wildcard so
-         an eighth Ultimate is a matter of dropping a file in named after its slug. -->
-    <EmbeddedResource Include="Data\Icons\totems\*.png" />
     <!-- Lucide line icons (ISC, see Data/Icons/lucide/LICENSE.txt), rendered white at 48px. -->
     <EmbeddedResource Include="Data\Icons\lucide\*.png" />
 
-    <!-- Fight art for the achievements feed, one per fight, named after the roster's slug. A
-         wildcard for the same reason as the totems: a fight added next patch needs a file dropped
+    <!-- Fight art for the achievements feed and the pills in a profile's clears, one per fight, named
+         after the roster's slug. A wildcard, so a fight added next patch needs a file dropped
          in and nothing else, and a fight with no file falls back to its section glyph. -->
     <EmbeddedResource Include="Data\Icons\bosses\*.jpg" />
     <!-- A better picture for a duty than the game's own, named after the one it replaces. -->
     <EmbeddedResource Include="Data\Icons\duties\*.jpg" />
+    <!-- Short films for the onboarding: 8 by 8 frames in one picture, see PluginUI.Onboarding.Holmgang.cs. -->
+    <EmbeddedResource Include="Data\Icons\films\*.jpg" />
   </ItemGroup>
 
   <ItemGroup>

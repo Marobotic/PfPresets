@@ -65,8 +65,13 @@ namespace PfPresets
             this.loggedIn = loggedIn;
         }
 
+        private MeterPlan Plan => MeterPlan.Of(config.MeterChoice, config.BattleHistory, config.MeterUseLog);
+
         /// <summary>Whether the meter is up. Not the same as switched on: starting takes a moment, and can fail.</summary>
         public bool Running { get; private set; }
+
+        /// <summary>Whether it has its window and the rest on screen, and not only the grades.</summary>
+        public bool OnScreen => Running && settings?.OnScreen == true;
 
         /// <summary>A right-click on somebody in the meter's window.</summary>
         public Action<string>? NameMenu { get; set; }
@@ -113,7 +118,7 @@ namespace PfPresets
 
         /// <summary>Getting a run to FFLogs. Has nothing to do with the meter, on or off: only its page does.</summary>
         public FfLogs FfLogs => ffLogs ??= new FfLogs(() => config.MeterLogFolder, ConfigRoot,
-            Path.Combine(pluginInterface.GetPluginConfigDirectory(), "fflogs"), log) { CanWriteLog = () => Running && OwnLogProblem is null };
+            Path.Combine(pluginInterface.GetPluginConfigDirectory(), "fflogs"), log) { CanWriteLog = () => Running && Plan.WriteLog && OwnLogProblem is null };
         private FfLogs? ffLogs;
 
         /// <summary>Every frame while the settings page waits for a new hotkey. True once it has been dealt with.</summary>
@@ -175,9 +180,11 @@ namespace PfPresets
                     return;
 
                 failed = false;
-                bool wanted = config.MeterEnabled, first = wanted && !config.MeterImported;
+                MeterPlan plan = Plan;
+                bool wanted = plan.Runs, first = wanted && !config.MeterImported;
 
-                if (!disposed && wanted && OldPluginLoaded() && !await TurnOffOldPluginAsync())
+                // The old one may stay beside the grades alone: only two meters on screen are one too many.
+                if (!disposed && plan.OnScreen && OldPluginLoaded() && !await TurnOffOldPluginAsync())
                 {
                     // Two meters at once is worse than the old one alone. This runs again when it goes.
                     Problem = "The separate NativeMeter plugin is still running. Turn it off in the plugin installer "
@@ -192,7 +199,7 @@ namespace PfPresets
                 }
 
                 if (wanted && !disposed)
-                    await StartMeterAsync();
+                    await StartMeterAsync(plan);
                 else if (Running)
                     await StopMeterAsync();
             }
@@ -208,11 +215,15 @@ namespace PfPresets
             }
         }
 
-        private async Task StartMeterAsync()
+        private async Task StartMeterAsync(MeterPlan plan)
         {
+            // What it has on screen is made when it starts.
+            if (meter != null && settings!.OnScreen != plan.OnScreen)
+                await StopMeterAsync();
+
             if (meter == null)
             {
-                var starting = new MeterModule(settings = new NativeMeter.Configuration(config.MeterHotkey, SaveHotkey) { LogNeeded = () => FfLogs.NeedsOurLog, NameMenu = name => NameMenu?.Invoke(name) });
+                var starting = new MeterModule(settings = new NativeMeter.Configuration(config.MeterHotkey, SaveHotkey) { OnScreen = plan.OnScreen, NameMenu = name => NameMenu?.Invoke(name) });
                 try
                 {
                     await pluginInterface.InjectAsync(starting);
@@ -229,13 +240,13 @@ namespace PfPresets
                 Running = true;
             }
 
-            settings!.UseLog = config.MeterUseLog;
+            settings!.UseLog = plan.UseLog;
             settings.LogFolder = config.MeterLogFolder;
-            settings.WriteLog = config.MeterWriteLog;
-            settings.Analyse = config.MeterAnalyse;
+            settings.WriteLog = plan.WriteLog;
+            settings.Analyse = plan.Grades;
             meter.AddCommands();
             if (!meter.ReadsDamage)
-                Problem = "The meter can't read any damage since the last game update, so it stays empty. It needs an "
+                Problem = "The meter can't read any damage since the last game update, so it is empty. It needs an "
                     + "update of PF Analysis.";
         }
 
