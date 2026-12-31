@@ -7,10 +7,13 @@ namespace NativeMeter.Logs;
 
 /// <summary>One pull of a run.</summary>
 /// <param name="Record">Its id in the history, or empty when only a log has it.</param>
-public sealed record RunPull(DateTime StartUtc, double Seconds, string Result, string Record);
+/// <param name="Boss">Who was hit the most, or empty when the duty's name says it.</param>
+public sealed record RunPull(DateTime StartUtc, double Seconds, string Result, string Record, string Boss = "");
 
 /// <summary>One stay in a duty, with every pull in it, first to last.</summary>
 public sealed record FightRun(string Name, uint ImageId, IReadOnlyList<RunPull> Pulls) {
+    /// <summary>Who played. Null when that wasn't written down.</summary>
+    public string? Character { get; init; }
     public DateTime StartUtc => Pulls[0].StartUtc;
     public DateTime EndUtc => Pulls[^1].StartUtc.AddSeconds(Pulls[^1].Seconds);
     public bool Cleared => Pulls[^1].Result == "Cleared";
@@ -38,7 +41,7 @@ public static class FightRuns {
         return runs;
 
         void Close() {
-            runs.Add(new FightRun(pulls[0].Title, pulls[0].ImageId, [.. pulls.Select(p => new RunPull(p.StartUtc, p.DurationSeconds, p.Result, p.Id))]));
+            runs.Add(new FightRun(pulls[0].Title, pulls[0].ImageId, [.. pulls.Select(p => new RunPull(p.StartUtc, p.DurationSeconds, p.Result, p.Id, p.Subtitle))]) { Character = pulls[0].Character is { Length: > 0 } who ? who : null });
             pulls.Clear();
         }
     }
@@ -51,7 +54,7 @@ public static class FightRuns {
     /// <returns>Newest first.</returns>
     public static List<FightRun> From(IEnumerable<LogDuty> duties, Func<uint, uint> pictureOf) =>
         [.. duties.Select(d => (Duty: d, Picture: pictureOf(d.Territory))).Where(d => d.Picture != 0)
-            .Select(d => new FightRun(d.Duty.Name, d.Picture, [.. d.Duty.Fights.Select(f => new RunPull(f.StartUtc, f.Seconds, f.Result, string.Empty))]))
+            .Select(d => new FightRun(d.Duty.Name, d.Picture, [.. d.Duty.Fights.Select(f => new RunPull(f.StartUtc, f.Seconds, f.Result, string.Empty, f.Boss))]))
             .OrderByDescending(r => r.StartUtc)];
 
     /// <summary>Whether two times are about the same thing. A log goes by the server's clock and the meter by this computer's.</summary>

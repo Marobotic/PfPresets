@@ -1,9 +1,11 @@
 #if PFP_RATINGS
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Textures.TextureWraps;
 
 namespace PfPresets
@@ -509,6 +511,11 @@ namespace PfPresets
             //
             // Covers all four lists - the three feeds and My clears - because every one of them is
             // drawn through here.
+            if (feedClearClick is { } clear)
+            {
+                feedClearClick = null;
+                OpenClear(clear);
+            }
             if (feedProfileClick is { } who)
             {
                 feedProfileClick = null;
@@ -688,6 +695,8 @@ namespace PfPresets
         /// rather than that one, so two unrelated lists cannot clear each other's click.
         /// </summary>
         private CharacterIdentity? feedProfileClick;
+        /// <summary>The same for a clear that is to be opened.</summary>
+        private AchievementPost? feedClearClick;
 
         /// <summary>
         /// A rectangle on a feed card that opens that person's profile in the plugin.
@@ -706,7 +715,7 @@ namespace PfPresets
         /// Draws nothing. Whatever it covers is the affordance, and the caller lights that up from
         /// the hover state this returns.
         /// </summary>
-        private bool FeedProfileHotspot(AchievementPost post, string id, Vector2 min, Vector2 max)
+        private bool FeedProfileHotspot(AchievementPost post, AchievementMember member, string id, Vector2 min, Vector2 max)
         {
             var size = max - min;
 
@@ -728,11 +737,12 @@ namespace PfPresets
 
                 // The abbreviated name, like everywhere else - somebody who has asked not to see
                 // full names has not made an exception for tooltips.
-                PaddedTooltip($"Open {DisplayName(post.Name)}'s profile");
+                PaddedTooltip($"Open {DisplayName(member.Name)}'s profile");
             }
 
             if (ImGui.IsItemClicked())
-                feedProfileClick = post.Identity;
+                feedProfileClick = member.Identity;
+            NameMenu(member.Name, member.World);
 
             // Put back, because the caller is midway through laying a card out and this borrowed
             // the cursor to place a button by hand.
@@ -750,13 +760,16 @@ namespace PfPresets
                 whenW = ImGui.CalcTextSize(LocalClearTime(post.ClearedAt)).X;
             float chipW = string.IsNullOrEmpty(post.KindLabel) ? 0f : ChipWidth(post.KindLabel);
 
-            return Math.Max(60f, width - FeedCardPad * 3f - FeedIconSize - Math.Max(chipW, whenW) - FeedRightGutter);
+            return Math.Max(60f, width - FeedCardPad * 3f - FacesWidth(post) - Math.Max(chipW, whenW) - (post.With.Count > 0 ? 4f : FeedRightGutter));
         }
 
         /// <summary>Whether the world goes on a line of its own under the name: the two together
         /// are wider than a phone's card leaves them.</summary>
         private bool FeedWorldUnder(AchievementPost post, float width)
         {
+            if (post.With.Count > 0)
+                return false; // there is no one world to name
+
             float w = 8f + (post.Job > 0 ? FeedJobIconSize + 7f : 0f);
             using (UiRowNameFont.Push())
                 w += ImGui.CalcTextSize(DisplayName(post.Name)).X;
@@ -812,6 +825,20 @@ namespace PfPresets
 
             DrawCardBody(post, min, width, bodyHeight);
 
+            // The rest of the card is the clear itself. After the faces and the name, which have the first say.
+            bool opens = CanOpenClear(post);
+            if (opens)
+            {
+                ImGui.SetCursorScreenPos(min);
+                if (ImGui.InvisibleButton($"##feedopen{post.Id}", new Vector2(width, bodyHeight)))
+                    feedClearClick = post;
+                if (ImGui.IsItemHovered())
+                {
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                    dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(White with { W = 0.28f }), Radius.Card, ImDrawFlags.None, 1.4f);
+                }
+            }
+
             float actionsY = min.Y + bodyHeight;
 
             // LIT, NOT ONLY OUTLINED - AND NOT OVER THE PICTURE. A catch-up marks several cards at
@@ -831,7 +858,7 @@ namespace PfPresets
             dl.AddRectFilled(new Vector2(min.X, actionsY), new Vector2(max.X, actionsY + 1f),
                 ImGui.ColorConvertFloat4ToU32(RuleHair));
 
-            DrawCardActions(post, new Vector2(min.X, actionsY + 1f), width);
+            DrawCardActions(post, new Vector2(min.X, actionsY + 1f), width, opens);
 
             // Put the cursor back where the card began before claiming its space. The footer
             // buttons are placed with SetCursorScreenPos, so without this the Dummy below would
@@ -856,63 +883,42 @@ namespace PfPresets
 
             // ── Whose clear it is, framed like every other slot in the plugin ──
             //
-            // THE PERSON, NOT THE FIGHT. This slot used to hold the boss, and eight reclears of
-            // UCOB in an evening drew the same picture of Bahamut eight times - a column of
-            // identical rows saying nothing about the eight different people in it. The face is the
-            // part that differs between two cards, so the face is what goes where the eye lands.
-            var artMin = new Vector2(x, centreY - FeedIconSize * 0.5f);
-            var artMax = new Vector2(artMin.X + FeedIconSize, artMin.Y + FeedIconSize);
-
-            // ── The face opens the profile ──
-            //
-            // Submitted before the tile is painted so the hover state is known in time to light it,
-            // and so the card's footer buttons - submitted after - keep their own hit areas. It
-            // draws nothing itself: the portrait under it is the affordance.
-            bool faceHot = FeedProfileHotspot(post, "face", artMin, artMax);
-
-            dl.AddRectFilled(artMin, artMax, ImGui.ColorConvertFloat4ToU32(Panel), Radius.Tile);
-
-            var portrait = CachedImage(post.Portrait);
-
-            if (portrait != null)
+            // THE PERSON, NOT THE FIGHT. Eight reclears of UCOB in an evening drew the same picture of Bahamut eight
+            // times; the face is the part that differs between two cards, so the face is where the eye lands. Several
+            // people of one clear stand behind each other, whoever posted first in front.
+            var faces = post.Everybody.Take(MostFaces).ToList();
+            float facesWidth = FacesWidth(post);
+            for (int f = faces.Count - 1; f >= 0; f--)
             {
-                dl.AddImageRounded(portrait.Handle, artMin, artMax, Vector2.Zero, Vector2.One,
-                    0xFFFFFFFF, Radius.Tile, ImDrawFlags.RoundCornersAll);
-            }
-            else
-            {
-                // No face: the fight's own art, which is exactly the card this was before portraits
-                // existed. A perfectly good card, and a far better fallback than an empty tile -
-                // somebody with a hidden Lodestone profile is not a card with a hole in it.
-                var fallback = CachedImage(post.Art) ?? FightArt(post.FightSlug, post.FightLabel);
+                AchievementMember member = faces[f];
+                var artMin = new Vector2(x + f * FaceStep, centreY - FeedIconSize * 0.5f);
+                var artMax = artMin + new Vector2(FeedIconSize);
 
-                if (fallback != null)
-                {
-                    dl.AddImageRounded(fallback.Handle, artMin, artMax, Vector2.Zero, Vector2.One,
+                // The hot spots are taken from the front one back, below, so that the one in front gets its own pixels.
+                dl.AddRectFilled(artMin - new Vector2(f > 0 ? 0f : 2f), artMax + new Vector2(2f), ImGui.ColorConvertFloat4ToU32(post.IsFirstClear ? Raised : Field), Radius.Tile + 2f);
+                dl.AddRectFilled(artMin, artMax, ImGui.ColorConvertFloat4ToU32(Panel), Radius.Tile);
+
+                // No face: the fight's own art, a far better fallback than an empty tile.
+                var picture = CachedImage(member.Portrait) ?? (faces.Count == 1 ? CachedImage(post.Art) ?? FightArt(post.FightSlug, post.FightLabel) : null);
+                if (picture != null)
+                    dl.AddImageRounded(picture.Handle, artMin, artMax, Vector2.Zero, Vector2.One,
                         0xFFFFFFFF, Radius.Tile, ImDrawFlags.RoundCornersAll);
-                }
+                else if (member.Job > 0 && TryGetIconHandle(IconJobBase + member.Job, out var jobFace))
+                    dl.AddImage(jobFace, artMin + new Vector2(8f), artMax - new Vector2(8f));
                 else
-                {
-                    using (pluginInterface.UiBuilder.IconFontHandle.Push())
-                    {
-                        string glyph = (post.IsFirstClear
-                            ? FontAwesomeIcon.Crown
-                            : FontAwesomeIcon.User).ToIconString();
-
-                        Vector2 gs = ImGui.CalcTextSize(glyph);
-                        dl.AddText(new Vector2(artMin.X + (FeedIconSize - gs.X) * 0.5f,
-                                               artMin.Y + (FeedIconSize - gs.Y) * 0.5f),
-                            ImGui.ColorConvertFloat4ToU32(Dim), glyph);
-                    }
-                }
+                    DrawGlyphAtOn(dl, FontAwesomeIcon.User, artMin + new Vector2(14f), 16f, Dim, UiIconRow);
             }
-
-            // The frame is the hover state: a ring in the accent colour, over the same rectangle
-            // the border already occupies, so nothing moves and nothing is added - the line that is
-            // always there simply changes colour and thickens by a pixel.
-            dl.AddRect(artMin, artMax,
-                ImGui.ColorConvertFloat4ToU32(faceHot ? Accent : CardBorder),
-                Radius.Tile, ImDrawFlags.None, faceHot ? 2f : 1f);
+            for (int f = 0; f < faces.Count; f++)
+            {
+                var artMin = new Vector2(x + f * FaceStep, centreY - FeedIconSize * 0.5f);
+                var artMax = artMin + new Vector2(FeedIconSize);
+                // Of one behind another, what looks out.
+                bool faceHot = FeedProfileHotspot(post, faces[f], $"face{f}", f == 0 ? artMin : new Vector2(artMin.X + FeedIconSize - FaceStep, artMin.Y), artMax);
+                if (f == 0 || faceHot)
+                    dl.AddRect(artMin, artMax,
+                        ImGui.ColorConvertFloat4ToU32(faceHot ? Accent : CardBorder),
+                        Radius.Tile, ImDrawFlags.None, faceHot ? 2f : 1f);
+            }
 
             // ── Measure both lines before drawing either ──
             //
@@ -928,7 +934,9 @@ namespace PfPresets
             // put in a tooltip on this card, and all four have to be the same string - measuring
             // the full name and drawing an abbreviated one lays the card out for text that is not
             // on it. post.Name stays the real name and is what the profile is opened with.
-            string shown = DisplayName(post.Name);
+            bool together = post.With.Count > 0;
+            string shown = together ? NamesOf(post) : DisplayName(post.Name);
+            string where = together ? string.Empty : post.World;
 
             using (UiRowNameFont.Push())
             {
@@ -942,7 +950,7 @@ namespace PfPresets
             using (UiLabelFont.Push())
             {
                 smallH = ImGui.GetTextLineHeight();
-                worldW = ImGui.CalcTextSize(post.World).X;
+                worldW = where.Length > 0 ? ImGui.CalcTextSize(where).X : 0f;
                 whenW = ImGui.CalcTextSize(when).X;
             }
 
@@ -960,7 +968,7 @@ namespace PfPresets
                     ImGui.ColorConvertFloat4ToU32(Faint), when);
 
             // ── The two text lines ──
-            float textX = artMax.X + FeedCardPad;
+            float textX = x + facesWidth + FeedCardPad;
             float textWidth = FeedTextWidth(post, width);
             bool under = FeedWorldUnder(post, width);
 
@@ -971,7 +979,7 @@ namespace PfPresets
             // that evening, not about the fight, and every party list in the game reads that way.
             float nameX = textX;
 
-            if (post.Job > 0 && TryGetIconHandle(IconJobBase + post.Job, out var jobHandle))
+            if (!together && post.Job > 0 && TryGetIconHandle(IconJobBase + post.Job, out var jobHandle))
             {
                 float jobY = topY + (nameH - FeedJobIconSize) * 0.5f;
                 dl.AddImage(jobHandle, new Vector2(textX, jobY),
@@ -986,7 +994,18 @@ namespace PfPresets
             // be the width of the text actually drawn - a target sized to the untruncated name
             // reaches out over the fight line beside it.
             string name;
-            using (UiRowNameFont.Push())
+            // Two whole names are a lot for a card: then a size smaller, and if that won't do their first ones.
+            IFontHandle nameFont = UiRowNameFont;
+            if (together)
+            {
+                using (UiRowNameFont.Push())
+                    if (ImGui.CalcTextSize(shown).X > nameRoom)
+                        nameFont = UiNameFont;
+                using (nameFont.Push())
+                    if (ImGui.CalcTextSize(shown).X > nameRoom)
+                        (shown, nameFont) = (NamesOf(post, short_: true), UiRowNameFont);
+            }
+            using (nameFont.Push())
             {
                 name = Truncate(shown, nameRoom);
                 nameW = ImGui.CalcTextSize(name).X;
@@ -997,11 +1016,11 @@ namespace PfPresets
 
             // The name and the world are one label about one person, so they are one target - a hot
             // spot that stops at the end of the name is a hot spot people miss.
-            bool nameHot = FeedProfileHotspot(post, "name",
+            bool nameHot = !together && FeedProfileHotspot(post, faces[0], "name",
                 new Vector2(nameX, topY),
                 new Vector2(Math.Max(nameX + nameW, worldAt.X + worldW), Math.Max(topY + nameH, worldAt.Y + smallH)));
 
-            using (UiRowNameFont.Push())
+            using (nameFont.Push())
                 dl.AddText(new Vector2(nameX, topY),
                     ImGui.ColorConvertFloat4ToU32(nameHot ? Accent : Ink), name);
 
@@ -1014,7 +1033,7 @@ namespace PfPresets
 
             using (UiLabelFont.Push())
                 dl.AddText(worldAt,
-                    ImGui.ColorConvertFloat4ToU32(nameHot ? Accent : Faint), post.World);
+                    ImGui.ColorConvertFloat4ToU32(nameHot ? Accent : Faint), where);
 
             // Line two: the fight, by the name people say out loud rather than its initials.
             using (UiBodyFont.Push())
@@ -1024,6 +1043,26 @@ namespace PfPresets
                     ImGui.ColorConvertFloat4ToU32(post.IsFirstClear ? Ink : Dim), title);
             }
         }
+
+        private const int MostFaces = 3;
+        private const float FaceStep = 26f;
+        private static float FacesWidth(AchievementPost post) => FeedIconSize + (Math.Min(MostFaces, post.With.Count + 1) - 1) * FaceStep;
+
+        /// <summary>"A and B", "A, B and 3 others".</summary>
+        private string NamesOf(AchievementPost post, bool short_ = false)
+        {
+            var names = post.Everybody.Select(m => short_ ? m.Name.Split(' ')[0] : DisplayName(m.Name)).ToList();
+            return names.Count switch
+            {
+                1 => names[0],
+                2 => $"{names[0]} and {names[1]}",
+                3 => $"{names[0]}, {names[1]} and {names[2]}",
+                _ => $"{names[0]}, {names[1]} and {names.Count - 2} others",
+            };
+        }
+
+        /// <summary>The reader was in this clear, whoever's name is in front.</summary>
+        private bool IsOwnClear(AchievementPost post) => IsSelf(post.Identity) || post.With.Exists(w => IsSelf(w.Identity));
 
         /// <summary>
         /// The fight's art, along the card's right edge, faint enough to read over.
@@ -1178,7 +1217,7 @@ namespace PfPresets
         /// The footer: heart and share, divided from the body and from each other by hairlines, so
         /// they read as part of the card rather than as two things floating under it.
         /// </summary>
-        private void DrawCardActions(AchievementPost post, Vector2 origin, float width)
+        private void DrawCardActions(AchievementPost post, Vector2 origin, float width, bool opens)
         {
             var dl = ImGui.GetWindowDrawList();
 
@@ -1191,7 +1230,7 @@ namespace PfPresets
             // the way it refuses everything, by answering as though it worked, which meant the
             // heart filled in, sat there, and quietly emptied on the next read. Every heart the
             // feed received on its first day was somebody doing exactly this to their own clear.
-            bool mine = IsSelf(post.Identity);
+            bool mine = IsOwnClear(post);
 
             // THREE STATES, NOT TWO.
             //
@@ -1215,7 +1254,7 @@ namespace PfPresets
             // Half each, with the divider on the seam. They were sized to their own labels, so
             // "128" and "Share" made a wide button and a narrow one and the divider sat wherever
             // the numbers put it - which moved from card to card as the hearts came in.
-            float half = MathF.Floor((width - 1f) * 0.5f);
+            float half = MathF.Floor((width - (opens ? 2f : 1f)) / (opens ? 3f : 2f));
 
             FeedActionButton(
                 post, "heart", origin, half,
@@ -1242,12 +1281,22 @@ namespace PfPresets
                 ImGui.ColorConvertFloat4ToU32(RuleHair));
 
             FeedActionButton(
-                post, "share", new Vector2(divX + 1f, origin.Y), width - half - 1f,
+                post, "share", new Vector2(divX + 1f, origin.Y), opens ? half : width - half - 1f,
                 FontAwesomeIcon.ShareAlt,
                 post.Reshared ? "Shared" : "Share",
                 post.Reshared ? Faint with { W = 0.5f } : Faint,
                 out bool shareClicked,
-                corners: ImDrawFlags.RoundCornersBottomRight);
+                corners: opens ? ImDrawFlags.RoundCornersNone : ImDrawFlags.RoundCornersBottomRight);
+
+            if (opens)
+            {
+                float openX = divX + 1f + half;
+                dl.AddRectFilled(new Vector2(openX, origin.Y), new Vector2(openX + 1f, origin.Y + FeedActionHeight), ImGui.ColorConvertFloat4ToU32(RuleHair));
+                FeedActionButton(post, "open", new Vector2(openX + 1f, origin.Y), origin.X + width - openX - 1f, FontAwesomeIcon.ChartBar, "Kill log", Accent,
+                    out bool openClicked, corners: ImDrawFlags.RoundCornersBottomRight);
+                if (openClicked)
+                    feedClearClick = post;
+            }
 
             if (shareClicked && !post.Reshared)
                 Ratings?.Share(post);

@@ -89,6 +89,7 @@ namespace PfPresets
         public static void Indent(float indentW) => Real.Indent(P(indentW));
         public static void Unindent() => Real.Unindent();
         public static void Unindent(float indentW) => Real.Unindent(P(indentW));
+        public static void NewLine() => Real.NewLine();
         public static void Separator() => Real.Separator();
         public static void AlignTextToFramePadding() => Real.AlignTextToFramePadding();
         public static void SetNextItemWidth(float itemWidth) => Real.SetNextItemWidth(P(itemWidth));
@@ -101,6 +102,18 @@ namespace PfPresets
         public static void PushClipRect(Vector2 clipRectMin, Vector2 clipRectMax, bool intersectWithCurrentClipRect) => Real.PushClipRect(P(clipRectMin), P(clipRectMax), intersectWithCurrentClipRect);
         public static void PopClipRect() => Real.PopClipRect();
 
+        // ── tables: only the moderator panel has one ─────────────────────────────────────────────────────────
+
+        public static bool BeginTable(ImU8String strId, int column, ImGuiTableFlags flags, Vector2 outerSize) => Real.BeginTable(strId, column, flags, P(outerSize));
+        public static void EndTable() => Real.EndTable();
+        /// <param name="initWidthOrWeight">A width in a fixed column, and in a stretched one its share of the room.</param>
+        public static void TableSetupColumn(ImU8String label, ImGuiTableColumnFlags flags, float initWidthOrWeight)
+            => Real.TableSetupColumn(label, flags, (flags & ImGuiTableColumnFlags.WidthFixed) != 0 ? P(initWidthOrWeight) : initWidthOrWeight);
+        public static void TableSetupScrollFreeze(int cols, int rows) => Real.TableSetupScrollFreeze(cols, rows);
+        public static void TableHeadersRow() => Real.TableHeadersRow();
+        public static void TableNextRow() => Real.TableNextRow();
+        public static bool TableSetColumnIndex(int columnN) => Real.TableSetColumnIndex(columnN);
+
         // ── what the last thing was ──────────────────────────────────────────────────────────────────────────
 
         public static Vector2 GetItemRectMin() => U(Real.GetItemRectMin());
@@ -111,6 +124,7 @@ namespace PfPresets
         public static bool IsItemActive() => Real.IsItemActive();
         public static bool IsItemActivated() => Real.IsItemActivated();
         public static bool IsItemDeactivated() => Real.IsItemDeactivated();
+        public static bool IsItemDeactivatedAfterEdit() => Real.IsItemDeactivatedAfterEdit();
         public static bool IsItemClicked() => Real.IsItemClicked();
         public static bool IsItemClicked(ImGuiMouseButton mouseButton) => Real.IsItemClicked(mouseButton);
         public static bool IsAnyItemActive() => Real.IsAnyItemActive();
@@ -133,6 +147,14 @@ namespace PfPresets
         public static void PushFont(ImFontPtr font) => Real.PushFont(font);
         public static void PopFont() => Real.PopFont();
         public static void TextUnformatted(ImU8String text) => Real.TextUnformatted(text);
+        public static void TextUnformatted(string text) => Real.TextUnformatted(IsMissingSign(text) ? " " : text);
+
+        /// <summary>
+        /// An icon whose font isn't there yet, as for a moment after the plugin starts. It would be drawn as "=", which is
+        /// what the other fonts have for a sign they don't know: so it is left out until then.
+        /// </summary>
+        internal static unsafe bool IsMissingSign(string text) =>
+            text.Length == 1 && text[0] is >= '\uE000' and <= '\uF8FF' && Real.GetFont().FindGlyphNoFallback(text[0]) == null;
         public static void TextWrapped(ImU8String text) => Real.TextWrapped(text);
         public static void TextColored(Vector4 col, ImU8String text) => Real.TextColored(col, text);
         public static void TextColored(uint col, ImU8String text) => Real.TextColored(col, text);
@@ -166,6 +188,7 @@ namespace PfPresets
         public static bool IsMouseHoveringRect(Vector2 rMin, Vector2 rMax) => Real.IsMouseHoveringRect(P(rMin), P(rMax));
         public static bool IsMouseHoveringRect(Vector2 rMin, Vector2 rMax, bool clip) => Real.IsMouseHoveringRect(P(rMin), P(rMax), clip);
         public static bool IsMouseClicked(ImGuiMouseButton button) => Real.IsMouseClicked(button);
+        public static bool IsMouseReleased(ImGuiMouseButton button) => Real.IsMouseReleased(button);
         public static bool IsMouseClicked(ImGuiMouseButton button, bool repeat) => Real.IsMouseClicked(button, repeat);
         public static bool IsMouseDoubleClicked(ImGuiMouseButton button) => Real.IsMouseDoubleClicked(button);
         public static bool IsMouseDown(ImGuiMouseButton button) => Real.IsMouseDown(button);
@@ -216,6 +239,8 @@ namespace PfPresets
         public float DeltaTime => real.DeltaTime;
         public Vector2 DisplaySize => U(real.DisplaySize);
         public Vector2 MouseDelta => U(real.MouseDelta);
+        public float MouseWheel => real.MouseWheel; // in notches
+        public bool KeyCtrl => real.KeyCtrl;
     }
 
     /// <summary>The style that is on right now. Only what the plugin reads.</summary>
@@ -225,6 +250,7 @@ namespace PfPresets
         public Vector2 FramePadding => U(real.FramePadding);
         public Vector2 ItemSpacing => U(real.ItemSpacing);
         public float WindowRounding => U(real.WindowRounding);
+        public float ScrollbarSize => U(real.ScrollbarSize);
     }
 
     /// <summary>
@@ -254,6 +280,11 @@ namespace PfPresets
         public void AddTriangleFilled(Vector2 p1, Vector2 p2, Vector2 p3, uint col) => real.AddTriangleFilled(P(p1), P(p2), P(p3), col);
 
         public void AddText(Vector2 pos, uint col, ImU8String text) => real.AddText(P(pos), col, text);
+        public void AddText(Vector2 pos, uint col, string text)
+        {
+            if (!ImGui.IsMissingSign(text))
+                real.AddText(P(pos), col, text);
+        }
         public void AddText(ImFontPtr font, float fontSize, Vector2 pos, uint col, ImU8String text, float wrapWidth = 0f) => real.AddText(font, P(fontSize), P(pos), col, text, P(wrapWidth));
 
         public void AddImage(ImTextureID userTextureId, Vector2 pMin, Vector2 pMax) => real.AddImage(userTextureId, Px(pMin), PxMax(pMin, pMax));

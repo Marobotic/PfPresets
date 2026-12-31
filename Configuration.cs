@@ -16,7 +16,7 @@ namespace PfPresets
         /// <summary>The schema this build writes. Bump alongside a new case in <see cref="Migrate"/>.
         /// Deliberately the same number in the ratings and non-ratings builds: the v2 and v3 fields
         /// are inert data, so a config written by one build must load cleanly in the other.</summary>
-        public const int CurrentVersion = 10;
+        public const int CurrentVersion = 11;
 
         // ── Preset Storage ────────────────────────────────────────
         public List<PfPresetData> Presets { get; set; } = new();
@@ -568,15 +568,24 @@ namespace PfPresets
         /// </summary>
         public Dictionary<string, DateTime> ReportCooldowns { get; set; } = new();
 
+        /// <summary>Whether the window has the Finder tab, the list of everything in the Party Finder.</summary>
+        public bool FinderTab { get; set; }
+
+        /// <summary>
+        /// Whether there is Battle History: its tab, the marks out of it on profiles and in the party, the cards that ask
+        /// about a run, and FFLogs. Off, none of it runs, whatever the settings under it say.
+        /// </summary>
+        public bool BattleHistory { get; set; }
+
         /// <summary>
         /// Whether the damage meter runs - see <see cref="MeterHost"/>.
         ///
-        /// Off by default: most people here never asked for a meter. The first start turns it on for somebody who used
-        /// the separate NativeMeter plugin, which this one replaces.
+        /// Off by default, also for somebody who has the separate NativeMeter plugin: that one stays as it is until they
+        /// turn this one on.
         /// </summary>
         public bool MeterEnabled { get; set; }
 
-        /// <summary>Whether that first start has been, so the old plugin's data is brought over once.</summary>
+        /// <summary>Whether it has been on before, so the old plugin's data is brought over once.</summary>
         public bool MeterImported { get; set; }
 
         /// <summary>The keys that open the Battle Record, such as "Ctrl+Shift+B". Empty for none.</summary>
@@ -591,11 +600,46 @@ namespace PfPresets
         /// <summary>Whether the meter writes a log of its own in ACT's format, for as long as it runs.</summary>
         public bool MeterWriteLog { get; set; }
 
-        /// <summary>Whether the small window asks, on going into a raid or trial while a log is being written, to send it to FFLogs live.</summary>
-        public bool FightsAskLive { get; set; } = true;
+        /// <summary>Whether the small window asks, on going into a raid or trial, to send it to FFLogs live.</summary>
+        public bool FightsAskLive { get; set; }
+
+        /// <summary>Go live by itself in every high-end duty, and leave the others alone. Comes before <see cref="FightsAskLive"/>.</summary>
+        public bool FightsLiveHighEnd { get; set; }
+
+        /// <summary>The two above as the one setting they are.</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public NativeMeter.Logs.LiveLogs FightsLive
+        {
+            get => FightsLiveHighEnd ? NativeMeter.Logs.LiveLogs.HighEnd : FightsAskLive ? NativeMeter.Logs.LiveLogs.Ask : NativeMeter.Logs.LiveLogs.Never;
+            set => (FightsLiveHighEnd, FightsAskLive) = (value == NativeMeter.Logs.LiveLogs.HighEnd, value == NativeMeter.Logs.LiveLogs.Ask);
+        }
+
+        /// <summary>Whether what the player did in each pull is worked out, and graded.</summary>
+        public bool MeterAnalyse { get; set; }
+
+        /// <summary>How many raids Battle History has on a page: 10, 20 or 30.</summary>
+        public int FightsPerPage { get; set; } = 10;
+
+        /// <summary>After how many days old combat logs are deleted. 0 keeps all of them.</summary>
+        public int MeterKeepLogDays { get; set; } = 30;
+
+        /// <summary>That also goes for the ones ACT and IINACT have written, and not only for our own.</summary>
+        public bool MeterDeleteOtherLogs { get; set; }
+
+        /// <summary>Whether it asks, on coming out of a raid or trial, if they want to read that.</summary>
+        public bool FightsAskAnalysis { get; set; }
+
+        /// <summary>Whether a card says how a pull went as soon as it is over.</summary>
+        public bool FightsShowPull { get; set; }
+
+        /// <summary>A player's profile in the game's own menus.</summary>
+        public bool ProfileInGameMenus { get; set; }
 
         /// <summary>Whether it asks, on coming out of one that wasn't live, to upload it.</summary>
-        public bool FightsAskUpload { get; set; } = true;
+        public bool FightsAskUpload { get; set; }
+
+        /// <summary>The card in Battle History that sets Archon up was put away. Pressing an upload brings it back.</summary>
+        public bool ArchonSetupAway { get; set; }
 
         /// <summary>A folder with such logs besides the ones ACT and IINACT use themselves. Empty for none.</summary>
         public string MeterLogFolder { get; set; } = string.Empty;
@@ -826,6 +870,16 @@ namespace PfPresets
                 RatingsEnabled = true;
 #endif
                 Version = 10;
+            }
+
+            // 5.0.0: the Finder tab and Battle History have a switch, and it is off. Only a build from before they had one
+            // has set MeterImported by now, and whoever ran that keeps the two tabs.
+            if (Version < 11)
+            {
+#if PFP_RATINGS
+                FinderTab = BattleHistory = MeterImported;
+#endif
+                Version = 11;
             }
 
             log.Information($"[Migration] Configuration upgraded from v{startVersion} to v{Version}.");

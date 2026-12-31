@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0.0
+
+- The window follows the size set in Dalamud, and text is easier to read.
+- Profiles and the Clears page are tidied up. People who clear together share one post and one notification.
+- Feedback has moved to Settings, About.
+- Fixed on Linux: with the launcher closed, links did nothing.
+- Small fixes when the plugin unloads or updates.
+
 ## 4.2.3
 
 - Shorter help text on the Holmgang setting.

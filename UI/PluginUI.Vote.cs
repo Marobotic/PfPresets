@@ -134,7 +134,7 @@ namespace PfPresets
         private static void OpenServerLink(string? url)
         {
             if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
-                Dalamud.Utility.Util.OpenLink(uri.AbsoluteUri);
+                NativeMeter.Logs.Links.Go(uri.AbsoluteUri);
         }
 
         private void DrawVoteTab()
@@ -675,7 +675,7 @@ namespace PfPresets
                         ImGui.SameLine(0, 10);
 
                         if (DrawNeutralButton("Open in browser##pollopen", new Vector2(half, ButtonHeight)))
-                            Dalamud.Utility.Util.OpenLink(url);
+                            NativeMeter.Logs.Links.Go(url);
                     }
                     finally
                     {

@@ -147,7 +147,7 @@ namespace PfPresets
                 // This runs from a button over the game's window - a throw here would take the
                 // render thread with it, so nothing is allowed to escape.
                 pluginLog.Error(ex, "[SaveFromListing] Failed to build a preset from the listing.");
-                error = "Could not read that listing. See /xllog for details.";
+                error = "Could not read that listing. Try again.";
                 // Reported in chat rather than on the overlay: the overlay is a bare button with
                 // nowhere to put a message.
                 chatGui.Print($"[PF Analysis] {error}");

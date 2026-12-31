@@ -96,6 +96,7 @@ namespace PfPresets
             // screen, which is the same kind of choice as the accent colour beside it.
             new("Appearance", FontAwesomeIcon.Palette, () =>
             {
+                DrawTabSettings();
                 DrawAppearanceSettings();
                 DrawPlayerNameSettings();
             }, "palette"),
@@ -203,6 +204,9 @@ namespace PfPresets
                 + "such a preset as \"(Locked duty)\" instead of naming the fight. Off shows "
                 + "everything and marks the locked ones. Either way a locked preset can't be "
                 + "applied - the game won't take the listing.");
+
+            DrawAlphaSetting("Profiles in the game's menus", () => config.ProfileInGameMenus, v => config.ProfileInGameMenus = v,
+                "Right-click somebody in the chat, the party list or the friend list to open their profile here.");
 
             // Its setter goes through the confirmation rather than straight at the config - see
             // AskThenSetShowLockedDutyNames. The toggle still reads the config, so declining the
@@ -725,14 +729,14 @@ namespace PfPresets
             string problem = Meter?.Problem ?? string.Empty;
 
             bool up = Meter?.Running == true;
-            DrawSetting("Use NativeMeter", () => config.MeterEnabled,
+            DrawAlphaSetting("Use NativeMeter", () => config.MeterEnabled,
                 v =>
                 {
                     config.MeterEnabled = v;
                     Meter?.Apply();
                 },
                 "The damage meter. Off removes it from the screen, and your saved fights stay.",
-                last: problem.Length == 0 && !up);
+                last: problem.Length == 0 && !up, feature: "NativeMeter");
 
             if (problem.Length > 0)
                 DrawStatusRow(problem, last: !up);
@@ -741,19 +745,55 @@ namespace PfPresets
 
             EndSettingsSection();
 
-            if (Meter != null)
+            if (Meter == null)
+                return;
+
+            BeginSettingsSection("Battle History");
+            DrawBattleHistorySwitch(last: true);
+            EndSettingsSection();
+
+            if (config.BattleHistory || up)
                 DrawLogSections();
         }
 
+        /// <summary>The tabs that are only there for who wants them. For anybody, and nothing else has to be on first.</summary>
+        private void DrawTabSettings()
+        {
+            BeginSettingsSection("Tabs");
+            DrawAlphaSetting("Finder", () => config.FinderTab, v => config.FinderTab = v,
+                "Lists everything in the Party Finder, with a search.", feature: "the Finder tab");
+            DrawBattleHistorySwitch(last: true);
+            EndSettingsSection();
+        }
+
+        private void DrawBattleHistorySwitch(bool last)
+            => DrawAlphaSetting("Battle History", () => config.BattleHistory,
+                v =>
+                {
+                    config.BattleHistory = v;
+                    if (v)
+                        Meter?.FfLogs.Start();
+                },
+                "Your raids, pull by pull, and a button to send them to FFLogs. With NativeMeter and \"Grade my pulls\" on, it also shows how each pull went.",
+                last: last, feature: "Battle History");
+
         private void DrawBattleRecordRows()
         {
-            DrawSetting("Use ACT's numbers", () => config.MeterUseLog,
+            DrawAlphaSetting("Use ACT's numbers", () => config.MeterUseLog,
                 v =>
                 {
                     config.MeterUseLog = v;
                     Meter!.Apply();
                 },
                 "While ACT or IINACT is running, the meter reads their log and doesn't work everything out a second time.");
+
+            DrawAlphaSetting("Grade my pulls", () => config.MeterAnalyse,
+                v =>
+                {
+                    config.MeterAnalyse = v;
+                    Meter!.Apply();
+                },
+                "Battle History shows how much of each pull you spent casting, as a grade, and what went wrong. Only for you, and it stays on this computer.");
 
             if (DrawButtonRow("Battle Record", string.Empty, Meter!.IsWindowOpen ? "Close" : "Open", FontAwesomeIcon.ExternalLinkAlt))
                 Meter.ToggleWindow();
@@ -1154,6 +1194,37 @@ namespace PfPresets
                     ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.08f)));
             ImGui.SetCursorScreenPos(new Vector2(min.X, bottom + (last ? 0f : 1f)));
         }
+
+        private const string AlphaTag = "Alpha";
+
+        /// <summary>
+        /// What is new and not finished: it says so before it goes on, every time, and never when it goes off.
+        /// </summary>
+        /// <param name="feature">As it is said in "Turn on ...?".</param>
+        private void AskAlpha(string feature, Action turnOn)
+        {
+            if (IsConfirming)
+                return;
+            AskConfirm("Alpha feature", $"Turn on {feature}?", "Turn on",
+                () =>
+                {
+                    turnOn();
+                    config.Save();
+                },
+                detail: "This is unfinished work and needs more testing. It is experimental, and may or may not break.");
+        }
+
+        /// <summary>The switch of something new: tagged, and with <see cref="AskAlpha"/> before it goes on.</summary>
+        private void DrawAlphaSetting(string label, Func<bool> get, Action<bool> set, string explanation, bool last = false, string? feature = null)
+            => DrawSetting(label, get,
+                v =>
+                {
+                    if (v)
+                        AskAlpha(feature ?? $"\"{label}\"", () => set(true));
+                    else
+                        set(false);
+                },
+                explanation, last, tag: AlphaTag);
 
         private void DrawSetting(string label, Func<bool> get, Action<bool> set, string explanation,
             bool last = false, bool joinNext = false, string tag = "")

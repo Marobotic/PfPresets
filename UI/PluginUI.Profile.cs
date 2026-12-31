@@ -219,7 +219,7 @@ namespace PfPresets
             return opened;
         }
 
-        private void DrawProfileCard(CharacterIdentity who, bool showBack = true)
+        private void DrawProfileCard(CharacterIdentity who, float width, bool showBack = true)
         {
             // Opening a profile re-reads the score. Votes cast by other people in your own party
             // were otherwise invisible for the ten minutes the cache holds an entry - you saw your
@@ -275,63 +275,7 @@ namespace PfPresets
                 ImGui.Dummy(new Vector2(0, 8));
             }
 
-            // No child window, and so no height to get wrong.
-            //
-            // A child fills whatever it is given unless it is told a size, and every size this card
-            // was told came from arithmetic that went stale the moment a font changed - too short
-            // and it scrolled, too tall and it left the column half empty. The content is drawn as
-            // an ordinary group instead, measured after the fact, and the background is painted
-            // behind it on a separate draw channel. The card is then exactly its contents, always,
-            // with nothing to maintain.
-            var dl = ImGui.GetWindowDrawList();
-            Vector2 cardMin = ImGui.GetCursorScreenPos();
-            float cardWidth = ImGui.GetContentRegionAvail().X;
-
-            dl.ChannelsSplit(2);
-            dl.ChannelsSetCurrent(1);
-
-            ImGui.BeginGroup();
-            try
-            {
-                ImGui.Dummy(new Vector2(cardWidth, CardPad));
-                ImGui.Indent(CardPad);
-
-                DrawProfileIdentity(who);
-                ImGui.Dummy(new Vector2(0, 6));
-
-                // Who they are, then what they have cleared, then where you have run into them.
-                //
-                // The order is the order the questions get asked. "Seen recently in" reads last
-                // because it is the only part of the card that is about you rather than them.
-                DrawClearsSections(clears);
-                DrawClearsFooter(who, clears);
-
-                // Not on your own card. You know where you've been, and the list exists to tell
-                // you who a stranger is.
-                if (!IsSelf(who))
-                {
-                    DrawRuleHair(12f, 10f);
-                    DrawSeenRecentlyIn(who);
-                }
-
-                ImGui.Unindent(CardPad);
-                ImGui.Dummy(new Vector2(cardWidth, CardPad));
-            }
-            finally
-            {
-                ImGui.EndGroup();
-            }
-
-            float cardHeight = ImGui.GetItemRectSize().Y;
-
-            dl.ChannelsSetCurrent(0);
-            var cardMax = new Vector2(cardMin.X + cardWidth, cardMin.Y + cardHeight);
-            // The redesign's card: rounded-3xl, a faint white border.
-            dl.AddRectFilled(cardMin, cardMax, ImGui.ColorConvertFloat4ToU32(Field), 16f);
-            dl.AddRect(cardMin, cardMax, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.08f)),
-                16f, ImDrawFlags.None, 1f);
-
-            dl.ChannelsMerge();
+            DrawProfilePage(who, clears, width);
         }
 
         /// <summary>
@@ -489,7 +433,7 @@ namespace PfPresets
 
                 if (DrawSiteLink(site, who.Key, iconSize, tooltip))
                 {
-                    Dalamud.Utility.Util.OpenLink(site switch
+                    NativeMeter.Logs.Links.Go(site switch
                     {
                         LinkSite.FfLogs => CharacterLinks.FfLogs(who.Name, who.World, region!),
                         LinkSite.Tomestone => CharacterLinks.Tomestone(who.Name, who.World),
@@ -499,50 +443,6 @@ namespace PfPresets
             }
 
             ImGui.SetCursorScreenPos(restore);
-        }
-
-        private void DrawSeenRecentlyIn(CharacterIdentity who)
-        {
-            var seen = Encounters?.SeenIn(who);
-
-            // No heading over an empty list, and no line explaining that the list is empty. The
-            // section simply isn't there until there is something in it.
-            if (seen == null || seen.Count == 0)
-                return;
-
-            var dl = ImGui.GetWindowDrawList();
-            Vector2 headingPos = ImGui.GetCursorScreenPos();
-
-            using (UiCaptionFont.Push())
-            {
-                float lineH = ImGui.GetTextLineHeight();
-                float used = DrawCaption(dl, headingPos, "Seen recently in", FbSlate400);
-                ImGui.Dummy(new Vector2(used, lineH));
-            }
-
-            // Where the record lives is the sort of thing one reader in twenty wants to know, so
-            // it goes on the dot with every other explanation.
-            SameLineHelpDot("seenrecently",
-                "Duties you have run with this character, recorded on this machine only. Nothing "
-                + "about where you have played is ever sent anywhere.");
-
-            ImGui.Dummy(new Vector2(0, 6));
-
-            float right = ImGui.GetContentRegionAvail().X - CardPad;
-
-            foreach (var (duty, when) in seen)
-            {
-                string label = string.IsNullOrWhiteSpace(duty) ? "A duty" : duty;
-                string ago = Ago(when);
-                float agoW = ImGui.CalcTextSize(ago).X;
-
-                float x = ImGui.GetCursorPosX();
-                ImGui.TextColored(TextSecondary, Fit(label, right - agoW - 14f));
-                ImGui.SameLine();
-                ImGui.SetCursorPosX(x + right - agoW);
-                ImGui.TextColored(TextMuted, ago);
-            }
-
         }
 
         /// <summary>Width the caret pair occupies, so callers can reserve a fixed column for it

@@ -72,6 +72,8 @@ public sealed class BattleRecordAddon : NativeAddon {
 
     /// <summary>Where the window reads its data. Set before opening.</summary>
     public IMeterSource? Source { get; set; }
+    /// <summary>A right-click on somebody, with their name.</summary>
+    public Action<string>? OnNameMenu { get; set; }
 
     // Built in OnSetup, cleared in OnFinalize. The game frees the nodes with the addon.
     private ResNode? header;
@@ -289,6 +291,7 @@ public sealed class BattleRecordAddon : NativeAddon {
                 Position = new Vector2(6.0f, RowsTop + meterRows.Count * MeterRow.RowHeight),
                 Width = contentWidth - 10.0f,
                 OnSelected = ShowDetail,
+                OnMenu = player => OnNameMenu?.Invoke(player.Name),
                 OnWheel = direction => ScrollTo(scroll - direction, fromBar: false),
             };
             row.AttachNode(listPage);

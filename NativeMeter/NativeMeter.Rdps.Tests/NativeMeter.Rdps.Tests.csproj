@@ -22,6 +22,7 @@
     <!-- Game-free combat model: events and the encounter splitter. -->
     <Compile Include="../NativeMeter/Combat/Events.cs" Link="Linked/Events.cs" />
     <Compile Include="../NativeMeter/Combat/Encounters.cs" Link="Linked/Encounters.cs" />
+    <Compile Include="../NativeMeter/Combat/DotShares.cs" Link="Linked/DotShares.cs" />
     <Compile Include="../NativeMeter/Combat/AutoHitTable.cs" Link="Linked/AutoHitTable.cs" />
     <Compile Include="../NativeMeter/Combat/EffectDecoding.cs" Link="Linked/EffectDecoding.cs" />
     <Compile Include="../NativeMeter/Data/MeterModel.cs" Link="Linked/MeterModel.cs" />
@@ -35,7 +36,11 @@
     <Compile Include="../NativeMeter/Live/RdpsAdapter.cs" Link="Linked/RdpsAdapter.cs" />
     <Compile Include="../NativeMeter/Live/MeterModelBuilder.cs" Link="Linked/MeterModelBuilder.cs" />
     <!-- ACT's logs, all but the parts that belong into the game. -->
-    <Compile Include="../NativeMeter/Logs/*.cs" Exclude="../NativeMeter/Logs/ActLogs.cs;../NativeMeter/Logs/FfLogs.cs;../NativeMeter/Logs/PacketFeed.cs;../NativeMeter/Logs/PacketPlaces.cs;../NativeMeter/Logs/LineCapture.cs;../NativeMeter/Logs/LogNames.cs" LinkBase="Linked/Logs" />
+    <Compile Include="../NativeMeter/Logs/*.cs" Exclude="../NativeMeter/Logs/ActLogs.cs;../NativeMeter/Logs/FfLogs.cs;../NativeMeter/Logs/PacketFeed.cs;../NativeMeter/Logs/PacketPlaces.cs;../NativeMeter/Logs/LineCapture.cs;../NativeMeter/Logs/LogNames.cs;../NativeMeter/Logs/Links.cs" LinkBase="Linked/Logs" />
+    <!-- What the player did in a pull, and its grade. -->
+    <Compile Include="../NativeMeter/Analysis/*.cs" LinkBase="Linked/Analysis" />
+    <EmbeddedResource Include="../NativeMeter/Analysis/jobs.json" LogicalName="Analysis.jobs.json" />
+    <EmbeddedResource Include="../NativeMeter/Analysis/enrage.json" LogicalName="Analysis.enrage.json" />
     <!-- What starts and stops the meter in PF Analysis. MeterHostTests.cs has stand-ins for everything around it. -->
     <Compile Include="../../Core/MeterHost.cs" Link="Linked/MeterHost.cs" />
     <Compile Include="../NativeMeter/Configuration.cs" Link="Linked/Configuration.cs" />

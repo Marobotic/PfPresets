@@ -41,7 +41,7 @@ public sealed class CalloutEngine : IDisposable {
     private string? party;
     private bool inCombat;
 
-    private readonly string settingsJson;
+    private string settingsJson;
     private readonly IReadOnlyCollection<string> on;
 
     /// <summary>
@@ -154,6 +154,15 @@ public sealed class CalloutEngine : IDisposable {
     public void Player(string name, uint job, long now, uint hp = 1) {
         player = (name, job, hp);
         Tell(now, "player", name, job, hp);
+    }
+
+    /// <summary>
+    /// The saved options, after a trigger was switched off or on. What is loaded is only told which are off, so nothing of a
+    /// fight that is going on is lost; anything else that changed counts from the next load.
+    /// </summary>
+    public void Switches(string json) {
+        settingsJson = json;
+        if (script is not null) Call("switches", json);
     }
 
     public void Combat(bool fighting, long now) {

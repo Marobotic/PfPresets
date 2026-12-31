@@ -22,6 +22,22 @@ public static class TriggerList {
             .ThenBy(set => Place([.. Kinds.Select(k => k.Name)], set.Category)).ThenBy(set => set.Category, StringComparer.Ordinal)
             .ThenBy(set => set.ZoneIds.FirstOrDefault()).ThenByDescending(set => set.ZoneIds.Length)]; // "All Floors" before the first ten
 
+    /// <summary>cactbot's set for every duty. It has no switch of its own on the page: its triggers have theirs.</summary>
+    public const string General = "CactbotGeneral";
+
+    /// <summary>Those of <see cref="General"/> that are about tank actions, with a section of their own. Frog Legs is the Blue Mage's Provoke.</summary>
+    public static IReadOnlyList<(string Name, string[] Triggers)> TankActions { get; } = [
+        ("Provoke", ["General Provoke", "General Frog Legs"]), ("Shirk", ["General Shirk"]), ("Holmgang", ["General Holmgang"]),
+        ("Hallowed Ground", ["General Hallowed"]), ("Superbolide", ["General Superbolide"]), ("Living Dead", ["General Living"]),
+        ("Walking Dead", ["General Walking"]),
+    ];
+
+    /// <summary>The one other trigger of <see cref="General"/> that shows text.</summary>
+    public static TriggerName FallingAsleep { get; } = new("General Falling Asleep", "Falling Asleep", CalloutKind.Alarm);
+
+    /// <summary>Everything of <see cref="General"/> that shows text: named here, so its switches need no list read.</summary>
+    public static IReadOnlyList<string> GeneralTriggers { get; } = [.. TankActions.SelectMany(action => action.Triggers), FallingAsleep.Id];
+
     // One this list doesn't know goes after the ones it does.
     private static int Place(string[] order, string name) => Array.IndexOf(order, name) is var at && at < 0 ? order.Length : at;
 
@@ -29,8 +45,30 @@ public static class TriggerList {
     public static bool Matches(this TriggerSet set, string search) {
         if (string.IsNullOrWhiteSpace(search)) return true; // asked of every set on every frame
         var all = $"{set.ZoneLabel} {set.Category} {set.Expansion}";
-        return search.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => all.Contains(word, StringComparison.OrdinalIgnoreCase));
+        return Words(search).All(word => Has(all, word));
     }
+
+    /// <summary>
+    /// The triggers of this set that are searched for: every word is in the trigger's name or what it is about, or else in the
+    /// duty's own line, and at least one is the trigger's. So "stack" finds stacks, and "m1 stack" those of M1.
+    /// </summary>
+    public static TriggerName[] Hits(this TriggerSet set, IReadOnlyList<TriggerName> triggers, string search) {
+        var words = Words(search);
+        if (words.Length == 0 || search.Trim().Length < 3) return []; // a first letter or two would open every duty
+        var duty = $"{set.ZoneLabel} {set.Category} {set.Expansion}";
+        return [.. triggers.Where(t => {
+            var theirs = false;
+            foreach (var word in words) {
+                if (Has(t.Name, word) || t.Topic is { } topic && Has(topic, word)) theirs = true;
+                else if (!Has(duty, word)) return false;
+            }
+            return theirs;
+        })];
+    }
+
+    private static string[] Words(string search) => search.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    private static bool Has(string text, string word) => text.Contains(word, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>Why a set can't run: in a word or two, and in a sentence.</summary>
@@ -76,6 +114,26 @@ public interface ITriggerSettings {
     /// <summary>Null for a set that can run, as nearly all can. One that can't is not to be switched on.</summary>
     CantRun? WhyNot(TriggerSet set);
     void SetOn(string id, bool on);
+    /// <summary>A single trigger's own switch, whatever its set's says.</summary>
+    bool IsSwitchedOff(string trigger);
+    void Switch(string trigger, bool on);
+
+    /// <summary>What the player has written instead of one of a trigger's texts, or null.</summary>
+    string? TextOf(string trigger, string key);
+    double? SecondsOf(string trigger);
+    bool IsEdited(string trigger);
+    /// <summary>Counts at once, in the middle of a fight too. Empty is the trigger's own text again.</summary>
+    void SetText(string trigger, string key, string? text);
+    void SetSeconds(string trigger, double? seconds);
+    void ResetEdit(string trigger);
+    /// <summary>What is chosen in a duty, or null for its default. A change counts from the next pull.</summary>
+    System.Text.Json.Nodes.JsonNode? OptionOf(string set, string option);
+    void SetOption(string set, string option, System.Text.Json.Nodes.JsonNode? value);
+    /// <summary>Shows a text where it would be in a fight.</summary>
+    void Preview(CalloutKind kind, string text);
+
+    /// <summary>A switch for some triggers of <see cref="TriggerList.General"/>: see <see cref="CalloutSettings.SwitchInSet"/>.</summary>
+    void SwitchGeneral(IReadOnlyCollection<string> triggers, bool on);
     int SizePercent { get; set; }
     /// <summary>The middle of the text and its top, as shares of the screen.</summary>
     (float CenterX, float Top) Place { get; }

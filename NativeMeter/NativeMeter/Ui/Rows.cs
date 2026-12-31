@@ -127,6 +127,8 @@ public sealed class MeterRow : ResNode {
 
     public MeterPlayer? Player { get; private set; }
     public Action<MeterPlayer>? OnSelected { get; set; }
+    /// <summary>The right button.</summary>
+    public Action<MeterPlayer>? OnMenu { get; set; }
     /// <summary>Mouse wheel over the row: +1 up, -1 down (the list scrolls).</summary>
     public Action<int>? OnWheel { get; set; }
 
@@ -172,9 +174,13 @@ public sealed class MeterRow : ResNode {
 
         AddEvent(AtkEventType.MouseOver, () => hoverNode.IsVisible = Player is not null);
         AddEvent(AtkEventType.MouseOut, () => hoverNode.IsVisible = false);
-        AddEvent(AtkEventType.MouseDown, () => {
-            if (Player is not null) OnSelected?.Invoke(Player);
-        });
+        unsafe {
+            AddEvent(AtkEventType.MouseDown, (_, _, _, _, data) => {
+                if (Player is null) return;
+                if (data is not null && data->MouseData.ButtonId == 1) OnMenu?.Invoke(Player);
+                else OnSelected?.Invoke(Player);
+            });
+        }
         this.AddWheel(direction => OnWheel?.Invoke(direction));
         AddDrawFlags(DrawFlags.ClickableCursor);
     }

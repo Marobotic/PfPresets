@@ -11,7 +11,7 @@ namespace NativeMeter.Logs;
 
 /// <summary>
 /// Makes ACT's log lines out of what the game receives and hands each one, in the order of the log, to whoever wants them:
-/// the file and the triggers. The game's thread only copies; names, text, hashes and files are done on a thread of its own.
+/// the file, the triggers and the analysis. The game's thread only copies; names, text, hashes and files are done on a thread of its own.
 /// Nothing of a PvP match is passed on. Create, update and dispose it on the framework thread, and only while somebody
 /// wants the lines: its hooks are in the game as long as it is there.
 /// </summary>
@@ -32,8 +32,7 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
     }
 
     private readonly Feed feed = new();
-    private (LogFileSink? File, ILogLineSink? Triggers) wanted;
-    private volatile ILogLineSink[] sinks = []; // the same, for the other thread
+    private volatile ILogLineSink[] sinks = [];
     private PacketFeed? packets;
     private Thread? thread;
     private volatile bool stop;
@@ -50,11 +49,8 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
     public static Task<PacketPlaces> Prepare(ISigScanner scanner, IPluginLog log) => places ??= Task.Run(() => PacketPlaces.Find(scanner, log));
 
     /// <summary>Every frame, with who wants the lines now. It starts by itself, once it is known where the game has its packets.</summary>
-    public void Update(LogFileSink? file, ILogLineSink? triggers) {
-        if ((file, triggers) != wanted) {
-            wanted = (file, triggers);
-            sinks = [.. new[] { file, triggers }.OfType<ILogLineSink>()];
-        }
+    public void Update(params ReadOnlySpan<ILogLineSink?> wanted) {
+        if (!Same(wanted)) sinks = [.. wanted.ToArray().OfType<ILogLineSink>()];
         if (packets is null) {
             if (Prepare(scanner, log) is { IsCompleted: true } found) Start(found.Result);
             return;
@@ -65,6 +61,17 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
         }
         packets.Update();
         feed.Wake();
+    }
+
+    private bool Same(ReadOnlySpan<ILogLineSink?> wanted) {
+        var now = sinks;
+        var count = 0;
+        foreach (var sink in wanted) {
+            if (sink is null) continue;
+            if (count >= now.Length || now[count] != sink) return false;
+            count++;
+        }
+        return count == now.Length;
     }
 
     private void Start(PacketPlaces found) {
@@ -111,7 +118,7 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
                 }
             }
         } catch (Exception ex) {
-            problem = "reading the game has stopped. /xllog says why";
+            problem = "reading the game has stopped";
             log.Error(ex, "[NativeMeter.Log] No more lines");
         } finally {
             foreach (var reader in readers) Close(reader);
@@ -129,9 +136,9 @@ internal sealed class LineCapture(CombatTracker tracker, IGameInteropProvider in
             if (feed.Overflowed && file is not null) throw new InvalidOperationException("the lines could not be written as fast as they came");
         } catch (Exception ex) { // said once: this one gets nothing more
             reader.Failed = true;
-            if (file is null) problem = "reading the game has stopped. /xllog says why";
-            else fileProblem = "the file can't be written. /xllog says why";
-            log.Error(ex, $"[NativeMeter.Log] {(file is null ? "The triggers get no more lines" : "The log has ended")}");
+            if (file is null) problem = "reading the game has stopped";
+            else fileProblem = "the file can't be written";
+            log.Error(ex, $"[NativeMeter.Log] {(file is null ? $"{reader.Sink.GetType().Name} gets no more lines" : "The log has ended")}");
         }
     }
 

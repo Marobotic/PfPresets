@@ -133,9 +133,9 @@ python3 - "$SCRIPT_DIR" <<'MANIFEST'
 import json, sys, pathlib, collections
 
 root = pathlib.Path(sys.argv[1])
-manifest = json.loads((root / 'PfPresets.json').read_text(), object_pairs_hook=collections.OrderedDict)
+manifest = json.loads((root / 'PfPresets.json').read_text(encoding='utf-8'), object_pairs_hook=collections.OrderedDict)
 repo_path = root / 'repo' / 'repo.json'
-repo = json.loads(repo_path.read_text(), object_pairs_hook=collections.OrderedDict)
+repo = json.loads(repo_path.read_text(encoding='utf-8'), object_pairs_hook=collections.OrderedDict)
 
 # Only the fields the repo entry shares with the manifest. Everything else in there - the download
 # links, DutyDM's whole entry - is the repo's own business and is left exactly as it was.
@@ -150,7 +150,7 @@ for entry in repo:
             entry[field] = manifest[field]
     print(f"   PfPresets -> {entry['AssemblyVersion']}")
 
-repo_path.write_text(json.dumps(repo, indent=4) + "\n")
+repo_path.write_text(json.dumps(repo, indent=4) + "\n", encoding='utf-8', newline='\n')
 MANIFEST
 
 echo

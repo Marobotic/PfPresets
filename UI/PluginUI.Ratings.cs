@@ -1,6 +1,7 @@
 #if PFP_RATINGS
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -92,6 +93,7 @@ namespace PfPresets
         /// </summary>
         private static string? StatusChipFor(MainTab tab) => tab switch
         {
+            MainTab.PartyFinder or MainTab.Fights => AlphaTag,
             _ => null,
         };
 
@@ -289,24 +291,11 @@ namespace PfPresets
         //  RATINGS TAB
         // ══════════════════════════════════════════════════════════
 
-        /// <summary>The profile pane's width in the split layout, and the body width the split
-        /// needs before it earns its keep.</summary>
-        private const float ProfilePaneWidth = 320f;
-        private const float RatingsSplitMinWidth = 760f;
-
         /// <summary>The margin the tab leaves either side of itself, matching the Recruit tab's.
         /// </summary>
         private const float RatingsGutter = 12f;
 
-        /// <summary>
-        /// The My Profile tab: who you can still rate on the left, and a character on the right.
-        ///
-        /// Split rather than stacked, because the two halves answer different questions and the
-        /// tab was previously one column that swapped between them - looking someone up replaced
-        /// the list of people waiting to be rated, and going back replaced the person you were
-        /// reading. Below <see cref="RatingsSplitMinWidth"/> there is no room for two columns, so
-        /// the card goes on top and the list under it.
-        /// </summary>
+        /// <summary>The Profile tab: the names that fit what is being typed, and under them whoever was looked up, or you.</summary>
         private void DrawRatingsTab()
         {
             if (!config.CommunityEnabled)
@@ -317,12 +306,12 @@ namespace PfPresets
 
             DrawRatingSearchBar();
 
-            // Equal margins either side. The body used to start at the window's left edge and
-            // stop 16px short of the right, so the whole tab sat visibly off-centre - and the
-            // right-hand list, being the column against that edge, was the one that showed it.
+            // As wide as the search over it. The scrollbar has the margin to itself, and takes nothing from the cards.
             float bodyWidth = ImGui.GetWindowWidth() - RatingsGutter * 2f;
             ImGui.SetCursorPosX(RatingsGutter);
-            ImGui.BeginChild("RatingsBody", new Vector2(bodyWidth, 0), false);
+            ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarSize, RatingsGutter - 2f);
+            ImGui.BeginChild("RatingsBody", new Vector2(bodyWidth + RatingsGutter, 0), false);
+            ImGui.PopStyleVar();
             try
             {
                 if (!string.IsNullOrEmpty(ratingSearchError))
@@ -335,70 +324,20 @@ namespace PfPresets
                     return;
                 }
 
-                if (bodyWidth < RatingsSplitMinWidth)
+                if (profileScrollPending)
                 {
-                    // Narrow: the card first, because it is the one thing on this tab that is about
-                    // you, and the tab is called My Profile.
-                    //
-                    // While somebody is looked up, the card is the whole tab. Stacked, the lists
-                    // stayed on screen underneath a card that had opened above the fold, so looking
-                    // someone up from a list looked like it had done nothing at all - the same
-                    // people were still sitting there. Side by side there is no such problem, which
-                    // is why the wide layout keeps both.
-                    // Typing is the exception: suggestions are the answer to what is being typed
-                    // right now, and they belong on screen whoever is on the card.
-                    bool lookedUp = ratingSearchTarget != null && ratingSearchSuggestions.Count == 0;
-                    if (lookedUp && profileScrollPending)
-                    {
-                        ImGui.SetScrollY(0f);
-                        profileScrollPending = false;
-                    }
+                    ImGui.SetScrollY(0f);
+                    profileScrollPending = false;
+                }
 
-                    DrawProfilePane(compact: true);
-
-                    if (!lookedUp)
-                    {
-                        ImGui.Dummy(new Vector2(0, 8));
-                        DrawRatingLists();
-                    }
-
+                if (ratingSearchSuggestions.Count > 0)
+                {
+                    ProfileCard("found", "Players you've met", bodyWidth, DrawSearchSuggestions);
                     return;
                 }
 
-                // Wide enough for both columns: nothing was ever hidden here, so nothing needs
-                // scrolling back either.
-                profileScrollPending = false;
-
-                // THE PROFILE IS ON THE LEFT, and it gets the larger half.
-                //
-                // It was on the right in a fixed 320px column, with the lists filling everything to
-                // its left - which put the tab's subject in the margin and gave the majority of a
-                // 900px body to two lists of names. The tab is called My Profile; the card is what
-                // it is for, and it is the thing with something to show at that size.
-                float profileWidth = MathF.Max(ProfilePaneWidth, (bodyWidth - 18f) * 0.54f);
-                float listWidth = bodyWidth - profileWidth - 18f;
-
-                ImGui.BeginChild("RatingsProfileColumn", new Vector2(profileWidth, -1), false);
-                try
-                {
-                    DrawProfilePane(compact: false);
-                }
-                finally
-                {
-                    ImGui.EndChild();
-                }
-
-                ImGui.SameLine(0, 18);
-
-                ImGui.BeginChild("RatingsListColumn", new Vector2(listWidth, -1), false);
-                try
-                {
-                    DrawRatingLists();
-                }
-                finally
-                {
-                    ImGui.EndChild();
-                }
+                if ((ratingSearchTarget ?? LocalIdentity?.Invoke()) is { } who)
+                    DrawProfileCard(who, bodyWidth, showBack: ratingSearchTarget != null);
             }
             finally
             {
@@ -406,80 +345,29 @@ namespace PfPresets
             }
         }
 
-        /// <summary>
-        /// The right-hand pane: whoever was looked up, or you.
-        ///
-        /// Falling back to your own card rather than leaving the pane empty is the whole reason the
-        /// tab is named My Profile - with nothing searched, the thing worth showing is your own
-        /// standing.
-        /// </summary>
-        private void DrawProfilePane(bool compact)
+        private int metShown = MetFirst;
+        private const int MetFirst = 10;
+
+        private void DrawRecentPlayers(IReadOnlyList<PlayerSeen> met, float width, int columns)
         {
-            var who = ratingSearchTarget ?? LocalIdentity?.Invoke();
-            if (who == null)
-                return;
-
-            bool searched = ratingSearchTarget != null;
-
-            DrawListHeading(searched ? "Looked up" : "Your profile");
-
-            // No measured height in either layout: the card sizes itself to its contents now, so
-            // "compact" is simply the same card in a narrower column.
-            DrawProfileCard(who, showBack: searched);
-
-            // And room beneath it. The card is the last thing in this column, so without a spacer
-            // its lower edge is the window's - a rounded corner sitting flush against the frame,
-            // which reads as the card having been cut off rather than as the column ending.
-            ImGui.Dummy(new Vector2(0, Space.Gutter));
-        }
-
-        /// <summary>
-        /// The left-hand column: the people you can still vote on, then everyone else you have met.
-        ///
-        /// Two sections with headings, rather than one list that changes meaning halfway down. The
-        /// first section keeps its rows even when it is empty - "nobody right now" is information,
-        /// and a heading that disappears takes the explanation with it.
-        /// </summary>
-        private void DrawRatingLists()
-        {
-            // A name being typed matches people you have met; those matches are what the column is
-            // for while they exist.
-            if (ratingSearchSuggestions.Count > 0)
-            {
-                DrawSearchSuggestions();
-                return;
-            }
-
-            DrawRecentPlayers();
-        }
-
-        private void DrawRecentPlayers()
-        {
-            var recent = Players?.Recent(PlayerHistory.RecentShown);
-            if (recent == null || recent.Count == 0)
-                return;
-
-            // How many of them are on screen is a fact about the list, not about the people in it,
-            // and search finds anyone below the cut anyway - so it lives on the heading's "?"
-            // rather than as a line of its own.
-            int total = Players?.MetCount ?? recent.Count;
-            bool capped = total > recent.Count;
-
-            DrawListHeading("Everyone you have met",
-                capped ? "recentcount" : null,
-                capped
-                    ? $"Showing the {recent.Count} most recent of {total}. Everyone else is still "
-                        + "here - search for them by name."
-                    : null);
-
             clickedProfile = null;
-
-            DrawListCard(() =>
+            float left = ImGui.GetCursorScreenPos().X, y = ImGui.GetCursorScreenPos().Y, next = y, each = (width - 12f) / columns;
+            for (int i = 0; i < Math.Min(met.Count, metShown); i++)
             {
-                foreach (var entry in recent)
-                    DrawRecentPlayerRow(entry);
-            });
-
+                if (i % columns == 0)
+                    y = next;
+                ImGui.SetCursorScreenPos(new Vector2(left + i % columns * each, y));
+                DrawRecentPlayerRow(met[i], each);
+                next = MathF.Max(next, ImGui.GetCursorScreenPos().Y);
+            }
+            ImGui.SetCursorScreenPos(new Vector2(left, next));
+            if (metShown < met.Count)
+            {
+                ImGui.Dummy(new Vector2(0f, 6f));
+                ImGui.SetCursorPosX(ProfilePad);
+                if (BigButton("##moremet", "Show more", null, new Vector2(width - ProfilePad * 2f, 34f), false))
+                    metShown += 20;
+            }
             if (clickedProfile != null)
             {
                 OpenProfile(clickedProfile);
@@ -536,7 +424,7 @@ namespace PfPresets
         /// </summary>
         private float RecentRowHeight() => HoverRowHeight() + 2f;
 
-        private void DrawRecentPlayerRow(PlayerSeen entry)
+        private void DrawRecentPlayerRow(PlayerSeen entry, float width)
         {
             // Whether this row is inside the scroll view rather than above or below it. The list is
             // everyone this install has ever met - hundreds of people on an old one - and the
@@ -588,7 +476,7 @@ namespace PfPresets
                     && IsRowClicked(start, timeRight))
                     clickedProfile = entry.Identity;
             }, contextMenu: () => DrawPlayerMenuItems(entry.Identity),
-               height: RecentRowHeight());
+               height: RecentRowHeight(), width: width);
         }
 
         /// <summary>
@@ -610,6 +498,8 @@ namespace PfPresets
         private void DrawPlayerMenuItems(CharacterIdentity who, string? dutyName = null,
             uint dutyRowId = 0, PartyMemberInfo? kick = null)
         {
+            // Room behind the words as before them.
+            ImGui.Dummy(new Vector2(140f, 0f));
             if (ImGui.Selectable("  View profile"))
                 OpenProfile(who);
 
@@ -676,11 +566,11 @@ namespace PfPresets
             // item invites a hover looking for an explanation that isn't worth writing.
             string? region = Worlds?.GetFfLogsRegion(who.World);
             if (region != null && ImGui.Selectable("  FFLogs"))
-                Dalamud.Utility.Util.OpenLink(CharacterLinks.FfLogs(who.Name, who.World, region));
+                NativeMeter.Logs.Links.Go(CharacterLinks.FfLogs(who.Name, who.World, region));
             if (ImGui.Selectable("  Tomestone"))
-                Dalamud.Utility.Util.OpenLink(CharacterLinks.Tomestone(who.Name, who.World));
+                NativeMeter.Logs.Links.Go(CharacterLinks.Tomestone(who.Name, who.World));
             if (ImGui.Selectable("  Lodestone"))
-                Dalamud.Utility.Util.OpenLink(CharacterLinks.LodestoneSearch(who.Name, who.World));
+                NativeMeter.Logs.Links.Go(CharacterLinks.LodestoneSearch(who.Name, who.World));
         }
 
         /// <summary>Shown until the feature is switched on. It states plainly what turning it on
@@ -807,12 +697,6 @@ namespace PfPresets
         /// picking anyone else, right-click menu included.</summary>
         private void DrawSearchSuggestions()
         {
-            ImGui.Dummy(new Vector2(0, 6));
-            ImGui.Indent(8);
-            DrawSectionLabel("Players you've met");
-            ImGui.Unindent(8);
-            ImGui.Dummy(new Vector2(0, 2));
-
             // The click is recorded here and acted on after the loop.
             //
             // Selecting a result clears this very list, and doing that from inside the row's own

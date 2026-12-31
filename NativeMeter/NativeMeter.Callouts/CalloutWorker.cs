@@ -101,6 +101,9 @@ public sealed class CalloutWorker : ILogLineSink, IDisposable {
         Post((e, at) => e.Line(line, at));
     }
 
+    /// <summary>A trigger was switched off or on: see <see cref="CalloutEngine.Switches"/>.</summary>
+    public void Switches(string settingsJson) => Post((e, _) => e.Switches(settingsJson));
+
     public bool TryTake(out Callout callout) => outbox.TryDequeue(out callout!);
 
     /// <summary>Stops the thread. Doesn't wait: it only touches its own state.</summary>

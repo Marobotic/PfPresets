@@ -631,7 +631,7 @@ namespace PfPresets
         /// Everything measured, so the paint pass can be handed one thing rather than fourteen.
         /// </summary>
         private readonly record struct AnnounceLayout(
-            string Who, string Verb, string Fight,
+            string Who, string Verb, string Fight, string Tail, float FightW, float TailW,
             IFontHandle WhoFont, IFontHandle VerbFont, IFontHandle FightFont,
             float WhoW, float VerbW, float WhoH, float FightH, float LineH,
             IDalamudTextureWrap? FightArt, float IconSize, float IconAdvance,
@@ -847,7 +847,9 @@ namespace PfPresets
             // the MMO announcements this is borrowed from word it. Three runs rather than one string
             // only so the name and the fight can carry the weight and the joining words can step
             // back - it is the same sentence either way.
-            string who = $"{DisplayName(post.Name)} ({post.World})";
+            // Several of us in one clear are one sentence, with "together!" at its end.
+            string who = post.With.Count == 0 ? $"{DisplayName(post.Name)} ({post.World})" : NamesOf(post);
+            string tail = post.With.Count == 0 ? string.Empty : " together!";
             string fight = string.IsNullOrWhiteSpace(post.Title) ? post.FightLabel : post.Title;
             const string verb = " cleared ";
 
@@ -865,8 +867,12 @@ namespace PfPresets
                 whoH = ImGui.GetTextLineHeight();
             }
 
+            float tailW;
             using (verbFont.Push())
+            {
                 verbW = ImGui.CalcTextSize(verb).X;
+                tailW = tail.Length > 0 ? ImGui.CalcTextSize(tail).X : 0f;
+            }
 
             using (fightFont.Push())
             {
@@ -893,10 +899,10 @@ namespace PfPresets
             float iconAdvance = iconSize + AnnounceFightIconGap;
 
             var size = new Vector2(
-                whoW + verbW + iconAdvance + fightW + AnnounceActionsWidth + AnnouncePadX * 2f,
+                whoW + verbW + iconAdvance + fightW + tailW + AnnounceActionsWidth + AnnouncePadX * 2f,
                 bodyH + AnnouncePadY * 2f);
 
-            return new AnnounceLayout(who, verb, fight, whoFont, verbFont, fightFont,
+            return new AnnounceLayout(who, verb, fight, tail, fightW, tailW, whoFont, verbFont, fightFont,
                 whoW, verbW, whoH, fightH, lineH, art, iconSize, iconAdvance, size);
         }
 
@@ -1003,6 +1009,11 @@ namespace PfPresets
                 dl.AddText(new Vector2(x, centreY - l.FightH * 0.5f),
                     ImGui.ColorConvertFloat4ToU32(Ink with { W = alpha }), l.Fight);
 
+            if (l.Tail.Length > 0)
+                using (l.VerbFont.Push())
+                    dl.AddText(new Vector2(x + l.FightW, centreY - l.WhoH * 0.5f),
+                        ImGui.ColorConvertFloat4ToU32(Accent with { W = alpha }), l.Tail);
+
             if (actionFade <= 0f)
                 return;
 
@@ -1016,7 +1027,7 @@ namespace PfPresets
             // yours to take back.
             bool locked = post.HeartLocked && !post.Hearted;
             bool filled = post.Hearted || locked;
-            bool canPress = !locked && !IsSelf(post.Identity);
+            bool canPress = !locked && !IsOwnClear(post);
 
             Vector4 heartColour = filled
                 ? Accent
@@ -1057,7 +1068,7 @@ namespace PfPresets
             if (post.HeartLocked && !post.Hearted)
                 return;
 
-            if (IsSelf(post.Identity))
+            if (IsOwnClear(post))
                 return;
 
             if (post.Hearted)

@@ -8,6 +8,7 @@ using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using KamiToolKit;
+using NativeMeter.Analysis;
 using NativeMeter.Callouts;
 using NativeMeter.Combat;
 using NativeMeter.Live;
@@ -57,7 +58,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     private LineCapture? capture;
     private LogFileSink? file;
     private string? captureFailure;
-    private (bool Log, object? Triggers) failedFor;
+    private (bool Log, object? Triggers, bool Analyse) failedFor;
     private readonly SecondChance chance = new();
     private readonly HashSet<string> said = [];
     private BattleRecordAddon? battleRecord;
@@ -65,6 +66,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
     private BattleRecordDtr? dtrEntry;
     private HotkeyListener? hotkey;
     private CalloutService? callouts;
+    private PullAnalyzer? analyzer;
     private readonly CancellationTokenSource warmupCancel = new();
     private Task? warmup;
 
@@ -74,6 +76,10 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         // Every finished battle is kept on disk (history/), across sessions. Read before the game's thread is needed.
         var history = History = new Data.HistoryStore(System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "history"));
 
+        Reports = new ReportStore(System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "reports"), ex => Log.Error(ex, "[NativeMeter] A pull's report could not be saved or read"));
+        OldPulls = new OldPulls(Reports, () => new SavedLog(new SheetFacts(DataManager), Reports!, ex => Failed("Grading a saved log", ex)) { Held = [] },
+            System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "reports", "read.txt"), ex => Failed("Reading a fight out of its log", ex));
+
         // Capture + rDPS first, on the framework thread (hooks and game data).
         await Framework.RunOnFrameworkThread(() => {
             var text = new GameText(DataManager);
@@ -81,7 +87,8 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             tracker.Enable();
             live = new LiveMeter(tracker, text, Log, PluginInterface.GetPluginConfigDirectory(), history,
                 () => ObjectTable.LocalPlayer?.Name.TextValue ?? string.Empty);
-            logs = new ActLogs(tracker, history, text, config, ObjectTable, ClientState, Condition, Log, PluginInterface.ConfigFile.DirectoryName!);
+            logs = new ActLogs(tracker, history, text, config, ObjectTable, ClientState, Condition, Log, PluginInterface.ConfigFile.DirectoryName!,
+                () => new SavedLog(new SheetFacts(DataManager), Reports!, ex => Failed("Grading a saved log", ex)));
             Try("callouts", () => callouts = new CalloutService(tracker, Condition, ClientState, ChatGui, Log, Framework, PluginInterface.GetPluginConfigDirectory(),
                 () => LineCapture.Prepare(SigScanner, Log)));
             // Subscribed after the tracker's own handler, so each frame's events are processed before the meter ticks.
@@ -94,6 +101,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             Subtitle = string.Empty,
             Size = BattleRecordAddon.ListSize,
             Source = live,
+            OnNameMenu = config.NameMenu,
         };
 
         partyListNumbers = new PartyListNumbers(BarSource, Log);
@@ -204,6 +212,14 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         }
 
         await KamiToolKitLibrary.DisposeAsync();
+        OldPulls?.Dispose();
+        if (Reports is { } reports) {
+            try {
+                await reports.Written.WaitAsync(TimeSpan.FromSeconds(5));
+            } catch (Exception ex) {
+                Log.Error(ex, "[NativeMeter] The last pull's report was not saved");
+            }
+        }
         logs = null;
         live = null;
         tracker = null;
@@ -241,32 +257,46 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         if (said.Add(what + ex.Message)) Log.Error(ex, $"[NativeMeter] {what} failed (said once)");
     }
 
-    /// <summary>The log's lines are made while the log is to be written or a trigger set runs here, and otherwise nothing of it is in the game.</summary>
+    /// <summary>The log's lines are made while the log is to be written, a trigger set runs here or pulls are to be judged, and otherwise nothing of it is in the game.</summary>
     private void CaptureLines() {
-        if (!config.WriteLog) file = null;
+        var write = config.WriteLog || config.LogNeeded();
+        if (!write) file = null;
         else file ??= new LogFileSink(LogFolders.OurFolder(PluginInterface.GetPluginConfigDirectory()));
         var triggers = callouts?.Sink;
-        if (captureFailure is not null && (config.WriteLog, triggers) == failedFor) return; // it would be the same in the next frame
+        if (!config.Analyse) analyzer = null;
+        else analyzer ??= Analyzer();
+        if (captureFailure is not null && (write, triggers, config.Analyse) == failedFor) return; // it would be the same in the next frame
         captureFailure = null;
         var now = Environment.TickCount64;
         if (chance.Waiting(now)) return;
         try {
-            if (file is null && triggers is null) {
+            if (file is null && triggers is null && analyzer is null) {
                 capture?.Dispose();
                 capture = null;
                 return;
             }
             capture ??= new LineCapture(tracker!, GameInterop, SigScanner, Condition, ChatGui, DataManager, Log);
-            capture.Update(file, triggers);
+            capture.Update(file, triggers, analyzer);
         } catch (Exception ex) {
             var again = chance.Failed(now);
-            if (!again) captureFailure = "reading the game failed. /xllog says why";
-            failedFor = (config.WriteLog, triggers);
+            if (!again) captureFailure = "reading the game failed";
+            failedFor = (write, triggers, config.Analyse);
             Log.Error(ex, $"[NativeMeter] Reading the game for the log and the triggers failed. {(again ? "It starts again in a few seconds" : "It has ended")}");
             Try("log capture", () => capture?.Dispose());
             capture = null;
             file = null; // closed with it
+            analyzer = null; // the next one begins with a log's beginning
         }
+    }
+
+    private PullAnalyzer Analyzer() {
+        var said = false;
+        var made = new PullAnalyzer(new SheetFacts(DataManager), () => DateTime.UtcNow, ex => {
+            if (!said) Log.Error(ex, "[NativeMeter] Judging a pull failed (said once)");
+            said = true;
+        });
+        made.Finished += Reports!.Save;
+        return made;
     }
 
     /// <summary>Info bar and party-list numbers: live/latest snapshot, shown during a fight and after it until the next pull or a zone change.</summary>
@@ -292,7 +322,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
                 OnDumpCommand();
                 return;
             case "callouts":
-                Framework.RunOnFrameworkThread(() => ChatGui.Print(callouts?.Command(rest) ?? "Callouts didn't start; see /xllog.", "PF Analysis"));
+                Framework.RunOnFrameworkThread(() => ChatGui.Print(callouts?.Command(rest) ?? "Callouts didn't start.", "PF Analysis"));
                 return;
             case "live":
                 Framework.RunOnFrameworkThread(() => {
@@ -371,6 +401,15 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
 
     /// <summary>Every saved battle. Null before <see cref="LoadAsync"/>.</summary>
     public Data.HistoryStore? History { get; private set; }
+
+    /// <summary>What the player did in each pull. Null before <see cref="LoadAsync"/>.</summary>
+    public ReportStore? Reports { get; private set; }
+
+    /// <summary>Judges what was fought before, from the logs. Null before <see cref="LoadAsync"/>.</summary>
+    public OldPulls? OldPulls { get; private set; }
+
+    /// <summary>What somebody else did in a pull of theirs, worked out like the player's own. Not on the game's thread: it takes a moment.</summary>
+    public PullReport? ReportOf(OtherPull pull, uint territory, DateTime at) => pull.Report(new SheetFacts(DataManager), territory, at);
 
     /// <summary>The fight that goes on or was last in this place, and whether it is to be shown.</summary>
     public (Data.MeterSnapshot Snapshot, bool Show) Now => BarSource();

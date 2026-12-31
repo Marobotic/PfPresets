@@ -1,0 +1,877 @@
+[
+{
+ "job": "PLD",
+ "jobId": 19,
+ "role": "tank",
+ "patch": "7.4",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [
+  {"action":20,"shares":[],"name":"Fight or Flight","recast":60,"charges":1,"burst":true,"slack":5,"minLevel":2},
+  {"action":36921,"shares":[7383],"name":"Imperator","recast":60,"charges":1,"burst":true,"slack":10,"minLevel":68},
+  {"action":25747,"shares":[29],"name":"Expiacion","recast":30,"charges":1,"burst":false,"slack":8,"minLevel":30},
+  {"action":23,"shares":[],"name":"Circle of Scorn","recast":30,"charges":1,"burst":false,"slack":8,"minLevel":50},
+  {"action":16461,"shares":[],"name":"Intervene","recast":30,"charges":2,"burst":false,"slack":30,"minLevel":66}
+ ],
+ "procs": [
+  {"status":3847,"name":"Goring Blade Ready","use":[3538],"minLevel":54},
+  {"status":3019,"name":"Confiteor Ready","use":[16459],"minLevel":80},
+  {"status":3831,"name":"Blade of Honor Ready","use":[36922],"minLevel":100},
+  {"status":1902,"name":"Atonement Ready","use":[16460],"minLevel":76},
+  {"status":3827,"name":"Supplication Ready","use":[36918],"minLevel":76},
+  {"status":3828,"name":"Sepulchre Ready","use":[36919],"minLevel":76},
+  {"status":2673,"name":"Divine Might","use":[7384,16458],"minLevel":64}
+ ],
+ "raidBuff": null,
+ "combos": [
+  [9,15,3539],
+  [9,15,21],
+  [7381,16457]
+ ],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"When you have to step away, fill the gap with a ranged spell or Shield Lob instead of waiting."},
+  {"key":"weave","text":"Put at most two abilities between two weaponskills so the next one is never late."},
+  {"key":"burst","text":"Press Fight or Flight as soon as it is ready and put your sword combo, Goring Blade and your strongest abilities inside it."},
+  {"key":"general","text":"Spend every follow-up from one Royal Authority before you finish the next one."},
+  {"key":"cooldown.20","text":"Fight or Flight starts your burst, so every second it waits pushes all later bursts back."},
+  {"key":"cooldown.16461","text":"Keep Intervene for Fight or Flight, but do not sit on both charges."},
+  {"key":"proc.2673","text":"Divine Might makes one Holy Spirit instant, so use it before your next combo finisher."},
+  {"key":"proc.3019","text":"Use Confiteor and the three blades right after Imperator, while your damage is raised."}
+ ],
+ "notes": "Sword combo follow-ups last 30 s. The Balance pages say 7.4; the game is on 7.5. Intervene may be held for movement, hence the long slack."
+},
+{
+ "job": "WAR",
+ "jobId": 21,
+ "role": "tank",
+ "patch": "7.4",
+ "dots": [],
+ "buffs": [
+  {"status":2677,"action":45,"name":"Surging Tempest","target":90,"minLevel":50}
+ ],
+ "cooldowns": [
+  {"action":7389,"shares":[],"name":"Inner Release","recast":60,"charges":1,"burst":true,"slack":8,"minLevel":70},
+  {"action":52,"shares":[],"name":"Infuriate","recast":60,"charges":2,"burst":false,"slack":20,"minLevel":50},
+  {"action":7387,"shares":[25752],"name":"Upheaval","recast":30,"charges":1,"burst":false,"slack":8,"minLevel":64},
+  {"action":7386,"shares":[],"name":"Onslaught","recast":30,"charges":3,"burst":false,"slack":30,"minLevel":88}
+ ],
+ "procs": [
+  {"status":1177,"name":"Inner Release","use":[3549,3550],"minLevel":70},
+  {"status":1897,"name":"Nascent Chaos","use":[16465,16463],"minLevel":72},
+  {"status":2624,"name":"Primal Rend Ready","use":[25753],"minLevel":90},
+  {"status":3834,"name":"Primal Ruination Ready","use":[36925],"minLevel":100},
+  {"status":3901,"name":"Wrathful","use":[36924],"minLevel":96}
+ ],
+ "raidBuff": null,
+ "combos": [
+  [31,37,42],
+  [31,37,45],
+  [41,16462]
+ ],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use Tomahawk when the enemy is out of reach so your weaponskills keep rolling."},
+  {"key":"weave","text":"Put at most two abilities between two weaponskills so the next one is never late."},
+  {"key":"burst","text":"Save Beast Gauge for the party buffs and empty it there with Inner Release and Infuriate."},
+  {"key":"general","text":"Spend with Fell Cleave before your next combo step would push the Beast Gauge past 100."},
+  {"key":"buff.2677","text":"Keep Surging Tempest running with Storm's Eye, refreshing with about 7 to 15 seconds left."},
+  {"key":"cooldown.7389","text":"Use Inner Release every time it is ready unless the enemy is about to leave."},
+  {"key":"cooldown.52","text":"Do not let Infuriate sit on two charges."},
+  {"key":"cooldown.7387","text":"Upheaval is free damage every 30 seconds, so press it whenever it is ready."},
+  {"key":"proc.1177","text":"Use all three free Fell Cleaves before Inner Release ends."}
+ ],
+ "notes": "Fell Cleave and Decimate shorten Infuriate by 5 s each, so a count made from the 60 s recast is on the low side. No gauge: Inner Release makes spenders free, which ids alone cannot show. Berserk (below 70) is not in xivanalysis. The Balance landing page says 7.4."
+},
+{
+ "job": "DRK",
+ "jobId": 32,
+ "role": "tank",
+ "patch": "7.5",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [
+  {"action":7390,"shares":[3625],"name":"Delirium","recast":60,"charges":1,"burst":true,"slack":8,"minLevel":35},
+  {"action":16472,"shares":[],"name":"Living Shadow","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":80},
+  {"action":25757,"shares":[],"name":"Shadowbringer","recast":60,"charges":2,"burst":true,"slack":60,"minLevel":90},
+  {"action":3639,"shares":[],"name":"Salted Earth","recast":90,"charges":1,"burst":false,"slack":8,"minLevel":52},
+  {"action":3643,"shares":[3641],"name":"Carve and Spit","recast":60,"charges":1,"burst":false,"slack":8,"minLevel":56}
+ ],
+ "procs": [
+  {"status":3836,"name":"Delirium","use":[36928,36929,36930,36931,7392,7391],"minLevel":68},
+  {"status":3837,"name":"Scorn","use":[36932],"minLevel":100}
+ ],
+ "raidBuff": null,
+ "combos": [
+  [3617,3623,3632],
+  [3621,16468]
+ ],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use Unmend when the enemy is out of reach so your weaponskills keep rolling."},
+  {"key":"weave","text":"Spread Edge of Shadow over your burst so no weaponskill is delayed by a third ability."},
+  {"key":"burst","text":"Spend your saved MP, Blood Gauge, both Shadowbringers and Disesteem inside the party buffs."},
+  {"key":"general","text":"Never let MP fill up, and keep the damage bonus from Edge or Flood of Shadow running all fight."},
+  {"key":"cooldown.16472","text":"Living Shadow is one of your biggest hits, so send it a few seconds before the party buffs."},
+  {"key":"cooldown.25757","text":"Hold both Shadowbringers for the two-minute buffs, but never lose a charge by waiting longer."},
+  {"key":"cooldown.7390","text":"Press Delirium every time it is ready."},
+  {"key":"proc.3837","text":"Use Disesteem before the effect from Living Shadow runs out."}
+ ],
+ "notes": "Darkside is a gauge timer, not a status in the data, so its uptime is not listed. Delirium changes Bloodspiller and Quietus below 96 and the Scarlet combo from 96. Blood Weapon gauge comes from landed hits, so no gauge is listed."
+},
+{
+ "job": "GNB",
+ "jobId": 37,
+ "role": "tank",
+ "patch": "7.4",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [
+  {"action":16138,"shares":[],"name":"No Mercy","recast":60,"charges":1,"burst":true,"slack":5,"minLevel":2},
+  {"action":16164,"shares":[],"name":"Bloodfest","recast":60,"charges":1,"burst":true,"slack":5,"minLevel":76},
+  {"action":25760,"shares":[],"name":"Double Down","recast":60,"charges":1,"burst":true,"slack":8,"minLevel":90},
+  {"action":16146,"shares":[],"name":"Gnashing Fang","recast":30,"charges":2,"burst":true,"slack":10,"minLevel":60},
+  {"action":16165,"shares":[16144],"name":"Blasting Zone","recast":30,"charges":1,"burst":false,"slack":8,"minLevel":18},
+  {"action":16159,"shares":[],"name":"Bow Shock","recast":60,"charges":1,"burst":true,"slack":10,"minLevel":62}
+ ],
+ "procs": [
+  {"status":3886,"name":"Ready to Break","use":[16153],"minLevel":54},
+  {"status":3840,"name":"Ready to Reign","use":[36937],"minLevel":100},
+  {"status":1842,"name":"Ready to Rip","use":[16156],"minLevel":70},
+  {"status":1843,"name":"Ready to Tear","use":[16157],"minLevel":70},
+  {"status":1844,"name":"Ready to Gouge","use":[16158],"minLevel":70},
+  {"status":2686,"name":"Ready to Blast","use":[25759],"minLevel":86},
+  {"status":3839,"name":"Ready to Raze","use":[36936],"minLevel":96}
+ ],
+ "raidBuff": null,
+ "combos": [
+  [16137,16139,16145],
+  [16141,16149]
+ ],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use Lightning Shot when the enemy is out of reach so your weaponskills keep rolling."},
+  {"key":"weave","text":"Press the Continuation ability right after each step that unlocks it, before the next weaponskill."},
+  {"key":"burst","text":"Fit Double Down, Sonic Break, the Reign of Beasts chain and Gnashing Fang inside No Mercy."},
+  {"key":"general","text":"Use Burst Strike before a finished combo would give you a cartridge you cannot hold."},
+  {"key":"cooldown.16138","text":"No Mercy is your damage window, so use it every time it is ready."},
+  {"key":"cooldown.16146","text":"Do not let Gnashing Fang sit on two charges."},
+  {"key":"cooldown.16164","text":"Use Bloodfest on cooldown, normally just before No Mercy."},
+  {"key":"proc.1842","text":"Jugular Rip is lost if you press another weaponskill first."},
+  {"key":"proc.3886","text":"Sonic Break is only there after No Mercy, so do not forget it in the burst."}
+ ],
+ "notes": "Sonic Break has no recast of its own any more (xivanalysis data still says 60 s), so it is a proc here. Cartridge capacity changes during Bloodfest, so no gauge is listed. The Balance pages say 7.4."
+},
+{
+ "job": "WHM",
+ "jobId": 24,
+ "role": "healer",
+ "patch": "7.3",
+ "dots": [
+  {"status":1871,"statusAlso":[143,144],"action":16532,"name":"Dia","target":95,"minLevel":4}
+ ],
+ "buffs": [],
+ "cooldowns": [
+  {"action":136,"shares":[],"name":"Presence of Mind","recast":120,"charges":1,"burst":true,"slack":10,"minLevel":30},
+  {"action":3571,"shares":[],"name":"Assize","recast":40,"charges":1,"burst":false,"slack":10,"minLevel":56}
+ ],
+ "procs": [
+  {"status":3879,"name":"Sacred Sight","use":[37009],"minLevel":92}
+ ],
+ "raidBuff": null,
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Start the next cast as soon as you can, and move during the last part of a cast or with instant spells."},
+  {"key":"weave","text":"One ability after a cast spell is safe; keep two for after instant spells."},
+  {"key":"burst","text":"Hold Afflatus Misery and Glare IV for the party buffs, then put Dia back on as the window ends."},
+  {"key":"general","text":"Heal with lilies and abilities when you can, so your time stays on damage spells."},
+  {"key":"dot.1871","text":"Keep Dia on the enemy, renewing it as it is about to fall off."},
+  {"key":"cooldown.3571","text":"Assize is damage as well as healing, so use it whenever it is ready."},
+  {"key":"cooldown.136","text":"Use Presence of Mind early and then every time it returns, ideally with the party buffs."},
+  {"key":"proc.3879","text":"Cast all three Glare IV before Sacred Sight ends."}
+ ],
+ "notes": "Only damage is judged. The Balance landing page says 7.3 (openers page 7.4); the game is on 7.5."
+},
+{
+ "job": "SCH",
+ "jobId": 28,
+ "role": "healer",
+ "patch": "7.4",
+ "dots": [
+  {"status":1895,"statusAlso":[189],"action":16540,"name":"Biolysis","target":95,"minLevel":26}
+ ],
+ "buffs": [],
+ "cooldowns": [
+  {"action":7436,"shares":[],"name":"Chain Stratagem","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":66},
+  {"action":166,"shares":[],"name":"Aetherflow","recast":60,"charges":1,"burst":false,"slack":10,"minLevel":45}
+ ],
+ "procs": [
+  {"status":3882,"name":"Impact Imminent","use":[37012],"minLevel":92}
+ ],
+ "raidBuff": {"action":7436,"status":1221,"name":"Chain Stratagem","recast":120,"minLevel":66},
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use Ruin II only while you must keep moving, and Broil the rest of the time."},
+  {"key":"weave","text":"One ability after a cast spell is safe; keep two for after Ruin II or other instant spells."},
+  {"key":"burst","text":"Line Chain Stratagem up with the party buffs and spend your Aetherflow stacks inside it."},
+  {"key":"general","text":"Use up your Aetherflow stacks before Aetherflow is ready again."},
+  {"key":"dot.1895","text":"Keep Biolysis on the enemy, and renew it late in the buff window."},
+  {"key":"cooldown.7436","text":"Chain Stratagem helps the whole party, so use it every two minutes with the other buffs."},
+  {"key":"cooldown.166","text":"Press Aetherflow when it is ready so your stacks and MP keep coming."},
+  {"key":"proc.3882","text":"Use Baneful Impaction after Chain Stratagem before it expires."}
+ ],
+ "notes": "Only damage is judged. Below level 26 the first Bio is not in xivanalysis. The Balance pages say 7.4."
+},
+{
+ "job": "AST",
+ "jobId": 33,
+ "role": "healer",
+ "patch": "7.3",
+ "dots": [
+  {"status":1881,"statusAlso":[838,843],"action":16554,"name":"Combust III","target":95,"minLevel":4}
+ ],
+ "buffs": [],
+ "cooldowns": [
+  {"action":16552,"shares":[],"name":"Divination","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":50}
+ ],
+ "procs": [
+  {"status":3893,"name":"Divining","use":[37029],"minLevel":92}
+ ],
+ "raidBuff": {"action":16552,"status":1878,"name":"Divination","recast":120,"minLevel":50},
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Keep casting your Malefic spell, and use Lightspeed or a Combust refresh when you have to move."},
+  {"key":"weave","text":"One ability after a cast spell is safe; keep two for Lightspeed or instant spells."},
+  {"key":"burst","text":"Use Divination with the party buffs and put your damage cards and Oracle inside it."},
+  {"key":"general","text":"Give damage cards out rather than holding them past the next draw."},
+  {"key":"dot.1881","text":"Keep Combust on the enemy, renewing it as it is about to fall off."},
+  {"key":"cooldown.16552","text":"Use Divination every time it is ready, together with the other party buffs."},
+  {"key":"proc.3893","text":"Cast Oracle before Divining runs out."}
+ ],
+ "notes": "Only damage is judged. Earthly Star is left out because its timing is set by healing. The Balance pages say 7.3 and its opener page was last changed in 2022."
+},
+{
+ "job": "SGE",
+ "jobId": 40,
+ "role": "healer",
+ "patch": "7.3",
+ "dots": [
+  {"status":2616,"statusAlso":[2614,2615,3897],"action":24314,"name":"Eukrasian Dosis III","target":95,"minLevel":30}
+ ],
+ "buffs": [],
+ "cooldowns": [
+  {"action":24313,"shares":[24289,24307],"name":"Phlegma III","recast":40,"charges":2,"burst":true,"slack":30,"minLevel":26},
+  {"action":37033,"shares":[],"name":"Psyche","recast":60,"charges":1,"burst":false,"slack":10,"minLevel":92}
+ ],
+ "procs": [],
+ "raidBuff": null,
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use Toxikon or Phlegma to move, and keep casting Dosis the rest of the time."},
+  {"key":"weave","text":"One ability after a cast spell is safe; keep two for after instant spells."},
+  {"key":"burst","text":"Empty your Phlegma charges and use Psyche while the party buffs are up."},
+  {"key":"general","text":"Use boss downtime to shield people and bank Toxikon for when you must move."},
+  {"key":"dot.2616","text":"Keep your Eukrasian Dosis on the enemy, renewing it as it is about to fall off."},
+  {"key":"cooldown.24313","text":"Do not let Phlegma sit on two charges."},
+  {"key":"cooldown.37033","text":"Use Psyche about once a minute, every time it is ready."}
+ ],
+ "notes": "Only damage is judged. Pneuma is left out because it is also a heal. The Balance pages say 7.3; the game is on 7.5."
+},
+{
+ "job": "MNK",
+ "jobId": 20,
+ "role": "melee",
+ "patch": "7.4",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [
+  {"action":7395,"shares":[],"name":"Riddle of Fire","recast":60,"charges":1,"burst":true,"slack":5,"minLevel":68},
+  {"action":7396,"shares":[],"name":"Brotherhood","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":70},
+  {"action":25766,"shares":[],"name":"Riddle of Wind","recast":90,"charges":1,"burst":true,"slack":10,"minLevel":72},
+  {"action":69,"shares":[],"name":"Perfect Balance","recast":40,"charges":2,"burst":true,"slack":10,"minLevel":50}
+ ],
+ "procs": [
+  {"status":3843,"name":"Fire's Rumination","use":[36950],"minLevel":100},
+  {"status":3842,"name":"Wind's Rumination","use":[36949],"minLevel":96}
+ ],
+ "raidBuff": {"action":7396,"status":1185,"name":"Brotherhood","recast":120,"minLevel":70},
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Stay in reach with Thunderclap, and use Six-sided Star or your Replies when you have to leave."},
+  {"key":"weave","text":"Monk attacks quickly, so put one ability between weaponskills, two only if nothing gets late."},
+  {"key":"burst","text":"Put your Blitz attacks and both Replies inside Riddle of Fire."},
+  {"key":"general","text":"Spend your chakra before it fills up."},
+  {"key":"cooldown.69","text":"Do not let Perfect Balance sit on two charges; start it just before Riddle of Fire."},
+  {"key":"cooldown.7395","text":"Use Riddle of Fire every time it is ready."},
+  {"key":"cooldown.7396","text":"Keep Brotherhood on cooldown so it stays with the party buffs."},
+  {"key":"proc.3843","text":"Use Fire's Reply before Riddle of Fire's follow-up runs out."}
+ ],
+ "notes": "Monk forms decide the order, so there are no fixed combos. Perfect Balance has its two charges at level 50. The Balance pages say 7.4."
+},
+{
+ "job": "DRG",
+ "jobId": 22,
+ "role": "melee",
+ "patch": "7.5",
+ "dots": [
+  {"status":2719,"statusAlso":[118],"action":25772,"name":"Chaotic Spring","target":95,"minLevel":50}
+ ],
+ "buffs": [
+  {"status":2720,"action":36955,"name":"Power Surge","target":95,"minLevel":18}
+ ],
+ "cooldowns": [
+  {"action":85,"shares":[],"name":"Lance Charge","recast":60,"charges":1,"burst":true,"slack":8,"minLevel":30},
+  {"action":3557,"shares":[],"name":"Battle Litany","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":52},
+  {"action":3555,"shares":[],"name":"Geirskogul","recast":60,"charges":1,"burst":true,"slack":8,"minLevel":60},
+  {"action":96,"shares":[],"name":"Dragonfire Dive","recast":120,"charges":1,"burst":true,"slack":10,"minLevel":50},
+  {"action":16478,"shares":[92],"name":"High Jump","recast":30,"charges":1,"burst":false,"slack":5,"minLevel":30},
+  {"action":83,"shares":[],"name":"Life Surge","recast":40,"charges":2,"burst":true,"slack":15,"minLevel":88}
+ ],
+ "procs": [
+  {"status":1243,"name":"Dive Ready","use":[7399],"minLevel":68},
+  {"status":3844,"name":"Nastrond Ready","use":[7400],"minLevel":70},
+  {"status":3845,"name":"Dragon's Flight","use":[36953],"minLevel":92},
+  {"status":3846,"name":"Starcross Ready","use":[36956],"minLevel":100}
+ ],
+ "raidBuff": {"action":3557,"status":786,"name":"Battle Litany","recast":120,"minLevel":52},
+ "combos": [
+  [75,78,84,3554,36952],
+  [75,78,25771,3554,36952],
+  [75,36954,84,3554,36952],
+  [75,36954,25771,3554,36952],
+  [16479,78,84,3554,36952],
+  [16479,78,25771,3554,36952],
+  [16479,36954,84,3554,36952],
+  [16479,36954,25771,3554,36952],
+  [75,87,88,3556,36952],
+  [75,87,25772,3556,36952],
+  [16479,87,88,3556,36952],
+  [16479,87,25772,3556,36952],
+  [75,36955,25772,3556,36952],
+  [16479,36955,25772,3556,36952],
+  [86,7397,16477],
+  [25770,7397,16477]
+ ],
+ "gauge": [
+  {"name":"Firstminds' Focus","max":2,"minLevel":90,"gain":{"16479":1,"25770":1},"spend":{"25773":2}}
+ ],
+ "tips": [
+  {"key":"gap","text":"Use Piercing Talon when the enemy is out of reach, and Winged Glide to get back quickly."},
+  {"key":"weave","text":"Jumps lock you in place briefly, so weave Stardiver alone."},
+  {"key":"burst","text":"Get Lance Charge, Battle Litany and Geirskogul up, then spend your strongest dives inside them."},
+  {"key":"general","text":"Alternate the two five-step combos and use Wyrmwind Thrust as soon as you have two charges of focus."},
+  {"key":"dot.2719","text":"Chaotic Spring stays up by itself if you keep alternating your two combos."},
+  {"key":"buff.2720","text":"Keep Power Surge up by not skipping the combo that applies it."},
+  {"key":"cooldown.83","text":"Put Life Surge on Heavens' Thrust or Drakesbane, and do not sit on two charges."},
+  {"key":"cooldown.16478","text":"Use High Jump every 30 seconds."},
+  {"key":"cooldown.3555","text":"Use Geirskogul every time it is ready, because it opens your Nastrond and Stardiver window."}
+ ],
+ "notes": "Stardiver is left out of cooldowns: it can only be used after Geirskogul, so its 30 s recast would overstate the uses. The Balance pages are 7.5."
+},
+{
+ "job": "NIN",
+ "jobId": 30,
+ "role": "melee",
+ "patch": "7.4",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [
+  {"action":36958,"shares":[2258],"name":"Kunai's Bane","recast":60,"charges":1,"burst":true,"slack":8,"minLevel":18},
+  {"action":36957,"shares":[2248],"name":"Dokumori","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":15},
+  {"action":7403,"shares":[],"name":"Ten Chi Jin","recast":120,"charges":1,"burst":true,"slack":10,"minLevel":70},
+  {"action":3566,"shares":[2246],"name":"Dream Within a Dream","recast":60,"charges":1,"burst":true,"slack":10,"minLevel":40},
+  {"action":16489,"shares":[],"name":"Meisui","recast":120,"charges":1,"burst":true,"slack":15,"minLevel":72},
+  {"action":16493,"shares":[],"name":"Bunshin","recast":90,"charges":1,"burst":false,"slack":10,"minLevel":80},
+  {"action":2264,"shares":[],"name":"Kassatsu","recast":60,"charges":1,"burst":true,"slack":10,"minLevel":50}
+ ],
+ "procs": [
+  {"status":2723,"name":"Phantom Kamaitachi Ready","use":[25774,25775],"minLevel":82},
+  {"status":3851,"name":"Tenri Jindo Ready","use":[36961],"minLevel":100},
+  {"status":2690,"name":"Raiju Ready","use":[25778,25777],"minLevel":90},
+  {"status":3850,"name":"HIGI","use":[36960,36959],"minLevel":96}
+ ],
+ "raidBuff": {"action":36957,"status":3849,"name":"Dokumori","recast":120,"minLevel":66},
+ "combos": [
+  [2240,2242,2255],
+  [2240,2242,3563],
+  [2254,16488]
+ ],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use a ranged ninjutsu or Throwing Dagger when the enemy is out of reach."},
+  {"key":"weave","text":"Start a ninjutsu only after your abilities are done, and finish the signs without pressing anything else."},
+  {"key":"burst","text":"Save Ninki and your big ninjutsu for Kunai's Bane, then spend as much as fits."},
+  {"key":"general","text":"Spend Ninki before it passes 100 and do not let your sign charges fill up."},
+  {"key":"cooldown.36958","text":"Use Kunai's Bane every minute; it sets the pace for everything else."},
+  {"key":"cooldown.36957","text":"Keep Dokumori with the party buffs every two minutes."},
+  {"key":"cooldown.16493","text":"Use Bunshin when it is ready rather than holding it for the burst."},
+  {"key":"cooldown.7403","text":"Stand still for Ten Chi Jin so none of its three steps is lost."},
+  {"key":"proc.2690","text":"Use your Raiju stacks before any other melee weaponskill, which removes them."}
+ ],
+ "notes": "Ten, Chi and Jin charges are left out: follow-up signs do not use a charge, so ids alone would miscount. Ninki also comes from the shadow hits, so no gauge. The Balance pages are old (landing page 7.4, openers 7.1, basic guide 7.05)."
+},
+{
+ "job": "SAM",
+ "jobId": 34,
+ "role": "melee",
+ "patch": "7.5",
+ "dots": [
+  {"status":1228,"statusAlso":[],"action":7489,"name":"Higanbana","target":95,"minLevel":30}
+ ],
+ "buffs": [
+  {"status":1298,"action":7478,"name":"Fugetsu","target":95,"minLevel":4},
+  {"status":1299,"action":7479,"name":"Fuka","target":95,"minLevel":18}
+ ],
+ "cooldowns": [
+  {"action":16482,"shares":[],"name":"Ikishoten","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":68},
+  {"action":16481,"shares":[7496],"name":"Hissatsu: Senei","recast":60,"charges":1,"burst":true,"slack":10,"minLevel":94},
+  {"action":7499,"shares":[],"name":"Meikyo Shisui","recast":55,"charges":2,"burst":false,"slack":10,"minLevel":76}
+ ],
+ "procs": [
+  {"status":2959,"name":"Ogi Namikiri Ready","use":[25781],"minLevel":90},
+  {"status":3855,"name":"Zanshin Ready","use":[36964],"minLevel":96},
+  {"status":3856,"name":"Tendo","use":[36966,36965],"minLevel":100},
+  {"status":3852,"name":"Tsubame-Gaeshi Ready","use":[16483,16485,16486],"minLevel":76},
+  {"status":4216,"name":"Tsubame-Gaeshi","use":[16483,16486],"minLevel":76},
+  {"status":4218,"name":"Tsubame-Gaeshi","use":[16483,36968],"minLevel":100},
+  {"status":4217,"name":"Tsubame-Gaeshi","use":[16483,36967],"minLevel":100}
+ ],
+ "raidBuff": null,
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use Enpi when the enemy is out of reach, and time Iaijutsu casts so movement does not cancel them."},
+  {"key":"weave","text":"Spend Kenki between instant weaponskills, not right after a cast."},
+  {"key":"burst","text":"Bring Tendo Setsugekka, Ogi Namikiri, Senei and Zanshin into the party buffs."},
+  {"key":"general","text":"Spend Kenki before it fills up."},
+  {"key":"dot.1228","text":"Higanbana is very strong, so keep it on the enemy and renew it only near the end."},
+  {"key":"buff.1298","text":"Keep Fugetsu up with Jinpu's combo; it raises all your damage."},
+  {"key":"buff.1299","text":"Keep Fuka up with Shifu's combo; it makes you attack faster."},
+  {"key":"cooldown.7499","text":"Do not let Meikyo Shisui sit on two charges."},
+  {"key":"cooldown.16482","text":"Use Ikishoten every two minutes, when you have room for its 50 Kenki."}
+ ],
+ "notes": "No combos listed on purpose: Meikyo Shisui (status 1233) lets finishers be used without the step before, and combo lists cannot say that. Add Hakaze/Gyofu chains once the engine skips combos under 1233. No gauge: Third Eye and Hagakure give Kenki in ways ids do not show. The Balance openers and basic guide are 7.4 or older."
+},
+{
+ "job": "RPR",
+ "jobId": 39,
+ "role": "melee",
+ "patch": "7.55",
+ "dots": [
+  {"status":2586,"statusAlso":[],"action":24378,"name":"Shadow of Death","target":95,"minLevel":10}
+ ],
+ "buffs": [],
+ "cooldowns": [
+  {"action":24405,"shares":[],"name":"Arcane Circle","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":72},
+  {"action":24393,"shares":[],"name":"Gluttony","recast":60,"charges":1,"burst":false,"slack":10,"minLevel":76},
+  {"action":24380,"shares":[24381],"name":"Soul Slice","recast":30,"charges":2,"burst":false,"slack":15,"minLevel":78}
+ ],
+ "procs": [
+  {"status":2587,"name":"Soul Reaver","use":[24382,24383,24384],"minLevel":70},
+  {"status":3858,"name":"Executioner","use":[36970,36971,36972],"minLevel":96},
+  {"status":2592,"name":"Immortal Sacrifice","use":[24385],"minLevel":88},
+  {"status":3860,"name":"Perfectio Parata","use":[36973],"minLevel":100},
+  {"status":3905,"name":"Ideal Host","use":[24394],"minLevel":100}
+ ],
+ "raidBuff": {"action":24405,"status":2599,"name":"Arcane Circle","recast":120,"minLevel":72},
+ "combos": [
+  [24373,24374,24375],
+  [24376,24377]
+ ],
+ "gauge": [
+  {"name":"Soul","max":100,"minLevel":50,"gain":{"24373":10,"24374":10,"24375":10,"24376":10,"24377":10,"24380":50,"24381":50,"24386":10,"24388":10},"spend":{"24389":50,"24390":50,"24391":50,"24392":50,"24393":50}}
+ ],
+ "tips": [
+  {"key":"gap","text":"Use Harvest Moon or Harpe when you have to step away."},
+  {"key":"weave","text":"Void and Cross Reaping are quick, so put only one ability after each of them."},
+  {"key":"burst","text":"Press Arcane Circle on cooldown and fill it with Enshroud, Plentiful Harvest and Perfectio."},
+  {"key":"general","text":"Spend Soul before Soul Slice would overfill it."},
+  {"key":"dot.2586","text":"Keep Death's Design on the enemy with Shadow of Death; it raises all your damage."},
+  {"key":"cooldown.24405","text":"Use Arcane Circle every two minutes unless the enemy is about to leave."},
+  {"key":"cooldown.24393","text":"Use Gluttony when it is ready, as long as you can use both strikes it gives."},
+  {"key":"cooldown.24380","text":"Do not let Soul Slice sit on two charges."},
+  {"key":"proc.2587","text":"Use Gibbet or Gallows before any other weaponskill, which removes the effect."}
+ ],
+ "notes": "Soul also rises when a target with Death's Design dies, which only makes the count low. Shroud is free with Ideal Host, so no Shroud gauge. The Balance pages are 7.55."
+},
+{
+ "job": "VPR",
+ "jobId": 41,
+ "role": "melee",
+ "patch": "7.55",
+ "dots": [],
+ "buffs": [
+  {"status":3668,"action":34608,"name":"Hunter's Instinct","target":95,"minLevel":5},
+  {"status":3669,"action":34609,"name":"Swiftscaled","target":95,"minLevel":20}
+ ],
+ "cooldowns": [
+  {"action":34647,"shares":[],"name":"Serpent's Ire","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":86},
+  {"action":34620,"shares":[34623],"name":"Vicewinder","recast":40,"charges":2,"burst":false,"slack":15,"minLevel":65}
+ ],
+ "procs": [
+  {"status":3671,"name":"Ready to Reawaken","use":[34626],"minLevel":90},
+  {"status":3665,"name":"Poised for Twinfang","use":[34644],"minLevel":92},
+  {"status":3666,"name":"Poised for Twinblood","use":[34645],"minLevel":92},
+  {"status":3657,"name":"Hunter's Venom","use":[34636],"minLevel":75},
+  {"status":3658,"name":"Swiftskin's Venom","use":[34637],"minLevel":75},
+  {"status":3659,"name":"Fellhunter's Venom","use":[34638],"minLevel":80},
+  {"status":3660,"name":"Fellskin's Venom","use":[34639],"minLevel":80}
+ ],
+ "raidBuff": null,
+ "combos": [
+  [34606,34608,34610],
+  [34606,34608,34611],
+  [34607,34608,34610],
+  [34607,34608,34611],
+  [34606,34609,34612],
+  [34606,34609,34613],
+  [34607,34609,34612],
+  [34607,34609,34613],
+  [34614,34616,34618],
+  [34614,34616,34619],
+  [34614,34617,34618],
+  [34614,34617,34619],
+  [34615,34616,34618],
+  [34615,34616,34619],
+  [34615,34617,34618],
+  [34615,34617,34619]
+ ],
+ "gauge": [
+  {"name":"Rattling Coils","max":3,"minLevel":88,"gain":{"34620":1,"34623":1,"34647":1},"spend":{"34633":1}}
+ ],
+ "tips": [
+  {"key":"gap","text":"Use Writhing Snap or Uncoiled Fury when the enemy is out of reach."},
+  {"key":"weave","text":"Press the follow-up ability right after the step that unlocks it, before your next weaponskill."},
+  {"key":"burst","text":"Use Serpent's Ire with the party buffs and Reawaken inside them."},
+  {"key":"general","text":"Keep one Rattling Coil for times you must step away, but never overfill them."},
+  {"key":"buff.3668","text":"Keep Hunter's Instinct up; it raises all your damage."},
+  {"key":"buff.3669","text":"Keep Swiftscaled up; it makes you attack faster."},
+  {"key":"cooldown.34647","text":"Use Serpent's Ire every two minutes, after making room for its Rattling Coil."},
+  {"key":"cooldown.34620","text":"Use Vicewinder before it reaches two charges."},
+  {"key":"proc.3671","text":"Use Reawaken before the free one from Serpent's Ire runs out."}
+ ],
+ "notes": "Finisher venoms (60 s, shown by the game on the next button) are left out so a stop for a mechanic is not counted twice. xivanalysis data still carries Noxious Gnash with id 0; it is gone from the game. The Balance pages are 7.55."
+},
+{
+ "job": "BST",
+ "jobId": 43,
+ "role": "melee",
+ "patch": "",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [],
+ "procs": [],
+ "raidBuff": null,
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Keep attacking and keep your familiar fighting with no pauses between weaponskills."},
+  {"key":"general","text":"Only your casting time is judged for Beastmaster so far."}
+ ],
+ "notes": "Level cap 50. xivanalysis has no Beastmaster actions or statuses and The Balance has no page for it, so nothing job-specific is listed. Job id 43 as in cactbot and the plugin's Data/JobData.cs."
+},
+{
+ "job": "BRD",
+ "jobId": 23,
+ "role": "ranged",
+ "patch": "7.4",
+ "dots": [
+  {"status":1200,"statusAlso":[124],"action":7406,"name":"Caustic Bite","target":95,"minLevel":6},
+  {"status":1201,"statusAlso":[129],"action":7407,"name":"Stormbite","target":95,"minLevel":30}
+ ],
+ "buffs": [],
+ "cooldowns": [
+  {"action":101,"shares":[],"name":"Raging Strikes","recast":120,"charges":1,"burst":true,"slack":5,"minLevel":4},
+  {"action":118,"shares":[],"name":"Battle Voice","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":50},
+  {"action":25785,"shares":[],"name":"Radiant Finale","recast":110,"charges":1,"burst":true,"slack":12,"minLevel":90},
+  {"action":107,"shares":[],"name":"Barrage","recast":120,"charges":1,"burst":true,"slack":15,"minLevel":38},
+  {"action":3562,"shares":[],"name":"Sidewinder","recast":60,"charges":1,"burst":true,"slack":10,"minLevel":60},
+  {"action":3558,"shares":[],"name":"Empyreal Arrow","recast":15,"charges":1,"burst":false,"slack":3,"minLevel":54},
+  {"action":36975,"shares":[110,117],"name":"Heartbreak Shot","recast":15,"charges":3,"burst":false,"slack":10,"minLevel":84}
+ ],
+ "procs": [
+  {"status":3861,"name":"Hawk's Eye","use":[7409,16494],"minLevel":70},
+  {"status":2692,"name":"Blast Arrow Ready","use":[25784],"minLevel":86},
+  {"status":3862,"name":"Resonant Arrow Ready","use":[36976],"minLevel":96},
+  {"status":3863,"name":"Radiant Encore Ready","use":[36977],"minLevel":100}
+ ],
+ "raidBuff": {"action":118,"status":141,"name":"Battle Voice","recast":120,"minLevel":50},
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"You can attack while moving, so there is no reason to stop between shots."},
+  {"key":"weave","text":"Put at most two abilities between shots so the next one is never late."},
+  {"key":"burst","text":"Line Raging Strikes, Battle Voice and Radiant Finale up and spend your strongest shots inside them."},
+  {"key":"general","text":"Always have a song playing and do not let Repertoire or Soul Voice overfill."},
+  {"key":"dot.1200","text":"Refresh both damage over time effects together with Iron Jaws before they fall off."},
+  {"key":"dot.1201","text":"Refresh both damage over time effects together with Iron Jaws before they fall off."},
+  {"key":"cooldown.3558","text":"Empyreal Arrow should be pressed as soon as it is ready."},
+  {"key":"cooldown.36975","text":"Do not let Heartbreak Shot reach three charges."},
+  {"key":"proc.3861","text":"Use Refulgent Arrow before the next shot can give Hawk's Eye again."}
+ ],
+ "notes": "Songs are not listed: they are three statuses that take turns, which the buff list cannot say. Army and Mage songs shorten Heartbreak Shot, so its count is on the low side. The Balance pages say 7.4."
+},
+{
+ "job": "MCH",
+ "jobId": 31,
+ "role": "ranged",
+ "patch": "7.2",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [
+  {"action":2878,"shares":[],"name":"Wildfire","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":45},
+  {"action":7414,"shares":[],"name":"Barrel Stabilizer","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":66},
+  {"action":16500,"shares":[2872],"name":"Air Anchor","recast":40,"charges":1,"burst":false,"slack":5,"minLevel":4},
+  {"action":25788,"shares":[],"name":"Chain Saw","recast":60,"charges":1,"burst":true,"slack":5,"minLevel":90},
+  {"action":16498,"shares":[16499],"name":"Drill","recast":20,"charges":2,"burst":false,"slack":10,"minLevel":94},
+  {"action":2876,"shares":[],"name":"Reassemble","recast":55,"charges":2,"burst":false,"slack":15,"minLevel":84},
+  {"action":36979,"shares":[2874],"name":"Double Check","recast":30,"charges":3,"burst":false,"slack":15,"minLevel":74},
+  {"action":36980,"shares":[2890],"name":"Checkmate","recast":30,"charges":3,"burst":false,"slack":15,"minLevel":74}
+ ],
+ "procs": [
+  {"status":3865,"name":"Excavator Ready","use":[36981],"minLevel":96},
+  {"status":3866,"name":"Full Metal Machinist","use":[36982],"minLevel":100},
+  {"status":3864,"name":"Hypercharged","use":[17209],"minLevel":66}
+ ],
+ "raidBuff": null,
+ "combos": [
+  [7411,7412,7413],
+  [7411,7412,2873],
+  [7411,2868,2873],
+  [2866,2868,2873]
+ ],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Nothing stops you attacking while moving, so keep a weaponskill rolling."},
+  {"key":"weave","text":"During Hypercharge the shots are fast, so put only one ability after each."},
+  {"key":"burst","text":"Use Wildfire with a Hypercharge so as many shots as possible land inside it."},
+  {"key":"general","text":"Spend Heat and Battery before they fill up."},
+  {"key":"cooldown.16498","text":"Do not let Drill sit on two charges."},
+  {"key":"cooldown.16500","text":"Use Air Anchor as soon as it is ready."},
+  {"key":"cooldown.25788","text":"Use Chain Saw as soon as it is ready."},
+  {"key":"cooldown.2876","text":"Put Reassemble on Drill, Air Anchor or Chain Saw and do not sit on two charges."},
+  {"key":"proc.3865","text":"Use Excavator before it expires."}
+ ],
+ "notes": "Heat Blast and Blazing Shot shorten Double Check and Checkmate, so their count is on the low side. Battery and Heat have varying costs, so no gauge. The Balance pages are old (landing page 7.2, openers and basic guide 7.3)."
+},
+{
+ "job": "DNC",
+ "jobId": 38,
+ "role": "ranged",
+ "patch": "7.4",
+ "dots": [],
+ "buffs": [
+  {"status":1821,"action":16192,"name":"Standard Finish","target":95,"minLevel":15}
+ ],
+ "cooldowns": [
+  {"action":15998,"shares":[],"name":"Technical Step","recast":120,"charges":1,"burst":true,"slack":5,"minLevel":70},
+  {"action":15997,"shares":[36984],"name":"Standard Step","recast":30,"charges":1,"burst":false,"slack":5,"minLevel":15},
+  {"action":16011,"shares":[],"name":"Devilment","recast":120,"charges":1,"burst":true,"slack":5,"minLevel":62},
+  {"action":16013,"shares":[],"name":"Flourish","recast":60,"charges":1,"burst":true,"slack":8,"minLevel":72}
+ ],
+ "procs": [
+  {"status":2693,"name":"Silken Symmetry","use":[15991,15995],"minLevel":20},
+  {"status":2694,"name":"Silken Flow","use":[15992,15996],"minLevel":40},
+  {"status":3017,"name":"Flourishing Symmetry","use":[15991,15995],"minLevel":72},
+  {"status":3018,"name":"Flourishing Flow","use":[15992,15996],"minLevel":72},
+  {"status":1820,"name":"Threefold Fan Dance","use":[16009],"minLevel":66},
+  {"status":2699,"name":"Fourfold Fan Dance","use":[25791],"minLevel":86},
+  {"status":2700,"name":"Flourishing Starfall","use":[25792],"minLevel":90},
+  {"status":2698,"name":"Flourishing Finish","use":[25790],"minLevel":82},
+  {"status":3869,"name":"Dance of the Dawn Ready","use":[36985],"minLevel":100},
+  {"status":3867,"name":"Last Dance Ready","use":[36983],"minLevel":92},
+  {"status":3868,"name":"Finishing Move Ready","use":[36984],"minLevel":96}
+ ],
+ "raidBuff": {"action":15998,"status":1822,"name":"Technical Finish","recast":120,"minLevel":70},
+ "combos": [
+  [15989,15990],
+  [15993,15994]
+ ],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"You can attack while moving, so keep the next weaponskill coming even during mechanics."},
+  {"key":"weave","text":"Put at most two Fan Dances between weaponskills."},
+  {"key":"burst","text":"Use Devilment right after Technical Finish and fill the window with your hardest hits."},
+  {"key":"general","text":"Spend Esprit and feathers before they overfill, and keep some for the two-minute window."},
+  {"key":"buff.1821","text":"Keep the Standard Finish bonus up by dancing Standard Step when it is ready."},
+  {"key":"cooldown.15998","text":"Use Technical Step every two minutes without delay."},
+  {"key":"cooldown.15997","text":"Standard Step and Finishing Move are strong, so use one every 30 seconds."},
+  {"key":"cooldown.16013","text":"Use Flourish every minute."},
+  {"key":"proc.2693","text":"Use your procs before the next combo step can give the same one again."}
+ ],
+ "notes": "Dance steps are on a shorter global recast; the raid buff is listed on Technical Step, whose finish applies status 1822. The Balance pages say 7.4."
+},
+{
+ "job": "BLM",
+ "jobId": 25,
+ "role": "caster",
+ "patch": "7.4",
+ "dots": [
+  {"status":3871,"statusAlso":[163,1210,3872],"action":36986,"name":"High Thunder","target":90,"minLevel":45}
+ ],
+ "buffs": [],
+ "cooldowns": [
+  {"action":3573,"shares":[],"name":"Ley Lines","recast":120,"charges":2,"burst":false,"slack":60,"minLevel":52},
+  {"action":25796,"shares":[],"name":"Amplifier","recast":120,"charges":1,"burst":false,"slack":30,"minLevel":86},
+  {"action":158,"shares":[],"name":"Manafont","recast":100,"charges":1,"burst":false,"slack":40,"minLevel":84}
+ ],
+ "procs": [
+  {"status":3870,"name":"Thunderhead","use":[36986,36987,153,7420],"minLevel":45},
+  {"status":165,"name":"Firestarter","use":[152],"minLevel":42}
+ ],
+ "raidBuff": null,
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Plan movement with instant spells such as Xenoglossy, Paradox, Triplecast and Swiftcast."},
+  {"key":"weave","text":"Use abilities after instant casts so your next cast is not delayed."},
+  {"key":"burst","text":"Put Xenoglossy and Flare Star into the party buffs when your cycle allows."},
+  {"key":"general","text":"Do not let Polyglot fill up, and keep your cycle going so your element never drops."},
+  {"key":"dot.3871","text":"Renew Thunder when only a few seconds are left, not long before."},
+  {"key":"cooldown.3573","text":"Do not sit on both Ley Lines charges; place them where you can stand for a while."},
+  {"key":"cooldown.158","text":"Use Manafont at the end of a fire phase soon after it is ready."},
+  {"key":"cooldown.25796","text":"Use Amplifier when it is ready, unless Polyglot is already full."},
+  {"key":"proc.3870","text":"Use Thunderhead before it is lost."}
+ ],
+ "notes": "BLM cooldowns wait for the right step of the cycle, hence the long slack. Triplecast is movement since 7.2 and is left out. The Balance pages say 7.4."
+},
+{
+ "job": "SMN",
+ "jobId": 27,
+ "role": "caster",
+ "patch": "7.55",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [
+  {"action":36992,"shares":[7427,25831],"name":"Summon Solar Bahamut","recast":60,"charges":1,"burst":true,"slack":8,"minLevel":70},
+  {"action":25801,"shares":[],"name":"Searing Light","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":66},
+  {"action":16508,"shares":[16510],"name":"Energy Drain","recast":60,"charges":1,"burst":false,"slack":10,"minLevel":10}
+ ],
+ "procs": [
+  {"status":1212,"name":"Further Ruin","use":[7426],"minLevel":62},
+  {"status":4403,"name":"Crimson Strike Ready","use":[25885],"minLevel":86}
+ ],
+ "raidBuff": {"action":25801,"status":2703,"name":"Searing Light","recast":120,"minLevel":66},
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use Ruin IV and your instant Emerald and Topaz attacks when you need to move."},
+  {"key":"weave","text":"Weave after instant spells; a cast spell leaves little room."},
+  {"key":"burst","text":"Keep Searing Light with the party buffs and spend Necrotize and your strongest phase inside it."},
+  {"key":"general","text":"Use every summon attunement before you call the next demi-summon."},
+  {"key":"cooldown.36992","text":"Call your demi-summon the moment it is ready; it drives your whole minute."},
+  {"key":"cooldown.25801","text":"Use Searing Light every two minutes together with the party buffs."},
+  {"key":"cooldown.16508","text":"Use Energy Drain every minute so you do not lose stacks."},
+  {"key":"proc.1212","text":"Use Ruin IV before it expires."}
+ ],
+ "notes": "Below level 70 the demi-summon is Aethercharge or Dreadwyrm Trance, which xivanalysis does not list. Enkindle and Astral Flow only exist inside a summon and are not listed. The Balance pages are 7.55."
+},
+{
+ "job": "RDM",
+ "jobId": 35,
+ "role": "caster",
+ "patch": "7.4",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [
+  {"action":7520,"shares":[],"name":"Embolden","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":58},
+  {"action":7521,"shares":[],"name":"Manafication","recast":110,"charges":1,"burst":true,"slack":10,"minLevel":60},
+  {"action":7517,"shares":[],"name":"Fleche","recast":25,"charges":1,"burst":false,"slack":5,"minLevel":45},
+  {"action":7519,"shares":[],"name":"Contre Sixte","recast":35,"charges":1,"burst":false,"slack":8,"minLevel":74},
+  {"action":7506,"shares":[],"name":"Corps-a-corps","recast":35,"charges":2,"burst":false,"slack":20,"minLevel":6},
+  {"action":16527,"shares":[7515],"name":"Engagement","recast":35,"charges":2,"burst":false,"slack":20,"minLevel":40},
+  {"action":7518,"shares":[],"name":"Acceleration","recast":55,"charges":2,"burst":false,"slack":20,"minLevel":88}
+ ],
+ "procs": [
+  {"status":1234,"name":"Verfire Ready","use":[7510],"minLevel":26},
+  {"status":1235,"name":"Verstone Ready","use":[7511],"minLevel":30},
+  {"status":3877,"name":"Grand Impact Ready","use":[37006],"minLevel":96},
+  {"status":3878,"name":"Prefulgence Ready","use":[37007],"minLevel":100},
+  {"status":3876,"name":"Thorned Flourish","use":[37005],"minLevel":92}
+ ],
+ "raidBuff": {"action":7520,"status":1297,"name":"Embolden","recast":120,"minLevel":58},
+ "combos": [
+  [7504,7512,7516],
+  [7527,7528,7529],
+  [7527,7528,45962],
+  [7527,45961,7529],
+  [7527,45961,45962],
+  [45960,7528,7529],
+  [45960,7528,45962],
+  [45960,45961,7529],
+  [45960,45961,45962],
+  [7525,16530,25858],
+  [7526,16530,25858]
+ ],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use Acceleration, Swiftcast or your melee combo to keep attacking while you move."},
+  {"key":"weave","text":"Weave after your instant second spell, not after the short cast."},
+  {"key":"burst","text":"Line Embolden up with the party buffs and bring a full melee combo and Prefulgence into it."},
+  {"key":"general","text":"Keep the two mana colours close together and start the melee combo before mana overfills."},
+  {"key":"cooldown.7517","text":"Fleche comes back fast, so press it whenever it is ready."},
+  {"key":"cooldown.7518","text":"Keep one Acceleration for movement, but never let both charges sit."},
+  {"key":"cooldown.7520","text":"Use Embolden every two minutes with the party buffs."},
+  {"key":"proc.1234","text":"Use Verfire before another spell gives the same proc again."},
+  {"key":"proc.1235","text":"Use Verstone before another spell gives the same proc again."}
+ ],
+ "notes": "Magicked Swordplay makes some spenders free without changing every id, so no mana gauge. The Balance pages say 7.4 (best in slot 7.55)."
+},
+{
+ "job": "PCT",
+ "jobId": 42,
+ "role": "caster",
+ "patch": "7.4",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [
+  {"action":34675,"shares":[],"name":"Starry Muse","recast":120,"charges":1,"burst":true,"slack":8,"minLevel":70},
+  {"action":35347,"shares":[34670,34671,34672,34673],"name":"Living Muse","recast":40,"charges":3,"burst":false,"slack":15,"minLevel":96},
+  {"action":34674,"shares":[],"name":"Striking Muse","recast":60,"charges":2,"burst":false,"slack":20,"minLevel":86}
+ ],
+ "procs": [
+  {"status":3681,"name":"Starstruck","use":[34681],"minLevel":100},
+  {"status":3679,"name":"Rainbow Bright","use":[34688],"minLevel":92},
+  {"status":3680,"name":"Hammer Time","use":[34678,34679,34680],"minLevel":50}
+ ],
+ "raidBuff": {"action":34675,"status":3685,"name":"Starry Muse","recast":120,"minLevel":70},
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Use hammer strikes, Holy in White or Comet in Black when you need to move, and paint motifs while the enemy is away."},
+  {"key":"weave","text":"Weave after instant spells; cast spells leave little room."},
+  {"key":"burst","text":"Have your motifs painted before Starry Muse and fill it with hammers, portraits and coloured spells."},
+  {"key":"general","text":"Never leave the fight with an empty canvas when there is free time to paint."},
+  {"key":"cooldown.34675","text":"Use Starry Muse every two minutes with the party buffs."},
+  {"key":"cooldown.35347","text":"Do not let your living muse charges fill up."},
+  {"key":"cooldown.34674","text":"Do not sit on two Striking Muse charges."},
+  {"key":"proc.3681","text":"Cast Star Prism before Starstruck ends."},
+  {"key":"proc.3680","text":"Use all three hammer strikes before Hammer Time ends."}
+ ],
+ "notes": "Portraits and palette spenders depend on gauges ids do not show and are left out. The Balance pages say 7.4 (dated August 2025; best in slot 7.56)."
+},
+{
+ "job": "BLU",
+ "jobId": 36,
+ "role": "caster",
+ "patch": "",
+ "dots": [],
+ "buffs": [],
+ "cooldowns": [],
+ "procs": [],
+ "raidBuff": null,
+ "combos": [],
+ "gauge": [],
+ "tips": [
+  {"key":"gap","text":"Keep a spell going at all times, and use instant spells while you move."},
+  {"key":"general","text":"Which spells matter depends on the spells you have set."}
+ ],
+ "notes": "Level cap 80, no page on The Balance. A spell that is not set cannot be missed, so dots and cooldowns are under \"ifUsed\": judge one only if it was used at least once in the pull. Data from xivanalysis only; its recasts are not checked against the official spellbook.",
+ "ifUsed": {"dots":[{"status":1714,"statusAlso":[],"action":11386,"name":"Song of Torment","target":95,"minLevel":1},{"status":3712,"statusAlso":[],"action":34567,"name":"Breath of Magic","target":95,"minLevel":1},{"status":3643,"statusAlso":[],"action":34579,"name":"Mortal Flame","target":95,"minLevel":1}],"cooldowns":[{"action":23290,"shares":[],"name":"Nightbloom","recast":120,"charges":1,"burst":true,"slack":30,"minLevel":1},{"action":23288,"shares":[],"name":"Phantom Flurry","recast":120,"charges":1,"burst":true,"slack":30,"minLevel":1},{"action":11426,"shares":[11427],"name":"Feather Rain","recast":30,"charges":1,"burst":true,"slack":30,"minLevel":1},{"action":11429,"shares":[11428],"name":"Shock Strike","recast":60,"charges":1,"burst":true,"slack":30,"minLevel":1},{"action":11430,"shares":[],"name":"Glass Dance","recast":90,"charges":1,"burst":true,"slack":30,"minLevel":1},{"action":34580,"shares":[],"name":"Sea Shanty","recast":120,"charges":1,"burst":true,"slack":30,"minLevel":1},{"action":34582,"shares":[34581],"name":"Being Mortal","recast":120,"charges":1,"burst":true,"slack":30,"minLevel":1},{"action":18325,"shares":[18324],"name":"J Kick","recast":60,"charges":1,"burst":true,"slack":30,"minLevel":1},{"action":23264,"shares":[],"name":"Triple Trident","recast":90,"charges":1,"burst":true,"slack":30,"minLevel":1},{"action":23275,"shares":[],"name":"The Rose of Destruction","recast":30,"charges":1,"burst":true,"slack":30,"minLevel":1}]}
+}
+]

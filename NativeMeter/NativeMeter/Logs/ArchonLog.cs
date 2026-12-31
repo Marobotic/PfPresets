@@ -14,9 +14,10 @@ namespace NativeMeter.Logs;
 /// <param name="Report">That report's code. Empty for none.</param>
 /// <param name="FailedUtc">When it last gave up, and why.</param>
 /// <param name="SignedOutUtc">When it last looked who is signed in, if that was nobody. Null when it was somebody.</param>
-/// <param name="SignedInUtc">Since when somebody is signed in to FFLogs, and not to its site for another game. Null for nobody.</param>
+/// <param name="SignedInUtc">When somebody was last signed in to FFLogs, and not to its site for another game. Null for nobody.</param>
 /// <param name="Pulls">How many pulls of what it began last it has dealt with, and how far into the log the end of the last one is.</param>
-public sealed record ArchonNews(DateTime? BeganUtc, string Site, DateTime? ReportUtc, string Report, DateTime? FailedUtc = null, string Failure = "", DateTime? SignedOutUtc = null, DateTime? SignedInUtc = null, int Pulls = 0, TimeSpan Reached = default) {
+/// <param name="Working">It began something since it was opened, and hasn't said that it is over. For a live log it never says so.</param>
+public sealed record ArchonNews(DateTime? BeganUtc, string Site, DateTime? ReportUtc, string Report, DateTime? FailedUtc = null, string Failure = "", DateTime? SignedOutUtc = null, DateTime? SignedInUtc = null, int Pulls = 0, TimeSpan Reached = default, bool Working = false) {
     public static ArchonNews None { get; } = new(null, string.Empty, null, string.Empty);
 
     public bool IsAnotherGame => Site.Length > 0 && !Site.Contains("fflogs.com", StringComparison.OrdinalIgnoreCase);
@@ -81,20 +82,22 @@ public sealed partial class ArchonLog(string settings) {
     internal static ArchonNews Read(IEnumerable<string> lines) {
         var news = ArchonNews.None;
         DateTime at = default;
+        var live = false;
         var beginning = false; // what an operation was begun with may go on over the next lines
         foreach (var line in lines) {
             if (Entry.Match(line) is { Success: true } entry) {
                 if (!DateTime.TryParse(entry.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeLocal, out at)) continue;
                 beginning = line.Contains("Starting upload-a-log operation") || line.Contains("Starting live log operation");
-                if (beginning) news = news with { BeganUtc = at, Site = string.Empty, Pulls = 0, Reached = default };
+                if (beginning) (news, live) = (news with { BeganUtc = at, Site = string.Empty, Pulls = 0, Reached = default, Working = true }, line.Contains("live log"));
+                if (line.Contains(" is starting...")) news = news with { Working = false };
                 if (Nobody.IsMatch(line)) news = news with { SignedOutUtc = at, SignedInUtc = null };
                 if (User.Match(line) is { Success: true } user) {
                     news = user.Groups[1].Value.Contains("fflogs.com", StringComparison.OrdinalIgnoreCase)
-                        ? news with { SignedOutUtc = null, SignedInUtc = news.SignedInUtc ?? at } : news with { SignedInUtc = null };
+                        ? news with { SignedOutUtc = null, SignedInUtc = at } : news with { SignedInUtc = null };
                 }
                 if (PullEnd.Match(line) is { Success: true } end) news = news with { Pulls = news.Pulls + 1, Reached = TimeSpan.FromMilliseconds(long.Parse(end.Groups[1].Value, CultureInfo.InvariantCulture)) };
-                if (Failed.Match(line) is { Success: true } failed) news = news with { FailedUtc = at, Failure = failed.Groups[1].Value.Trim() };
-                if (!news.IsAnotherGame && Report.Match(line) is { Success: true } report) news = news with { ReportUtc = at, Report = report.Groups[1].Value };
+                if (Failed.Match(line) is { Success: true } failed) news = news with { Working = false, FailedUtc = at, Failure = failed.Groups[1].Value.Trim() };
+                if (!news.IsAnotherGame && Report.Match(line) is { Success: true } report) news = news with { Working = news.Working && live, ReportUtc = at, Report = report.Groups[1].Value };
             }
             if (beginning && news.Site.Length == 0 && Site.Match(line) is { Success: true } site) news = news with { Site = site.Groups[1].Value };
         }

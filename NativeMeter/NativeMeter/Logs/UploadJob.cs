@@ -7,11 +7,13 @@ namespace NativeMeter.Logs;
 public enum UploadStep {
     /// <summary>The Archon App is not there. It goes on when it has been installed.</summary>
     NeedsApp,
+    /// <summary>It is, and nobody is logged in. It goes on when somebody has.</summary>
+    NeedsLogin,
+    /// <summary>Others are before it: the app takes one at a time.</summary>
+    Waiting,
     Installing, Preparing, Opening,
-    /// <summary>The app is open and nobody is signed in there.</summary>
+    /// <summary>Nobody is signed in: the one time the player sees the app.</summary>
     SignIn,
-    /// <summary>Somebody is. Now the player gives it the file, because it can't be told: its path is in the clipboard.</summary>
-    Pick,
     Uploading, Done, Failed,
 }
 
@@ -20,21 +22,20 @@ public enum UploadStep {
 /// <param name="Error">What went wrong, for the player.</param>
 /// <param name="Bytes">What is done so far, of <paramref name="Total"/>, at <paramref name="Speed"/> a second: of the download, or of the run's log.</param>
 /// <param name="Pull">How many of its <paramref name="Pulls"/> are up.</param>
-/// <param name="OnlySome">Not every pull is to go up. The player ticks them in the app.</param>
 /// <param name="Path">What the app is to be given: the run's file, or the folder of the one that is live.</param>
-public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool OnlySome, UploadStep Step, double Progress = 0, string Error = "",
+public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, UploadStep Step, double Progress = 0, string Error = "",
     long Bytes = 0, long Total = 0, double Speed = 0, string Path = "", int Pull = 0, int Pulls = 0) {
-    public bool Busy => Step is not (UploadStep.NeedsApp or UploadStep.Done or UploadStep.Failed);
+    public bool Busy => Step is not (UploadStep.NeedsApp or UploadStep.NeedsLogin or UploadStep.Done or UploadStep.Failed);
 
     /// <summary>Its one line on a card.</summary>
     public string Says => Step switch {
-        UploadStep.NeedsApp => "",
+        UploadStep.NeedsApp or UploadStep.NeedsLogin => "",
+        UploadStep.Waiting => Live ? "Goes live next" : "Waiting to upload",
         UploadStep.Installing => Progress < 1 ? $"Downloading {(int)(Progress * 100)}%" : "Installing",
         UploadStep.Preparing => Progress > 0 ? $"Getting it ready, {(int)(Progress * 100)}%" : "Getting it ready",
         // The app is open all the time: a run is on its way from the first moment. Only with no run is it the app that opens.
         UploadStep.Opening => Path.Length == 0 ? "Opening FFLogs" : Live ? "Going live" : "Uploading",
-        UploadStep.SignIn => "Pick FFXIV and sign in",
-        UploadStep.Pick => Live ? "Live Log: Choose, paste, Go" : OnlySome ? "Choose, paste, pick fights, Go" : "Choose, paste, Go",
+        UploadStep.SignIn => "Log in to Archon",
         UploadStep.Uploading => Live ? "Live" : $"Uploading {(int)(Progress * 100)}%",
         UploadStep.Done => "On FFLogs",
         _ => Error,
@@ -55,16 +56,14 @@ public sealed record UploadJob(DateTime FromUtc, DateTime ToUtc, bool Live, bool
     }
 
     /// <summary>What the app's own log means for a job it got at <paramref name="since"/>.</summary>
-    /// <param name="byHand">The player gives it the file in its window. Else that was done for them, and it only has to begin.</param>
-    public UploadJob Next(ArchonNews news, DateTime since, bool byHand) {
+    public UploadJob Next(ArchonNews news, DateTime since) {
         if (news.FailedUtc >= since) return this with { Step = UploadStep.Failed, Error = Plain(news.Failure) };
         if (news.Report.Length > 0 && news.ReportUtc >= since && !Live) return this with { Step = UploadStep.Done };
         if (news.BeganUtc >= since) return news.IsAnotherGame ? this with { Step = UploadStep.Failed, Error = WrongGame } : this with { Step = UploadStep.Uploading };
-        if (!byHand) return this;
-        return this with { Step = news.SignedInUtc is null ? UploadStep.SignIn : UploadStep.Pick };
+        return this; // it only has to begin
     }
 
-    private const string WrongGame = "Pick FFXIV in the FFLogs app, then try again.";
+    private const string WrongGame = "The uploader is set to another game. Pick FFXIV in it: Settings, FFLogs, Open.";
 
     private static string Plain(string failure) => failure.Contains("file_too_large", StringComparison.OrdinalIgnoreCase)
         ? "This log is too big for FFLogs." : $"FFLogs says: {(failure.Length > 80 ? failure[..80] : failure)}";

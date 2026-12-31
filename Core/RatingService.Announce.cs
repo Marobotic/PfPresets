@@ -488,7 +488,8 @@ namespace PfPresets
 
                 // Your own clear. You were there; being told about it is being told what you just
                 // did, and the feed refuses you a heart on it for the same reason.
-                if (mine != null && string.Equals(post.Identity.Key, mine, StringComparison.Ordinal))
+                if (mine != null && (string.Equals(post.Identity.Key, mine, StringComparison.Ordinal)
+                    || post.With.Exists(w => string.Equals(w.Identity.Key, mine, StringComparison.Ordinal))))
                     continue;
 
                 // THE SAVAGE FARM IS RECORDED AND NEVER ANNOUNCED. The server already keeps savage
@@ -503,7 +504,9 @@ namespace PfPresets
                 {
                     // Keyed on the CLEAR time rather than the rank, because this is pruned by how
                     // long a post stays announceable - which is what the freshness window measures.
-                    if (!announced.TryAdd(post.Id, cleared))
+                    // One clear is told once, with everybody in it on one line. The server sends a post for each
+                    // of them, for older builds: the first has the others' names in it.
+                    if (!announced.TryAdd(post.ClearKey, cleared))
                         continue;
                 }
 

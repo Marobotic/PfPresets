@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
+using NativeMeter.Analysis;
 using NativeMeter.Combat;
 using NativeMeter.Data;
 using NativeMeter.Live;
@@ -28,6 +29,7 @@ public sealed class ActLogs : IDisposable {
     private readonly ICondition condition;
     private readonly IPluginLog log;
     private readonly string pluginConfigs;
+    private readonly Func<SavedLog> grades;
 
     private readonly CancellationTokenSource stop = new();
     private Thread? watcher, importer;
@@ -42,7 +44,8 @@ public sealed class ActLogs : IDisposable {
     private uint me;
 
     internal ActLogs(CombatTracker tracker, HistoryStore store, IGameText text, Configuration config,
-        IObjectTable objects, IClientState clientState, ICondition condition, IPluginLog log, string pluginConfigs) {
+        IObjectTable objects, IClientState clientState, ICondition condition, IPluginLog log, string pluginConfigs, Func<SavedLog> grades) {
+        this.grades = grades;
         this.tracker = tracker;
         this.store = store;
         this.text = text;
@@ -69,15 +72,16 @@ public sealed class ActLogs : IDisposable {
     public void Read(LogFile file) {
         if (importer is { IsAlive: true }) return;
         Result = string.Empty;
-        import = new ActLogImport(store, text, tracker.ZoneFor, tracker.CategoryOf);
+        import = new ActLogImport(store, text, tracker.ZoneFor, tracker.CategoryOf, config.Analyse ? grades() : null);
         importer = Background("reading a log", () => {
             try {
                 import.Run(file.Path, file.Growing, stop.Token);
-                Result = ResultOf(import.Added, import.Known);
+                Result = ResultOf(import.Added, import.Known) + (import.Graded > 0 ? $" Graded {(import.Graded == 1 ? "1 pull" : $"{import.Graded} pulls")}." : string.Empty)
+                    + (import.Filled > 0 ? $" Judged {(import.Filled == 1 ? "1 pull" : $"{import.Filled} pulls")} again." : string.Empty);
             } catch (OperationCanceledException) {
                 // The meter is stopping. What was read so far is in the history, and the rest is found the next time.
             } catch (Exception ex) {
-                Result = "This log could not be read. /xllog says why.";
+                Result = "This log could not be read.";
                 log.Error(ex, "[NativeMeter] Reading a log failed");
             }
         });

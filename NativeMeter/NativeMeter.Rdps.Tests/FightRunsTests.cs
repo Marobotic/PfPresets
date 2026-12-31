@@ -88,6 +88,55 @@ public sealed class FightRunsTests {
         Assert.Equal(RunQuestion.None, prompt.Question);
     }
 
+    /// <summary>Without ACT the meter writes the log, as soon as somebody says yes.</summary>
+    [Fact]
+    public void ItAsksWithoutALogWhenTheMeterCanWriteOne() {
+        Assert.Equal(RunQuestion.GoLive, After((0, Outside), (1, Inside with { LogGrows = false, CanLog = true })).Question);
+    }
+
+    [Fact]
+    public void AHighEndDutyGoesLiveByItselfOnceAndNothingIsAsked() {
+        var always = Inside with { AskLive = false, GoesLive = true };
+        var prompt = After((0, Outside), (1, always with { Busy = true }));
+        Assert.False(prompt.TakeStart()); // still loading
+        prompt.Update(Eight.AddSeconds(2), always);
+        Assert.Equal(RunQuestion.None, prompt.Question);
+        Assert.True(prompt.TakeStart());
+        prompt.Update(Eight.AddSeconds(3), always); // it failed, say: not again and again
+        Assert.False(prompt.TakeStart());
+
+        Assert.False(After((0, Outside), (1, Inside with { AskLive = false })).TakeStart()); // any other duty is left alone
+        Assert.False(After((0, always with { WalkedIn = false }), (1, always with { WalkedIn = false })).TakeStart());
+        Assert.False(After((0, always), (1, Outside)).TakeStart()); // and has left before anybody took it up
+    }
+
+    [Fact]
+    public void TheAnalysisComesBeforeTheUploadAndWaitsAMomentToBeReady() {
+        var outside = Outside with { AskAnalysis = true };
+        RunPrompt Left(params (double, RunMoment)[] after) => After([(0, Inside), (1, Inside with { InCombat = true }), (9, Inside), .. after]);
+
+        var prompt = Left((10, outside), (11, outside));
+        Assert.Equal(RunQuestion.None, prompt.Question);
+        prompt.Update(Eight.AddSeconds(12), outside with { HasAnalysis = true });
+        Assert.Equal((RunQuestion.Analysis, 1327u), (prompt.Question, prompt.Territory));
+        prompt.Answer();
+        prompt.Update(Eight.AddSeconds(13), outside with { HasAnalysis = true });
+        Assert.Equal(RunQuestion.Upload, prompt.Question);
+        prompt.Answer();
+        prompt.Update(Eight.AddSeconds(14), outside with { HasAnalysis = true });
+        Assert.Equal(RunQuestion.None, prompt.Question);
+
+        Assert.Equal(RunQuestion.Upload, Left((10, outside), (15, outside)).Question); // there is none
+        Assert.Equal(RunQuestion.Upload, Left((10, Outside with { HasAnalysis = true })).Question); // nobody wants it
+        // A run that was live has nothing to upload, and can be read about all the same.
+        var live = After((0, Inside with { Live = true }), (1, Inside with { Live = true, InCombat = true }), (9, Inside with { Live = true }), (10, outside with { HasAnalysis = true }));
+        Assert.Equal(RunQuestion.Analysis, live.Question);
+        live.Answer();
+        live.Update(Eight.AddSeconds(11), outside with { HasAnalysis = true });
+        Assert.Equal(RunQuestion.None, live.Question);
+        Assert.Equal(RunQuestion.None, After((0, Inside), (10, outside with { HasAnalysis = true })).Question); // nobody pulled
+    }
+
     [Fact]
     public void ItNeverAsksInAFightNorWithoutALogNorWhenTurnedOff() {
         Assert.Equal(RunQuestion.None, After((0, Inside), (1, Inside with { InCombat = true })).Question); // goes away as the pull starts

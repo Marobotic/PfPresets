@@ -202,6 +202,7 @@ namespace PfPresets
                 // and would flicker as the section scrolled in and out of view.
                 DrawClearAnnouncement();
                 DrawFightPrompt();
+                DrawNameMenu();
 #endif
                 // Erased entirely in an ordinary build - see PluginUI.AdminHooks.cs.
                 DrawPanelOverlay();

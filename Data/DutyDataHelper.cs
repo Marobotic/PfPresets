@@ -165,6 +165,19 @@ namespace PfPresets
         /// FATE listing names its zone, a deep dungeon listing its dungeon, a treasure hunt its map
         /// and a Gold Saucer listing its game. Null when there is nothing specific to name.
         /// </summary>
+        /// <summary>The game's sheets have "the Epic of Alexander", for the middle of a sentence.</summary>
+        internal static string Capital(string name) => name.Length > 0 ? char.ToUpperInvariant(name[0]) + name[1..] : name;
+
+        private Dictionary<uint, string[]>? shortNames;
+
+        /// <summary>What players call the duties, by their row: see <see cref="DutyShortNames"/>.</summary>
+        internal IReadOnlyDictionary<uint, string[]> ShortNames => shortNames ??= DutyShortNames.Of(
+            dataManager.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>(Dalamud.Game.ClientLanguage.English)
+                .Select(c => new DutyRow(c.RowId, c.Name.ExtractText(), c.ContentType.RowId, c.TerritoryType.ValueNullable?.ExVersion.RowId ?? 0, c.SortKey)));
+
+        private HashSet<string>? allShortNames;
+        internal ICollection<string> AllShortNames => allShortNames ??= ShortNames.Values.SelectMany(s => s).ToHashSet();
+
         public string? ListingDutyName(int category, int dutyType, uint dutyId)
         {
             if (dutyId == 0)
@@ -362,7 +375,7 @@ namespace PfPresets
                     var entry = new DutyEntry
                     {
                         RowId = row.RowId,
-                        Name = name,
+                        Name = Capital(name),
                         ContentTypeId = row.ContentType.RowId,
                         ContentTypeName = row.ContentType.Value.Name.ToString(),
                         ExVersionId = row.RequiredExVersion.RowId,

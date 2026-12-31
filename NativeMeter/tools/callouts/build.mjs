@@ -1,5 +1,7 @@
 // Writes NativeMeter.Callouts/triggers: engine.js (runner + everything the sets share) and one file per trigger set,
-// and NativeMeter.Callouts/triggers.json, which says what is in them. Run by build.sh; see README.md.
+// and NativeMeter.Callouts/triggers.json, which says what is in them. triggers/names.json lists every trigger that can show
+// text, and triggers/texts.json what they say and what a duty lets its player choose, for the settings page. Run by
+// build.sh; see README.md.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -94,7 +96,103 @@ const category = (file, zone) => {
   return 'Other';
 };
 
-const list = [], odd = [];
+// What a trigger is about, known for certain only where its text is one of cactbot's ready-made ones.
+const topics = {
+  'tankbuster': ['tankBuster', 'tankBusterSwap', 'tankCleave', 'sharedTankBuster', 'miniBuster'],
+  'aoe': ['aoe', 'bigAoe', 'bleedAoe', 'hpTo1Aoe'],
+  'spread': ['spread'],
+  'stack': ['stackMarker', 'getTogether', 'stackMarkerOn', 'stackInTower', 'stackMiddle', 'doritoStack', 'stackPartner', 'healerGroups'],
+  'stack spread': ['spreadThenStack', 'stackThenSpread'],
+  'knockback': ['knockback', 'knockbackOn'],
+  'draw in': ['drawIn'],
+  'look': ['lookTowards', 'lookAway', 'lookAwayFromTarget', 'lookAwayFromSource'],
+  'interrupt': ['interrupt', 'interruptIfPossible'],
+  'stun': ['stun', 'stunIfPossible'],
+  'interrupt stun': ['stunOrInterruptIfPossible'],
+  'adds': ['killAdds', 'killExtraAdd'],
+  'towers': ['getTowers'],
+};
+const topicOf = Object.fromEntries(Object.entries(topics).flatMap(([topic, names]) => names.map((n) => [n, topic])));
+const readyMade = new WeakMap(), responses = box.__shared['resources/responses'].Responses;
+for (const [name, make] of Object.entries(responses)) {
+  responses[name] = (...a) => {
+    const response = make(...a);
+    readyMade.set(response, name);
+    return response;
+  };
+}
+for (const n of Object.keys(topicOf)) if (!responses[n]) throw new Error(`cactbot has no response ${n} any more`);
+
+// The words nearly all of a set's ids start with say which duty it is, which the row above them says already.
+const shortNames = (ids) => {
+  const words = ids.map((id) => id.split(' '));
+  const prefix = [];
+  while (ids.length > 2) {
+    const next = new Map();
+    for (const w of words) {
+      if (w.length > prefix.length + 1 && prefix.every((p, i) => w[i] === p)) next.set(w[prefix.length], (next.get(w[prefix.length]) ?? 0) + 1);
+    }
+    const [word, count] = [...next].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+    if (count < ids.length * 0.8) break;
+    prefix.push(word);
+  }
+  return words.map((w) => (w.length > prefix.length && prefix.every((p, i) => w[i] === p) ? w.slice(prefix.length) : w).join(' '));
+};
+
+// Every trigger that can put text on screen: not those that only collect what others need, or only make a sound.
+const shown = (triggers) => {
+  const found = new Map();
+  for (const t of triggers) {
+    const direct = ['info', 'alert', 'alarm'].filter((k) => t[`${k}Text`]);
+    if (!t.id || direct.length === 0 && !t.response) continue;
+    const made = t.response && readyMade.get(t.response);
+    let kinds = t.response ? [] : direct;
+    if (made) {
+      const parts = typeof t.response === 'function' ? t.response({}, {}, {}) : t.response;
+      kinds = ['info', 'alert', 'alarm'].filter((k) => parts[`${k}Text`] || direct.includes(k));
+    }
+    found.set(t.id, { id: t.id, ...(kinds.length === 1 ? { kind: kinds[0] } : {}), ...(topicOf[made] ? { topic: topicOf[made] } : {}) });
+  }
+  const short = shortNames([...found.keys()]);
+  return [...found.values()].map(({ id, ...rest }, i) => ({ id, name: short[i], ...rest }));
+};
+
+// What a trigger can say, in English, by cactbot's names for its texts: "${player}" is filled in in the fight. As in cactbot's
+// own config page: a response only says so while it is asked, by somebody of the right role, and may throw on made-up data.
+const party = new Proxy({}, { get: (_, name) => name === 'partyNames' || name === 'partyIds' || name === 'details' ? [] : name === 'member' ? (n) => n ?? '???' : () => undefined });
+const players = [['Tini Poutini', 'GNB', 'tank'], ['Potato Chippy', 'WHM', 'healer'], ['Tater Tot', 'BLM', 'dps'], ['Hash Brown', 'DRG', 'dps'], ['Aloo Gobi', 'BLU', 'dps']];
+const matches = { 1: 'Tini Poutini', sourceId: '41234567', source: 'Enemy', id: '1234', ability: 'Ability', targetId: '1234567', target: 'Tini Poutini', flags: '', x: '100', y: '100', z: '0', heading: '0', npcId: '', effect: 'Effect', duration: '30', code: '00', line: '', name: 'Name' };
+const textsOf = (t) => {
+  const strings = { ...t.outputStrings };
+  const output = new Proxy({}, {
+    set: (_, name, value) => name === 'responseOutputStrings' ? (Object.assign(strings, value), true) : true,
+    get: () => () => undefined,
+  });
+  if (typeof t.response === 'function') for (const [me, job, role] of players) {
+    const no = () => false;
+    const data = { me, job, role, party, lang: 'en', parserLang: 'en', displayLang: 'en', currentHP: 1000, options: {}, inCombat: true, triggerSetConfig: {},
+      ShortName: (x) => x ?? '???', StopCombat: () => {}, ParseLocaleFloat: parseFloat, CanStun: no, CanSilence: no, CanSleep: no, CanCleanse: no, CanFeint: no, CanAddle: no };
+    try {
+      let response = t.response;
+      while (typeof response === 'function') response = response(data, matches, output);
+      if (response) break;
+    } catch { /* made-up data */ }
+  }
+  return Object.fromEntries(Object.entries(strings).map(([name, s]) => [name, typeof s === 'string' ? s : s?.en]).filter(([, s]) => typeof s === 'string'));
+};
+const edits = (triggers) => Object.fromEntries(triggers.map((t) => {
+  const texts = textsOf(t);
+  if (Object.keys(texts).length === 0) odd.push(`no texts to edit: ${t.id}`);
+  return [t.id, { texts, ...(typeof t.durationSeconds === 'number' ? { seconds: t.durationSeconds } : {}) }];
+}));
+
+// What a duty lets its player choose: which strategy it is done by, mostly.
+const optionsOf = (config) => (config ?? []).map((c) => {
+  if (!['select', 'checkbox', 'string'].includes(c.type)) throw new Error(`an option of a new kind: ${c.id}, ${c.type}`);
+  return { id: c.id, name: c.name.en, type: c.type, default: typeof c.default === 'function' ? '' : c.default, ...(c.type === 'select' ? { choices: Object.entries(c.options.en) } : {}) };
+});
+
+const list = [], odd = [], named = [], said = [];
 for (const name of names) {
   let set;
   const read = async (timelineFile) => {
@@ -138,10 +236,19 @@ for (const name of names) {
     source: name,
   });
   fs.writeFileSync(path.join(out, file), code);
+  const texts = shown([...triggers, ...timed]), ids = new Set(texts.map((t) => t.id));
+  named.push([set.id, texts]);
+  said.push([set.id, { options: optionsOf(set.config), triggers: edits([...triggers, ...timed].filter((t) => ids.has(t.id))) }]);
 }
 const twice = list.flatMap((s) => [s.id === s.file.slice(0, -3) ? null : s.id, s.file.toLowerCase()]).filter((x) => x !== null).filter((id, i, a) => a.indexOf(id) !== i);
 if (twice.length > 0) throw new Error(`set id used twice: ${twice}`);
 fs.writeFileSync(manifest, `[\n${list.map((s) => JSON.stringify(s)).join(',\n')}\n]\n`);
+// In the zip beside the sets: the plugin reads it only when the settings page opens a duty or searches.
+fs.writeFileSync(path.join(out, 'names.json'), `{\n${named.map(([id, t]) => `${JSON.stringify(id)}:${JSON.stringify(t)}`).join(',\n')}\n}\n`);
+fs.writeFileSync(path.join(out, 'texts.json'), `{\n${said.map(([id, t]) => `${JSON.stringify(id)}:${JSON.stringify(t)}`).join(',\n')}\n}\n`);
+console.log(`${said.reduce((n, [, s]) => n + Object.values(s.triggers).filter((t) => Object.keys(t.texts).length > 0).length, 0)} triggers with texts to edit, ${said.reduce((n, [, s]) => n + s.options.length, 0)} options in ${said.filter(([, s]) => s.options.length > 0).length} sets`);
+const all = named.flatMap(([, t]) => t);
+console.log(`${all.length} triggers that show text, ${all.filter((t) => t.kind).length} with one kind, ${all.filter((t) => t.topic).length} with a topic`);
 const size = (f) => fs.statSync(path.join(out, f)).size;
 console.log(`${list.length} sets, ${list.reduce((n, s) => n + s.triggers, 0)} triggers, ${list.reduce((n, s) => n + s.timelineTriggers, 0)} timeline triggers;`
   + ` engine ${size('engine.js')}, sets ${list.reduce((n, s) => n + size(s.file), 0)} bytes`);

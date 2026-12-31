@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Textures.TextureWraps;
 
 namespace PfPresets
@@ -40,10 +41,13 @@ namespace PfPresets
         /// Only Ultimates have one. Savage and the trials keep their glyph: there is no per-fight
         /// mark for them that anybody would recognise, and inventing one would be decoration.
         /// </summary>
-        private IDalamudTextureWrap? FightTotem(string sectionKey, string slug)
-            => sectionKey == "ultimate"
-                ? EmbeddedTexture($"PfPresets.Data.Icons.totems.{slug}.png")
-                : null;
+        private IDalamudTextureWrap? FightTotem(string sectionKey, string slug, float height)
+            => sectionKey switch
+            {
+                "ultimate" => SmallTexture($"PfPresets.Data.Icons.totems.{slug}.png", height),
+                // A boss's own picture. One that came out after this was built has the glyph below.
+                _ => SmallTexture($"PfPresets.Data.Icons.bosses.{slug}.jpg", height),
+            };
 
         /// <summary>
         /// The mark on a cleared pill, by section - and the fallback for an Ultimate whose totem
@@ -64,79 +68,57 @@ namespace PfPresets
         private const float PillGap = 6f;
 
         /// <summary>
-        /// Every section that has something to say about this character.
-        ///
-        /// Draws nothing at all - not a heading, not a placeholder - for a character nobody has
-        /// fetched. The footer's button is the invitation; a card that showed four empty sections
-        /// would be making a claim about somebody on no evidence.
+        /// What somebody has cleared, a line for each kind of fight, and at the right end of the first when that was read.
+        /// A kind they have no clear of on record isn't mentioned.
         /// </summary>
-        private void DrawClearsSections(ClearsResponse? clears)
+        /// <param name="beside">The pills beside their heading, and not under it.</param>
+        private void DrawClears(CharacterIdentity who, ClearsResponse? clears, float width, bool beside)
         {
-            if (clears == null || !clears.Fetched)
-                return;
-
-            float width = ImGui.GetContentRegionAvail().X - CardPad;
-            if (width <= 0f)
-                return;
-
-            bool drewAnything = false;
-
-            foreach (var section in clears.Sections)
-            {
-                // The rule: a section exists on this card once they have cleared something in it,
-                // and carries only those clears.
-                if (section.Cleared <= 0)
-                    continue;
-
-                if (drewAnything)
-                    ImGui.Dummy(new Vector2(0, 10));
-                else
-                    DrawRuleHair(4f, 10f);
-
-                drewAnything = true;
-                DrawClearsSection(section, width);
-            }
-
-            // Fetched, and genuinely nothing to show. Said once, quietly, rather than by four empty
-            // headings - and worded as what we know rather than as what they haven't done.
-            if (!drewAnything)
-            {
-                DrawRuleHair(4f, 8f);
-                using (UiBodyFont.Push())
-                {
-                    ImGui.TextColored(Faint, clears.Status switch
-                    {
-                        "hidden" => "They've hidden their logs.",
-                        "notfound" => "No character found on either site.",
-                        _ => "No high-end clears on record.",
-                    });
-                }
-            }
-        }
-
-        private void DrawClearsSection(ClearsSection section, float width)
-        {
+            const float line = 28f, headings = 128f;
             var dl = ImGui.GetWindowDrawList();
-            Vector2 headingPos = ImGui.GetCursorScreenPos();
-
-            // Heading left, tally right, on one line - the same caption as every other heading
-            // in the plugin.
-            using (UiCaptionFont.Push())
+            Vector2 at = ImGui.GetCursorScreenPos();
+            float edge = DrawClearsRefresh(who, clears, at.X + width, at.Y, line), y = at.Y;
+            var shown = clears is { Fetched: true } ? clears.Sections.FindAll(s => s.Cleared > 0) : new List<ClearsSection>();
+            void Text(IFontHandle font, string text, Vector4 colour, float x)
             {
-                float lineH = ImGui.GetTextLineHeight();
-                DrawCaption(dl, headingPos, section.Label, FbSlate400);
-
-                string tally = $"{section.Cleared} / {section.Total}";
-                float tallyW = ImGui.CalcTextSize(tally).X;
-                dl.AddText(new Vector2(headingPos.X + width - tallyW, headingPos.Y),
-                    ImGui.ColorConvertFloat4ToU32(Faint), tally);
-
-                ImGui.Dummy(new Vector2(width, lineH));
+                using (font.Push())
+                    dl.AddText(new Vector2(x, y + (line - ImGui.GetTextLineHeight()) * 0.5f), ImGui.ColorConvertFloat4ToU32(colour), text);
             }
 
-            ImGui.Dummy(new Vector2(0, 6));
-
-            DrawPillRow(section, width);
+            if (shown.Count == 0)
+            {
+                // Said as what is known, and not as what they haven't done.
+                bool fetched = clears is { Fetched: true };
+                string none = !fetched ? "Clears" : clears!.Status switch
+                {
+                    "hidden" => "Their logs are hidden",
+                    "notfound" => "Not found on either site",
+                    _ => "No high-end clears on record",
+                };
+                Text(UiNameFont, Fit(none, edge - at.X - 12f), fetched ? Dim : White, at.X);
+                y += line;
+            }
+            // Every line of pills begins at the same place.
+            float widest = headings;
+            using (UiNameFont.Push())
+                foreach (ClearsSection s in shown)
+                    widest = MathF.Max(widest, ImGui.CalcTextSize(s.Label).X + 64f);
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(PillGap, PillGap));
+            for (int i = 0; i < shown.Count; i++)
+            {
+                ClearsSection section = shown[i];
+                float name;
+                using (UiNameFont.Push())
+                    name = ImGui.CalcTextSize(section.Label).X;
+                Text(UiNameFont, section.Label, White, at.X);
+                Text(UiPlainFont, $"{section.Cleared} of {section.Total}", Dim, at.X + name + 8f);
+                float from = beside ? at.X + widest : at.X;
+                ImGui.SetCursorScreenPos(new Vector2(from, beside ? y + 1f : y + line + 4f));
+                DrawPillRow(section, (beside && i == 0 ? edge - 16f : at.X + width) - from);
+                y = MathF.Max(y + line, ImGui.GetCursorScreenPos().Y - PillGap) + (i < shown.Count - 1 ? 10f : 0f);
+            }
+            ImGui.PopStyleVar();
+            ImGui.SetCursorScreenPos(new Vector2(at.X, y));
         }
 
         /// <summary>
@@ -214,7 +196,7 @@ namespace PfPresets
         /// </summary>
         private float MarkWidth(string sectionKey, ClearedFight fight, float lineHeight)
         {
-            var totem = FightTotem(sectionKey, fight.Slug);
+            var totem = FightTotem(sectionKey, fight.Slug, TotemHeight(lineHeight));
             if (totem == null || totem.Height <= 0)
                 return IconWidth();
 
@@ -279,13 +261,17 @@ namespace PfPresets
 
             float x = pos.X + PillPadX;
             float iconW = MarkWidth(sectionKey, fight, lineH);
-            var totem = FightTotem(sectionKey, fight.Slug);
+            var totem = FightTotem(sectionKey, fight.Slug, TotemHeight(lineH));
 
             if (totem != null)
             {
                 float th = TotemHeight(lineH);
                 var topLeft = new Vector2(x, pos.Y + (height - th) * 0.5f);
-                dl.AddImage(totem.Handle, topLeft, new Vector2(topLeft.X + iconW, topLeft.Y + th));
+                Vector2 corner2 = new Vector2(topLeft.X + iconW, topLeft.Y + th);
+                if (sectionKey == "ultimate")
+                    dl.AddImage(totem.Handle, topLeft, corner2);
+                else
+                    dl.AddImageRounded(totem.Handle, topLeft, corner2, Vector2.Zero, Vector2.One, 0xFFFFFFFF, th * 0.5f);
             }
             else
             {
@@ -358,52 +344,44 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// The footer: when the clears were last read, and the button that reads them again.
-        ///
-        /// The line on the left is the honest half of the refresh button. Somebody looking at a
-        /// stranger's card has no way of knowing whether they are seeing tonight's clear or one
-        /// from a fortnight ago, and the button cannot explain itself - so the age is printed
-        /// beside it, always.
+        /// When the clears were last read, and the button that reads them again. Looking at a stranger's profile there is no
+        /// other way to know whether tonight's clear is in it.
         /// </summary>
-        private void DrawClearsFooter(CharacterIdentity who, ClearsResponse? clears)
+        /// <returns>Where it begins.</returns>
+        private void UpdateProfile(CharacterIdentity who)
         {
-            float width = ImGui.GetContentRegionAvail().X - CardPad;
-            if (width <= 0f)
-                return;
+            if (Ratings != null && Ratings.ClearsRefreshWait(who) <= TimeSpan.Zero)
+                Ratings.RequestClears(who, Worlds?.GetFfLogsRegion(who.World));
+            Stats?.Request(who);
+        }
 
-            // NO RULE ABOVE THIS. The line and its refresh button say when the clears above them
-            // were read and offer to read them again - they are the footnote to that list, not a
-            // section after it. A divider between the two made the footnote look like a separate
-            // thing the card had also been given.
-            ImGui.Dummy(new Vector2(0, 10f));
-
+        private float DrawClearsRefresh(CharacterIdentity who, ClearsResponse? clears, float right, float y, float line)
+        {
             const float buttonSize = 26f;
-            Vector2 rowStart = ImGui.GetCursorScreenPos();
+            // One button for what our server keeps of somebody: their clears and their latest raids.
+            bool pending = (Ratings?.ClearsPending(who) ?? false) || (Stats?.Pending(who) ?? false);
+            TimeSpan clearsWait = Ratings?.ClearsRefreshWait(who) ?? TimeSpan.Zero, statsWait = Stats?.Wait(who) ?? TimeSpan.MaxValue;
+            TimeSpan cooling = clearsWait < statsWait ? clearsWait : statsWait;
 
-            bool pending = Ratings?.ClearsPending(who) ?? false;
-            TimeSpan cooling = Ratings?.ClearsRefreshWait(who) ?? TimeSpan.Zero;
-
-            string note = Ratings?.ClearsNote ?? string.Empty;
+            string note = Stats?.Busy(who) == true ? "FFLogs is busy, try again in an hour" : Ratings?.ClearsNote ?? string.Empty;
+            bool fetched = clears is { Fetched: true };
+            TimeSpan? age = Stats?.Age(who) is { } its && (!fetched || its < clears!.Age) ? its : fetched ? clears!.Age : null;
 
             string status = note.Length > 0
                 ? note
                 : pending
-                    ? "Looking them up..."
-                    : clears == null || !clears.Fetched
-                        ? "Clears not fetched yet"
-                        : $"Updated {ShortAge(clears.Age)} ago";
+                    ? "Reading their logs..."
+                    : age is { } old ? old < TimeSpan.FromMinutes(1) ? "Just now" : $"{ShortAge(old)} ago" : "Not fetched yet";
 
+            float left;
             using (UiCaptionFont.Push())
             {
-                var dl = ImGui.GetWindowDrawList();
-                float lineH = ImGui.GetTextLineHeight();
-                dl.AddText(new Vector2(rowStart.X, rowStart.Y + (buttonSize - lineH) * 0.5f),
-                    ImGui.ColorConvertFloat4ToU32(note.Length > 0 ? AccentYellow : Faint),
-                    Fit(status, width - buttonSize - 12f));
+                status = Fit(status, 200f);
+                left = right - buttonSize - 10f - ImGui.CalcTextSize(status).X;
+                ImGui.GetWindowDrawList().AddText(new Vector2(left, y + (line - ImGui.GetTextLineHeight()) * 0.5f),
+                    ImGui.ColorConvertFloat4ToU32(note.Length > 0 ? AccentYellow : Faint), status);
             }
-
-            // The button sits at the right edge of the card, on the same line.
-            ImGui.SetCursorScreenPos(new Vector2(rowStart.X + width - buttonSize, rowStart.Y));
+            ImGui.SetCursorScreenPos(new Vector2(right - buttonSize, y + (line - buttonSize) * 0.5f));
 
             // The whole-client budget, shown as a disabled button rather than enforced as a refusal
             // after the press. A control that looks available and then declines teaches people to
@@ -415,7 +393,7 @@ namespace PfPresets
             if (DrawIconButton($"##clears{who.Key}", buttonSize, FontAwesomeIcon.Redo, blocked)
                 && !blocked)
             {
-                Ratings?.RequestClears(who, Worlds?.GetFfLogsRegion(who.World));
+                UpdateProfile(who);
             }
 
             if (ImGui.IsItemHovered())
@@ -427,10 +405,11 @@ namespace PfPresets
                           + "Ten every five minutes, across everyone you look up."
                         : cooling > TimeSpan.Zero
                             ? $"Checked recently - can be read again in {ShortWait(cooling)}.\n\n"
-                              + "Clears are shared: once anyone fetches them,\neveryone sees the same answer."
-                            : "Fetch their clears from Tomestone and FFLogs.\n\n"
-                              + "Sends their name to both sites. The answer is stored\nfor everyone, and can be refreshed once an hour.");
+                              + "What was read is saved: everyone sees the same."
+                            : "Update their clears and latest raids from FFLogs and Tomestone.\n\n"
+                              + "Sends their name to both sites. What is read is saved\nfor everyone, and can be updated once an hour.");
             }
+            return left;
         }
 
         /// <summary>

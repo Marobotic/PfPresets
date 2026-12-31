@@ -119,7 +119,7 @@ namespace PfPresets
         private void DrawPfBoardSearchRow(PfBoard board, float width, bool canRead, string why)
         {
             const float gap = 10f;
-            DrawSearchFieldClearable("PfBoardSearch", "Search duty, comment, recruiter or world",
+            DrawSearchFieldClearable("PfBoardSearch", width < 600f ? "Duty, tea, ex1, comment, world" : "Duty, short names (tea, dmu, ex1), comment, recruiter or world",
                 ref pfBoardSearch, width - ButtonHeight - gap, out _);
 
             ImGui.SameLine(0, gap);
@@ -341,14 +341,15 @@ namespace PfPresets
         }
 
         /// <summary>The listings the search leaves, freshest first as the game orders them, with the
-        /// ones this character has not unlocked at the end. Every word typed has to match
-        /// somewhere, in any order: "m4s prog" finds the comment and the duty together.</summary>
+        /// ones this character has not unlocked at the end. What the words mean is in
+        /// <see cref="ListingSearch"/>.</summary>
         private List<PfBoardUpload> FilterPfBoard(List<PfBoardUpload> listings)
         {
-            var words = pfBoardSearch.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var search = new ListingSearch(pfBoardSearch, dutyDataHelper.AllShortNames);
             return listings
-                .Where(l => words.Length == 0 || PfSearchText(l) is var text
-                    && words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                .Where(l => search.Finds(
+                    l.DutyType == 2 && dutyDataHelper.ShortNames.TryGetValue((uint)l.DutyId, out var shorts) ? shorts : Array.Empty<string>(),
+                    l.DutyId == 0 ? l.Description : null, PfSearchText(l)))
                 .OrderBy(ListingLockedHere)
                 .ThenByDescending(l => l.EndsAt)
                 .ToList();
@@ -384,6 +385,7 @@ namespace PfPresets
             Vector2 min = ImGui.GetCursorScreenPos();
             Vector2 max = min + new Vector2(width, rowH);
             bool clicked = ImGui.InvisibleButton($"##pfrow{listing.Id}", new Vector2(width, rowH));
+            NameMenu(listing.LeaderName, listing.LeaderWorld);
             bool hot = ImGui.IsItemHovered();
             Vector2 after = ImGui.GetCursorScreenPos();
             ImGui.SetCursorScreenPos(after + new Vector2(0, MathF.Max(0f, PfRowGap - ImGui.GetStyle().ItemSpacing.Y)));

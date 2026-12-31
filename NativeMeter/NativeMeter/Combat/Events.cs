@@ -53,6 +53,8 @@ public sealed record CombatantSeen(
     uint MaxHp) : CombatEvent(Sequence, TimeUtc) {
     /// <summary>PvP team: 0 = none (PvE), 1 = the local player's team, 2+ = an enemy team. Pets take their owner's.</summary>
     public int Team { get; init; }
+    /// <summary>A player's home world, when it is known.</summary>
+    public string World { get; init; } = "";
 
     /// <summary>Party within the alliance: 0 = none, 1 = the local player's party, 2+ = another alliance party.</summary>
     public int Group { get; init; }

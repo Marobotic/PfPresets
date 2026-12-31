@@ -1285,7 +1285,7 @@ namespace PfPresets
         /// pill's height, and anything without one falls back to the section's glyph.</summary>
         private float OnbPillMarkWidth(string sectionKey, string slug, float lineH)
         {
-            var totem = FightTotem(sectionKey, slug);
+            var totem = FightTotem(sectionKey, slug, lineH + 4f);
 
             if (totem != null && totem.Height > 0)
                 return MathF.Round((lineH + 4f) * totem.Width / totem.Height);
@@ -1318,7 +1318,7 @@ namespace PfPresets
             // A totem keeps its own aspect at the pill's height rather than being squared off -
             // they are drawn objects, and squashing one to a glyph's proportions is both uglier and
             // smaller than the room allows.
-            var totem = FightTotem(sectionKey, slug);
+            var totem = FightTotem(sectionKey, slug, lineH + 4f);
             float totemH = lineH + 4f;
             float markW = OnbPillMarkWidth(sectionKey, slug, lineH);
 

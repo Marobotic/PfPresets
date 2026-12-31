@@ -335,6 +335,9 @@ namespace PfPresets
                     : $"{Fit(name, room)}\n{world}";
 
                 ImGui.TextColored(Ink, label);
+#if PFP_RATINGS
+                NameMenu(person.Name, person.World);
+#endif
 
                 if (ImGui.IsItemHovered() && tip.Length > 0)
                     PaddedTooltip(tip);

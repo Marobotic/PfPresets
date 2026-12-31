@@ -3,15 +3,14 @@ using System;
 namespace NativeMeter.Logs;
 
 /// <summary>
-/// What the log says about who wrote it, all of it in this one place. For now the exact words of the IINACT version the
-/// log is compared with. That is for the comparison: a log that says this must not go to FFLogs, which decides by it whom
-/// it trusts, so <see cref="LogFolders"/> keeps ours from being offered for upload.
+/// What the log says about who wrote it, all of it in this one place. Everything else in the log is as IINACT writes it;
+/// this names us. FFLogs reads who a log is from, and these go up now: they must not say they are somebody else's.
 /// </summary>
 public static class LogIdentity {
     /// <summary>The number in the file's name.</summary>
     public static readonly Version FileVersion = new(3, 0, 3, 7);
 
-    public const string Version = "This is IINACT 2.10.4.1 (API 1.6.0) based on FFXIV_ACT_Plugin 3.0.3.7";
+    public const string Version = "This is PF Analysis, in the format of FFXIV_ACT_Plugin 3.0.3.7";
 
     public static string Settings(string language) =>
         $"Selected Language ID: {language}, Disable Damage Shield: False, Disable Combine Pets: False, Parse Filter: None, DoTCrits: False, RealDoTs: False";

@@ -73,8 +73,7 @@ namespace PfPresets
 
                     if (!await WaitForEndRecruitmentButton())
                     {
-                        chatGui.Print("[PF Analysis] Could not find the end-recruitment button. "
-                                    + "Check /xllog for the buttons that were found.");
+                        chatGui.Print("[PF Analysis] Could not find the end-recruitment button. End it in the Party Finder window.");
                         return;
                     }
 
@@ -90,7 +89,7 @@ namespace PfPresets
                 catch (Exception ex)
                 {
                     pluginLog.Error(ex, "[EndRecruitment] Failed to end recruitment.");
-                    chatGui.Print("[PF Analysis] Something went wrong ending recruitment. See /xllog.");
+                    chatGui.Print("[PF Analysis] Something went wrong ending recruitment. Try again.");
                 }
                 finally
                 {
@@ -198,7 +197,7 @@ namespace PfPresets
                 catch (Exception ex)
                 {
                     pluginLog.Error(ex, "[LeaveParty] Failed to leave the party.");
-                    chatGui.Print("[PF Analysis] Something went wrong leaving the party. See /xllog.");
+                    chatGui.Print("[PF Analysis] Something went wrong leaving the party. Try again.");
                 }
             });
         }
@@ -303,7 +302,7 @@ namespace PfPresets
             catch (Exception ex)
             {
                 pluginLog.Error(ex, "[Party] Disband failed.");
-                chatGui.Print("[PF Analysis] Couldn't disband the party. See /xllog for details.");
+                chatGui.Print("[PF Analysis] Couldn't disband the party. Try again.");
             }
         }
 
@@ -343,7 +342,7 @@ namespace PfPresets
             catch (Exception ex)
             {
                 pluginLog.Error(ex, "[Duty] Leave failed.");
-                chatGui.Print("[PF Analysis] Couldn't leave the duty. See /xllog for details.");
+                chatGui.Print("[PF Analysis] Couldn't leave the duty. Try again.");
             }
         }
 

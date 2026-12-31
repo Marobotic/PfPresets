@@ -7,6 +7,9 @@ namespace PfPresets
     {
         /// <summary>Set by Plugin after construction.</summary>
         internal RatingService? Ratings { get; set; }
+
+        /// <summary>Other people's kills to compare with.</summary>
+        internal Ladder? Ladder { get; set; }
         internal EncounterStore? Encounters { get; set; }
 
         /// <summary>Everyone ever met, kept permanently. Backs the Recent players list and is the

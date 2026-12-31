@@ -24,6 +24,9 @@ public sealed class LogRelay : IDisposable {
     /// <summary>The player has left, or the log went wrong. Nothing is copied any more.</summary>
     public bool IsOver { get; private set; }
 
+    /// <summary>The player is in the duty, and there is something of it in the file.</summary>
+    public bool HasBegun { get; private set; }
+
     /// <summary>The duty has been cleared: the game has said so in the log. The player may stay for a while yet.</summary>
     public bool IsCleared { get; private set; }
 
@@ -72,15 +75,19 @@ public sealed class LogRelay : IDisposable {
     private void OnLine(ReadOnlySpan<byte> line, long at) {
         if (IsOver) return;
         var type = TypeOf(line);
-        if (type == 253 || (type == 1 && inside)) {
+        var here = type != 1 ? inside : ZoneOf(line) == territory;
+        if (type == 253 || (inside && !here)) {
             IsOver = true; // ACT was started again, or somebody has left
             return;
         }
-        if (type == 1) inside = ZoneOf(line) == territory;
+        if (type == 1) number = 0; // also when it is the same duty once more, straight out of the last one: that goes up too
+        inside = here;
         if (!inside) return;
         if (type == 33 && IsClear(line)) IsCleared = true;
-        if (LogCut.Fits(line, ++number, sha)) LogCut.Put(line, to);
-        else IsOver = true;
+        if (LogCut.Fits(line, ++number, sha)) {
+            LogCut.Put(line, to);
+            HasBegun = true;
+        } else IsOver = true;
     }
 
     internal static uint TypeOf(ReadOnlySpan<byte> line) => Utf8Parser.TryParse(line, out uint type, out _) ? type : 0;

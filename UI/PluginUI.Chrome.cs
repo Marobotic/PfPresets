@@ -81,12 +81,14 @@ namespace PfPresets
             var tabs = new List<(string, FontAwesomeIcon, MainTab)>
             {
                 ("Recruit", FontAwesomeIcon.Users, MainTab.Presets),
-
-                // Not gated with the community tabs below: it is this client reading the game, and
-                // nothing about it is sent or shared.
-                ("Finder", FontAwesomeIcon.Binoculars, MainTab.PartyFinder),
-                ("Battle History", FontAwesomeIcon.FistRaised, MainTab.Fights),
             };
+
+            // Not gated with the community tabs below: it is this client reading the game, and
+            // nothing about it is sent or shared.
+            if (config.FinderTab)
+                tabs.Add(("Finder", FontAwesomeIcon.Binoculars, MainTab.PartyFinder));
+            if (config.BattleHistory)
+                tabs.Add(("Battle History", FontAwesomeIcon.FistRaised, MainTab.Fights));
 
             // BOTH OR NEITHER. Opting out is opting out of the community half of the plugin, and
             // the feed is the community half - it is built out of other people's duties, and taking
@@ -445,14 +447,18 @@ namespace PfPresets
                 PaddedTooltip(TabTooltip(label, tab));
         }
 
-        /// <summary>The phone's bar while Settings is open: Back, and a cell per page with its glyph
-        /// in the page's own colour, the page on screen on the accent pill.</summary>
+        /// <summary>
+        /// The phone's bar while Settings is open: Back, and a glyph per page, the page on screen on the accent pill.
+        ///
+        /// ONLY THAT PAGE HAS ITS NAME UNDER IT. With all nine of them the names ran into each other; the others say theirs
+        /// when the pointer is on them.
+        /// </summary>
         private void DrawPortraitSettingsBar(ImDrawListPtr dl, Vector2 p, float width)
         {
             var pages = SettingsPages();
-            var labels = new List<string> { "Back" };
-            foreach (var page in pages)
-                labels.Add(page.Label.Split(' ')[0]);
+            var labels = new List<string> { string.Empty };
+            for (int page = 0; page < pages.Count; page++)
+                labels.Add(settingsPage == page ? pages[page].Label.Split(" & ")[0] : string.Empty);
             float[] edges = PortraitCells(p.X, width, labels);
 
             for (int i = 0; i < labels.Count; i++)
@@ -476,7 +482,10 @@ namespace PfPresets
                 }
                 bool hot = ImGui.IsItemHovered();
                 if (hot && !active)
+                {
                     ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                    PaddedTooltip(back ? "Back" : pages[i - 1].Label);
+                }
 
                 if (active || hot)
                     dl.AddRectFilled(pos + new Vector2(2f, 5f), pos + size - new Vector2(2f, 5f), ImGui.ColorConvertFloat4ToU32(
@@ -487,7 +496,7 @@ namespace PfPresets
                 Vector4 colour = active || hot ? new Vector4(1, 1, 1, 1) : FbSlate400;
 
                 const float glyph = 18f, gap = 4f;
-                float top = pos.Y + TabIconTop;
+                float top = active ? pos.Y + TabIconTop : pos.Y + (TabBarHeight - glyph) * 0.5f;
                 var gMin = new Vector2(pos.X + (size.X - glyph) * 0.5f, top);
                 if (!DrawLucide(dl, lucideName, gMin, glyph, new Vector4(1, 1, 1, 1)))
                     DrawGlyphAtOn(dl, icon, gMin, glyph, new Vector4(1, 1, 1, 1), UiIconRow);
@@ -948,7 +957,17 @@ namespace PfPresets
                 DrawGlyphAtOn(dl, FontAwesomeIcon.Heart, bMin, bMax.X - bMin.X, new Vector4(1, 1, 1, 1), UiIconSmall);
 
             if (clicked)
-                Dalamud.Utility.Util.OpenLink(KofiUrl);
+                OpenPage(KofiUrl);
+        }
+
+        /// <summary>For the pages both builds have. The one without the community has no meter either, and with it no way of its own.</summary>
+        private static void OpenPage(string address)
+        {
+#if PFP_RATINGS
+            NativeMeter.Logs.Links.Go(address);
+#else
+            Dalamud.Utility.Util.OpenLink(address);
+#endif
         }
 
         /// <summary>The window's round close control, as the dashboard mockup draws it: a circle in
@@ -1065,7 +1084,7 @@ namespace PfPresets
 #if PFP_RATINGS
             get => activeTab switch
             {
-                MainTab.Ratings => "My Profile",
+                MainTab.Ratings => ratingSearchTarget != null ? "Profile" : "My Profile",
                 MainTab.Achievements => "Clears",
                 MainTab.Vote => "Vote",
                 MainTab.PartyFinder => "Party Finder",

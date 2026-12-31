@@ -23,6 +23,7 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     private readonly HttpClient http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     private bool Linux => system == OSPlatform.Linux;
+    private bool Windows => system == OSPlatform.Windows;
     private string AppImage => Path.Combine(folder, "archon-lite.AppImage");
 
     /// <summary>Whether it can be installed from here. On a Mac the player does that.</summary>
@@ -96,32 +97,40 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     //   cmd.ID     a plugin's wish: what, and on the next line with what
     //   res.ID     the keeper's answer to it
     // The folder is the player's and not a game client's, because the app is: two clients share the one app.
+    //
+    // On Windows the plugin can do all of that itself, on a desktop of the app's own: see ArchonDesktop.
 
-    private static readonly TimeSpan Stale = TimeSpan.FromSeconds(10), BeatEvery = TimeSpan.FromSeconds(5), BootEvery = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan Stale = TimeSpan.FromSeconds(10), BeatEvery = TimeSpan.FromSeconds(5), BootEvery = TimeSpan.FromSeconds(15), ReturnEvery = TimeSpan.FromMinutes(2);
 
     private readonly string me = Guid.NewGuid().ToString("N")[..8];
-    private Process? ours; // Windows: the one opened here
+    private readonly ArchonDesktop hidden = new(); // Windows
     private Timer? beat;
     private DateTime bootedUtc;
-    private int wishes;
+    private int wishes, boots;
 
     private string Notes => Path.Combine(Archon.HomeFolder, ".cache", "pf-analysis");
 
     /// <summary>
     /// Whether its buttons can be pressed for the player, out of sight. On Linux that takes a screen of its own and
-    /// something to press with. Windows has neither of the two programs.
+    /// something to press with.
     /// </summary>
-    public bool CanWorkAlone => Linux && File.Exists(@"Z:\usr\bin\xvfb-run") && File.Exists(@"Z:\usr\bin\xdotool");
+    public bool CanWorkAlone => Windows || Linux && File.Exists(@"Z:\usr\bin\xvfb-run") && File.Exists(@"Z:\usr\bin\xdotool");
 
-    /// <summary>Whether it is there: opened here, by another game client's plugin, or on Windows by the player.</summary>
+    /// <summary>Whether it is there: opened here, or on Linux by another game client's plugin.</summary>
     public bool IsOpen => Linux
         ? DateTime.UtcNow - File.GetLastWriteTimeUtc(Path.Combine(Notes, "state")) < Stale
-        : ours is { HasExited: false } || Archon.IsRunning(system);
+        : hidden.IsOpen;
 
-    /// <summary>Whether the player can see it right now. On Windows always.</summary>
+    /// <summary>Windows: it was opened by somebody else, and has to go before it can be opened here.</summary>
+    public bool IsOthers => Windows && !hidden.IsOpen && Archon.IsRunning(system);
+
+    /// <summary>When it was opened here. On Linux that isn't known.</summary>
+    public DateTime OpenedUtc => hidden.OpenedUtc;
+
+    /// <summary>Whether the player can see it right now.</summary>
     public bool IsShown {
         get {
-            if (!Linux) return IsOpen;
+            if (!Linux) return hidden.IsShown;
             try {
                 return IsOpen && File.ReadAllText(Path.Combine(Notes, "state")).Contains("shown");
             } catch (IOException) {
@@ -131,24 +140,94 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     }
 
     /// <summary>Opens it if it isn't open. Returns at once; <see cref="WaitOpen"/> says when it is there.</summary>
-    public void Open() {
+    /// <param name="atBoot">Nobody has asked for it yet. Then one that the player has open is left alone.</param>
+    public async Task Open(bool atBoot = false) {
         var program = Find() ?? throw new ArchonException("FFLogs is not set up yet.");
         try {
             if (!Linux) {
-                if (IsOpen) return;
-                ours?.Dispose();
-                ours = Process.Start(new ProcessStartInfo(program) { WorkingDirectory = Path.GetDirectoryName(program) });
+                beat ??= new Timer(_ => ReturnOnWindows(), null, BeatEvery, BeatEvery);
+                await opening.WaitAsync();
+                try {
+                    if (IsOpen || (atBoot && Archon.IsRunning(system))) return;
+                    if (!await hidden.CloseOthers(program)) throw new ArchonException("Close Archon, then try again.");
+                    hidden.Open(program, show: false);
+                } finally {
+                    opening.Release();
+                }
                 return;
             }
             Directory.CreateDirectory(Notes);
             Beat();
-            beat ??= new Timer(_ => Beat(), null, BeatEvery, BeatEvery);
-            if (IsOpen || DateTime.UtcNow - bootedUtc < BootEvery) return;
-            bootedUtc = DateTime.UtcNow;
-            Process.Start(Shell(Boot, [Archon.OutsideWine(Notes), Archon.OutsideWine(program), Keeper.ReplaceLineEndings("\n")]))?.Dispose();
+            beat ??= new Timer(_ => {
+                Beat();
+                Return();
+            }, null, BeatEvery, BeatEvery);
+            BootKeeper(program, BootEvery);
         } catch (System.ComponentModel.Win32Exception) {
             throw new ArchonException("The FFLogs uploader didn't start.");
         }
+    }
+
+    private void BootKeeper(string program, TimeSpan every) {
+        if (IsOpen || DateTime.UtcNow - bootedUtc < every) return;
+        bootedUtc = DateTime.UtcNow;
+        boots++;
+        Process.Start(Shell(Boot, [Archon.OutsideWine(Notes), Archon.OutsideWine(program), Keeper.ReplaceLineEndings("\n")]))?.Dispose();
+    }
+
+    /// <summary>
+    /// Has the keeper back when it has gone, or never came: after a new version of the plugin the last one may still have been
+    /// closing. Soon at first, and then now and again, for as long as the plugin is there.
+    /// </summary>
+    private void Return() {
+        try {
+            if (IsOpen) boots = 0;
+            else if (left) return;
+            else if (Find() is { } program) BootKeeper(program, boots < 4 ? BootEvery : ReturnEvery);
+        } catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) {
+            // the next time
+        }
+    }
+
+    /// <summary>
+    /// The same on Windows: when it crashed, or closed itself to bring itself up to date. Not while somebody is opening or closing
+    /// it here, and never in the way of one that the player, or another game client's plugin, has open.
+    /// </summary>
+    private void ReturnOnWindows() {
+        if (IsOpen) {
+            boots = 0;
+            return;
+        }
+        if (left || DateTime.UtcNow - bootedUtc < (boots < 4 ? BootEvery : ReturnEvery) || !opening.Wait(0)) return;
+        try {
+            // Looked at once with it closed, and opened the next time: what has only just gone may be starting itself again.
+            if (IsOpen || left || Find() is not { } program || Archon.IsRunning(system)) return;
+            bootedUtc = DateTime.UtcNow;
+            if (boots++ > 0) hidden.Open(program, show: false);
+        } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) {
+            // the next time
+        } finally {
+            opening.Release();
+        }
+    }
+    /// <summary>One at a time opens or closes it, on Windows.</summary>
+    private readonly SemaphoreSlim opening = new(1, 1);
+    /// <summary>The plugin is going: nothing is opened any more.</summary>
+    private volatile bool left;
+
+    /// <summary>Opens it where the player sees it.</summary>
+    public async Task Show(CancellationToken stop) {
+        if (Linux) {
+            await Open();
+            await WaitOpen(TimeSpan.FromSeconds(40), stop);
+        }
+        if (await Tell("shown", string.Empty, stop) == "busy") throw new ArchonException("FFLogs is busy with another run.");
+    }
+
+    /// <summary>Brings it to the front. On Linux nothing here can do that: there it is only opened again if it was closed.</summary>
+    public void Focus() {
+        if (Linux) _ = Tell("shown", string.Empty, CancellationToken.None, 10);
+        else hidden.Focus();
     }
 
     /// <summary>Waits until it is there. False when it isn't after that time.</summary>
@@ -164,11 +243,11 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     /// "stop": ends a live log; "shown", "hidden": where the app is to be; "again": closes the app and opens it anew.
     /// </summary>
     /// <returns>
-    /// "ok"; "manual" when the player has to do it in the app's window; "busy" when the app is at another run;
-    /// "nodialog" when its window wasn't what it should be; "none" when nobody answered.
+    /// "ok"; "manual" when the app is shown and its buttons can't be pressed; "busy" when it is at another run; "signin" when
+    /// nobody is signed in, which only Windows can tell; "nodialog" when its window wasn't what it should be; "none" when nobody answered.
     /// </returns>
     public async Task<string> Tell(string what, string with, CancellationToken stop, int seconds = 70) {
-        if (!Linux) return "manual";
+        if (!Linux) return await TellWindows(what, with, stop);
         var id = $"{me}-{Interlocked.Increment(ref wishes)}";
         string wish = Path.Combine(Notes, $"cmd.{id}"), answer = Path.Combine(Notes, $"res.{id}");
         try {
@@ -189,21 +268,41 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         }
     }
 
+    private async Task<string> TellWindows(string what, string with, CancellationToken stop) {
+        try {
+            if (what is "upload" or "live") return IsOpen ? hidden.Give(with, what == "live", stop) : "none";
+            if (what == "stop" && hidden.Stop()) return "ok";
+            // Everything else is the app opened anew, and so is a live log that has no button to end it.
+            await opening.WaitAsync(stop);
+            try {
+                await hidden.Close();
+                if (Find() is not { } program) return "none";
+                if (!await hidden.CloseOthers(program)) return "busy";
+                hidden.Open(program, show: what == "shown");
+                return "ok";
+            } finally {
+                opening.Release();
+            }
+        } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or COMException or InvalidOperationException) {
+            return "none"; // it went while it was being told
+        }
+    }
+
     /// <summary>The plugin is going, and the app with it, unless another game client still wants it.</summary>
     public async Task Leave() {
+        left = true;
         beat?.Dispose();
         beat = null;
         try {
             if (Linux) {
                 File.Delete(Path.Combine(Notes, $"alive.{me}"));
                 if (IsOpen) File.WriteAllText(Path.Combine(Notes, $"cmd.{me}-bye"), "bye\n\n");
-            } else if (ours is { HasExited: false }) {
-                ours.CloseMainWindow();
-                using var time = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            } else {
+                await opening.WaitAsync();
                 try {
-                    await ours.WaitForExitAsync(time.Token);
-                } catch (OperationCanceledException) {
-                    ours.Kill(entireProcessTree: true); // it only went to the tray
+                    await hidden.Close();
+                } finally {
+                    opening.Release();
                 }
             }
         } catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException) {
@@ -225,6 +324,7 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     // minutes to write one, with the game stuttering all the while. Without systemd the app unpacks itself instead, which
     // takes longer.
     private const string Boot = """
+        exec </dev/null >/dev/null 2>&1
         notes=$1; app=$2; keeper=$3
         mkdir -p "$notes"; chmod +x "$app"
         systemctl --user is-active --quiet pf-analysis-archon && exit 0
@@ -375,8 +475,14 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
         rm -f state cmd.* res.* new.*
         """;
 
-    private static ProcessStartInfo Shell(string script, string[] arguments) {
-        var start = new ProcessStartInfo(@"Z:\bin\sh") { WorkingDirectory = @"Z:\" };
+    /// <summary>
+    /// A script outside of Wine. Without what the launcher has the game load first: XIVLauncher asks for GameMode's library
+    /// whether there is one or not, every program the game starts then complains about it, and once the launcher is closed
+    /// nobody reads that any more, and the program is ended for it before its first line (Maro's CachyOS, 2026-12-29).
+    /// </summary>
+    internal static ProcessStartInfo Shell(string script, string[] arguments) {
+        var start = new ProcessStartInfo(@"Z:\bin\sh") { WorkingDirectory = @"Z:\", UseShellExecute = false };
+        foreach (var name in (string[])["LD_PRELOAD", "LD_LIBRARY_PATH"]) start.Environment.Remove(name);
         foreach (var argument in (string[])["-c", script.ReplaceLineEndings("\n"), "sh", .. arguments]) start.ArgumentList.Add(argument);
         return start;
     }
@@ -384,7 +490,7 @@ public sealed class ArchonHelper(OSPlatform system, string folder) : IDisposable
     public void Dispose() {
         http.Dispose();
         beat?.Dispose();
-        ours?.Dispose();
+        hidden.Dispose();
     }
 }
 

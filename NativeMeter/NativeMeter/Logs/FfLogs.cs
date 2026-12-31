@@ -12,9 +12,13 @@ using Dalamud.Utility;
 
 namespace NativeMeter.Logs;
 
-/// <summary>Something that was handed to Archon: the time it covers, when that was, and the report it became once Archon has said so.</summary>
-public sealed record SentRun(DateTime FromUtc, DateTime ToUtc, DateTime AtUtc, string Report = "") {
-    [JsonIgnore] public string? Link => Report.Length > 0 ? $"https://www.fflogs.com/reports/{Report}" : null;
+/// <summary>What is still missing before a run can go up, in the order it is dealt with.</summary>
+public enum ArchonSetup {
+    /// <summary>Nothing. Also while that isn't known yet, and on a Mac, where it can't be.</summary>
+    Ready,
+    /// <summary>Linux: what the app is kept out of sight with.</summary>
+    Tools,
+    Install, Installing, LogIn, LoggingIn,
 }
 
 /// <summary>
@@ -39,11 +43,18 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     private static readonly TimeSpan ClearedLines = TimeSpan.FromSeconds(20);
     /// <summary>How long the app may take to be there, to begin once it has been told, and to save who has signed in.</summary>
     private static readonly TimeSpan OpensIn = TimeSpan.FromSeconds(40), BeginsIn = TimeSpan.FromSeconds(45), SignedInFor = TimeSpan.FromSeconds(4);
+    /// <summary>After that a window that isn't there has been closed by the player.</summary>
+    private static readonly TimeSpan ShowsIn = TimeSpan.FromSeconds(10);
+    /// <summary>How long the log may take to say that the player is in the duty.</summary>
+    private static readonly TimeSpan EntersIn = TimeSpan.FromMinutes(2);
+    /// <summary>How long the meter's own log may take to begin.</summary>
+    private static readonly TimeSpan LogComesIn = TimeSpan.FromSeconds(40);
     private const int LogsRead = 3; // the newest, for a page without the meter
 
     private readonly OSPlatform system = Util.GetHostPlatform();
     private readonly CancellationTokenSource stop = new();
     private readonly LogList list = new();
+    private readonly LogOwners owners = new();
     private readonly ArchonHelper app = new(Util.GetHostPlatform(), Path.Combine(ownFolder, "app"));
     private readonly ArchonLog archon = new(Archon.SettingsFolder(Util.GetHostPlatform()));
     private readonly object archonGate = new();
@@ -62,19 +73,98 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     /// <summary>The newest logs, newest first.</summary>
     public IReadOnlyList<LogFile> Files { get; private set; } = [];
 
-    /// <summary>The ones FFLogs takes: not our own.</summary>
-    private IEnumerable<LogFile> Accepted => Files.Where(f => !f.Ours);
+    /// <summary>A log of this game is being written right now, by ACT, by IINACT or by us.</summary>
+    public bool IsLogging => Files.Any(f => f.Growing && !IsOthers(f));
 
-    /// <summary>ACT or IINACT is writing a log right now.</summary>
-    public bool IsLogging => Accepted.Any(f => f.Growing);
+    /// <summary>Who plays in this game. Another game's log can lie in the same folder, see <see cref="LogOwners"/>.</summary>
+    public string Character { get; set; } = string.Empty;
+
+    /// <summary>A log in which somebody else plays now.</summary>
+    private bool IsOthers(LogFile file) => !file.Ours && owners.IsOf(file.Path, Character, DateTime.UtcNow, DateTime.UtcNow) == false;
+
+    /// <summary>Reads who plays in the logs that are being written, and in those that were asked for.</summary>
+    private void ReadOwners() {
+        foreach (var file in Files.Where(f => !f.Ours && (f.Growing || wanted.ContainsKey(f.Path)))) {
+            owners.Read(file.Path, stop.Token);
+        }
+        wanted.Clear();
+    }
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> wanted = new();
+
+    /// <summary>Whether the meter could write one, should a run go live without ACT. Asked on any thread.</summary>
+    public Func<bool> CanWriteLog { get; set; } = () => false;
+
+    /// <summary>A live run is what the meter has to write its log for, whatever the setting says.</summary>
+    public bool NeedsOurLog => needsOurLog;
+    private volatile bool needsOurLog;
+
+    /// <summary>A run could go live now: there is a log, or there will be one.</summary>
+    public bool CanGoLive => IsLogging || CanWriteLog();
 
     /// <summary>Whether the app is there. Null before the first look, and on a Mac, where it can't be told from here.</summary>
     public bool? Installed { get; private set; }
     public bool CanInstall => app.CanInstall;
+    private volatile bool worksAlone = true;
+
+    /// <summary>What the player has to do before the first upload. Found out by itself, all the time.</summary>
+    public ArchonSetup Setup => Installed is null ? ArchonSetup.Ready
+        : job is { Step: UploadStep.Installing } ? ArchonSetup.Installing
+        : !worksAlone ? ArchonSetup.Tools
+        : Installed == false ? ArchonSetup.Install
+        : job is { Step: UploadStep.SignIn } ? ArchonSetup.LoggingIn
+        : News.SignedInUtc is null ? ArchonSetup.LogIn : ArchonSetup.Ready;
     public ArchonNews News { get; private set; } = ArchonNews.None;
 
     /// <summary>The upload that is going on, or how the last one went. Null when there was none, or it has been put away.</summary>
     public UploadJob? Job => job;
+
+    /// <summary>
+    /// The runs that wait for the one before them, in their order. The app takes one at a time, and the player shouldn't
+    /// have to wait for that (Maro, 2026-12-27: "queue up uploads by spamming the upload button").
+    /// </summary>
+    private volatile IReadOnlyList<(UploadJob Job, Func<CancellationToken, Task> Button)> line = [];
+    /// <summary>What didn't go up, until it is tried again: the next one has taken its place in <see cref="Job"/>.</summary>
+    private volatile IReadOnlyList<UploadJob> failures = [];
+    private readonly object lineGate = new();
+
+    /// <summary>How many wait.</summary>
+    public int InLine => line.Count;
+
+    /// <summary>What is going on with a run: going up, waiting for that, or failed. Null for nothing.</summary>
+    public UploadJob? JobOf(DateTime from, DateTime to) {
+        bool Is(UploadJob of) => FightRuns.Overlap(of.FromUtc, of.ToUtc, from, to);
+        if (job is { } now && Is(now)) return now;
+        foreach (var (waits, _) in line)
+            if (Is(waits)) return waits;
+        return failures.LastOrDefault(Is);
+    }
+
+    /// <summary>Has this run go up when it is its turn, which is at once when nothing else does.</summary>
+    private void Queue(UploadJob run, Func<CancellationToken, Task> button) {
+        lock (lineGate) {
+            if (JobOf(run.FromUtc, run.ToUtc) is { Step: not (UploadStep.Done or UploadStep.Failed) }) return;
+            Forget(run);
+            if (job is { Step: UploadStep.Failed }) waiting = null; // pressed again: it is asked for again
+            var waits = (run with { Step = UploadStep.Waiting }, button);
+            line = run.Live ? [waits, .. line] : [.. line, waits]; // what is going on now can't wait for what is over
+        }
+        Next();
+    }
+
+    /// <summary>The first one waits for the app to be installed or logged in to, or that has just failed.</summary>
+    private bool Held => job is { Step: UploadStep.NeedsApp or UploadStep.NeedsLogin } || (job is { Step: UploadStep.Failed } && waiting is not null);
+
+    private void Next() {
+        lock (lineGate) {
+            if (line.Count == 0 || Held) return;
+            var (run, button) = line[0];
+            if (Do(run with { Step = UploadStep.Preparing }, button)) line = [.. line.Skip(1)];
+        }
+    }
+
+    private void Forget(UploadJob run) {
+        lock (lineGate) failures = [.. failures.Where(f => !FightRuns.Overlap(f.FromUtc, f.ToUtc, run.FromUtc, run.ToUtc))];
+    }
 
     /// <summary>Since when a run goes up live. Null while none does.</summary>
     public DateTime? LiveSince { get; private set; }
@@ -89,8 +179,12 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         look = Task.Run(() => {
             try {
                 Files = list.Look(DateTime.UtcNow, logFolder(), pluginConfigs);
-                if (system != OSPlatform.OSX) Installed = app.Find() is not null;
                 News = ReadArchon();
+                worksAlone = app.CanWorkAlone;
+                if (system != OSPlatform.OSX) Installed = app.Find() is not null;
+                // What an upload waited for has been done some other way: it goes on by itself.
+                if (job is { Step: UploadStep.NeedsApp or UploadStep.NeedsLogin } asks && Setup == ArchonSetup.Ready && waiting is { } next) Do(asks, ending => GoOn(next, ending));
+                ReadOwners();
             } catch (Exception ex) {
                 if (!complained) log.Warning(ex, "[FFLogs] Could not look for logs or for Archon");
                 complained = true;
@@ -104,12 +198,12 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
 
     /// <summary>Every frame while a page shows <see cref="Duties"/>.</summary>
     public void ReadDuties() {
-        if (Accepted.FirstOrDefault() is not { } newest || !reading.IsCompleted || DateTime.UtcNow < nextRead || stop.IsCancellationRequested) return;
+        if (Files.FirstOrDefault() is not { } newest || !reading.IsCompleted || DateTime.UtcNow < nextRead || stop.IsCancellationRequested) return;
         if (Duties is not null && !IsLogging && newest.WrittenUtc < nextRead - ReadEvery) return;
         nextRead = DateTime.UtcNow + ReadEvery;
         reading = Task.Factory.StartNew(() => {
             var found = new List<LogDuty>();
-            foreach (var file in Accepted.Take(LogsRead)) {
+            foreach (var file in Files.Take(LogsRead)) {
                 try {
                     found.AddRange(LogFights.Find(file.Path, file.Growing, _ => { }, stop.Token));
                 } catch (OperationCanceledException) {
@@ -159,9 +253,9 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     /// Once the plugin is up: has the app ready where nobody sees it, if that works here and somebody is signed in. From
     /// then on it stays, and goes when the plugin does.
     /// </summary>
-    public void Start() => Task.Run(() => {
+    public void Start() => Task.Run(async () => {
         try {
-            if (app.CanWorkAlone && app.Find() is not null && ReadArchon().SignedInUtc is not null) app.Open();
+            if (app.CanWorkAlone && app.Find() is not null && ReadArchon().SignedInUtc is not null) await app.Open(atBoot: true);
         } catch (Exception ex) {
             log.Warning(ex, "[FFLogs] The uploader could not be made ready");
         }
@@ -172,7 +266,7 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         var next = waiting;
         Do(job is { Step: UploadStep.NeedsApp or UploadStep.Failed } known ? known : Blank, async ending => {
             if (!app.CanInstall) {
-                Util.OpenLink(ArchonHelper.Page);
+                Links.Go(ArchonHelper.Page);
                 throw new ArchonException("Install the FFLogs uploader from the page that opened.");
             }
             Step(UploadStep.Installing);
@@ -188,50 +282,75 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
             } finally {
                 Installed = app.Find() is not null;
             }
-            waiting = null;
-            if (next is not null) await next(ending);
-            else job = null;
+            if (next is null) job = null;
+            else if (!NeedsSetup(next)) await GoOn(next, ending);
         });
     }
 
+    /// <summary>Opens the app for the player to log in, hides it after that, and goes on with the upload that waits for it.</summary>
+    public void LogIn() {
+        var next = waiting;
+        Do(next is not null && job is { Step: UploadStep.NeedsLogin or UploadStep.Failed } known ? known : Blank, async ending => {
+            if (await SignIn(ending)) {
+                if (next is null) job = null;
+                else await GoOn(next, ending);
+            } else if (next is null) job = null; // closed without that: the button is there again
+            else Step(UploadStep.NeedsLogin);
+        });
+    }
+
+    private Task GoOn(Func<CancellationToken, Task> next, CancellationToken stopping) {
+        waiting = null;
+        return next(stopping);
+    }
+
+    /// <summary>Brings the app to the front while somebody is to log in there.</summary>
+    public void FocusApp() => app.Focus();
+
     /// <summary>Shows the app, for the sign-in and its own settings. Closing its window puts it out of sight again.</summary>
     public void OpenApp() => Do(Blank, async stopping => {
-        app.Open();
-        await app.WaitOpen(OpensIn, stopping);
-        await app.Tell("shown", string.Empty, stopping);
+        await app.Show(stopping);
         job = null;
     });
 
-    /// <summary>The page to install it from by hand.</summary>
-    public static void OpenPage() => Util.OpenLink(ArchonHelper.Page);
-
     /// <summary>Nobody wants to go on with it, or everybody has seen how it went.</summary>
-    public void PutAway() {
-        if (job is not { Busy: false }) return;
-        (job, waiting) = (null, null);
+    public void PutAway(UploadJob away) {
+        Forget(away);
+        if (job is not { Busy: false } now || now != away) return;
+        // Not now: that goes for the ones behind it as well.
+        lock (lineGate) {
+            if (Held) line = [];
+            (job, waiting) = (null, null);
+        }
     }
 
-    private static readonly UploadJob Blank = new(default, default, false, false, UploadStep.Opening);
+    private static readonly UploadJob Blank = new(default, default, false, UploadStep.Opening);
 
     // ------------------------------------------------------------- uploading
 
     /// <summary>The log that has this time in it, or null.</summary>
-    public LogFile? LogOf(DateTime from, DateTime to) =>
-        Accepted.FirstOrDefault(f => f.BeganUtc < to && (f.Growing || f.WrittenUtc > from) && f.BeganUtc != default);
+    /// <param name="who">Whose run it is. The one who plays now, when it isn't said.</param>
+    public LogFile? LogOf(DateTime from, DateTime to, string? who = null) {
+        who ??= Character;
+        foreach (var file in Files)
+            if (!file.Ours && file.BeganUtc < to && file.WrittenUtc > from && !wanted.ContainsKey(file.Path) && owners.IsOf(file.Path, who, from, to) is null) wanted.TryAdd(file.Path, 0);
+        return owners.Pick(Files, who, from, to);
+    }
 
-    /// <summary>Uploads one run. Every other duty of that log stays here. <see cref="Job"/> says how it goes.</summary>
-    /// <param name="onlySome">Not all of its pulls: then the player ticks them in the app, because a log can't be cut that finely.</param>
-    public void Upload(DateTime from, DateTime to, bool onlySome = false) {
-        var file = LogOf(from, to);
+    /// <summary>Uploads one run, after those that were asked for before it. Every other duty of that log stays here. <see cref="JobOf"/> says how it goes.</summary>
+    public void Upload(DateTime from, DateTime to, string? who = null) {
+        var file = LogOf(from, to, who);
         var path = Path.Combine(ownFolder, $"{Path.GetFileNameWithoutExtension(file?.Path)}_{from.ToLocalTime():HHmmss}.log");
-        Do(new UploadJob(from, to, false, onlySome, UploadStep.Preparing, Path: ForApp(path)), async ending => {
+        Queue(new UploadJob(from, to, false, UploadStep.Preparing, Path: ForApp(path)), async ending => {
             if (file is null) throw new ArchonException("There is no log of this run.");
-            if (NeedsApp(e => Send(e))) return;
+            if (NeedsSetup(e => Send(e))) return;
             await Send(ending);
 
             async Task Send(CancellationToken stopping) {
                 Step(UploadStep.Preparing);
                 Clean(ownFolder);
+                foreach (var log in Files.Where(f => !f.Ours && f.BeganUtc < to && (f.Growing || f.WrittenUtc > from))) owners.Read(log.Path, stopping);
+                file = LogOf(from, to, who) ?? throw new ArchonException("There is no log of this run.");
                 var duties = LogFights.Find(file.Path, file.Growing, done => job = job! with { Progress = done }, stopping)
                     .Where(d => d.Fights.Any(f => FightRuns.Overlap(f.StartUtc, f.StartUtc.AddSeconds(f.Seconds), from, to))).ToList();
                 if (duties.Count == 0) throw new ArchonException("There is no log of this run.");
@@ -255,25 +374,32 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
 
     /// <summary>
     /// Sends the run that is going on up as it happens. It ends by itself: when the duty is cleared, or when the player
-    /// leaves, see <see cref="LogRelay"/>.
+    /// leaves, see <see cref="LogRelay"/>. It goes before every run that waits.
     /// </summary>
     /// <param name="territory">The duty's territory.</param>
     /// <param name="since">When the player went in.</param>
     public void GoLive(uint territory, DateTime since) {
-        if (Accepted.FirstOrDefault(f => f.Growing) is not { } file) return;
-        Do(new UploadJob(since, DateTime.UtcNow, true, false, UploadStep.Preparing, Path: ForApp(LiveFolder)), async ending => {
-            if (NeedsApp(e => Send(e))) return;
+        if (!CanGoLive) return;
+        Queue(new UploadJob(since, DateTime.UtcNow, true, UploadStep.Preparing, Path: ForApp(LiveFolder)), async ending => {
+            if (NeedsSetup(e => Send(e))) return;
             await Send(ending);
 
             async Task Send(CancellationToken stopping) {
                 using var end = stopLive = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                 Step(UploadStep.Preparing);
                 Clean(LiveFolder);
-                using var relay = LogRelay.Start(file.Path, territory, Path.Combine(LiveFolder, $"Network_{DateTime.Now:yyyyMMdd_HHmmss}.log"), stopping)
-                    ?? throw new ArchonException("This log is damaged.");
-                LiveSince = since;
                 try {
+                    var file = await BeingWritten(end.Token);
+                    using var relay = LogRelay.Start(file.Path, territory, Path.Combine(LiveFolder, $"Network_{DateTime.Now:yyyyMMdd_HHmmss}.log"), stopping)
+                        ?? throw new ArchonException("This log is damaged.");
+                    LiveSince = since;
                     relay.Pump();
+                    // Nothing goes up before the log is in the duty: a report with nothing in it has no place on FFLogs.
+                    for (var until = DateTime.UtcNow + EntersIn; !relay.HasBegun; await Wait(PumpEvery, end.Token)) {
+                        end.Token.ThrowIfCancellationRequested();
+                        if (DateTime.UtcNow > until) throw new ArchonException("The log doesn't have this run.");
+                        relay.Pump();
+                    }
                     await Hand("live", end.Token);
                     // Whatever the app does meanwhile, the file gets the whole run: it catches up on it.
                     var cleared = false;
@@ -286,33 +412,52 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
                         }
                         if (DateTime.UtcNow < next) continue;
                         await Advance("live", end.Token);
+                        KeepLive();
                         next = DateTime.UtcNow + StepEvery;
                     }
                 } catch (OperationCanceledException) when (!stopping.IsCancellationRequested) {
                     // the player has ended it
                 } finally {
                     LiveSince = null;
+                    needsOurLog = false;
                     if (job is { } run) job = run with { ToUtc = DateTime.UtcNow };
+                    KeepLive(last: true);
                 }
                 // The last pull goes up once the app has seen its end. Then the report is closed, and the app is free again.
                 await Wait(end.IsCancellationRequested ? EndedLines : LastLines, stopping);
                 // Never begun in all that time: the run is in its log, and can go up from its card.
                 if (job is not { Step: UploadStep.Uploading }) throw new ArchonException("This run didn't go live. You can upload it.");
-                if (handed) await app.Tell("stop", string.Empty, stopping);
+                // Not with the job's own end: "Stop" now only means that nobody wants to wait for the last lines.
+                await app.Tell("stop", string.Empty, stop.Token);
                 Finish(ReadArchon());
             }
         });
     }
 
-    /// <summary>True when the app has to be installed first. Then the player is asked, and <paramref name="next"/> comes after that.</summary>
-    private bool NeedsApp(Func<CancellationToken, Task> next) {
-        if (app.Find() is not null || system == OSPlatform.OSX) return false;
+    /// <summary>The log that is being written, ACT's or IINACT's first. Without one the meter begins its own, which says who is here before anything else. <see cref="Look"/> finds it.</summary>
+    private async Task<LogFile> BeingWritten(CancellationToken stopping) {
+        for (var until = DateTime.UtcNow + LogComesIn; ; await Task.Delay(StepEvery, stopping)) {
+            foreach (var log in Files.Where(f => f.Growing && !f.Ours)) owners.Read(log.Path, stopping);
+            if (owners.PickLive(Files, Character, DateTime.UtcNow) is { } file) return file;
+            needsOurLog = true;
+            if (DateTime.UtcNow > until) throw new ArchonException("No log is being written.");
+        }
+    }
+
+    /// <summary>
+    /// True when the app has to be installed or logged in to first. Then the player is asked, and <paramref name="next"/>
+    /// comes after that.
+    /// </summary>
+    private bool NeedsSetup(Func<CancellationToken, Task> next) {
+        if (system == OSPlatform.OSX || !app.CanWorkAlone) return false; // Hand says what is wrong there
+        var there = app.Find() is not null;
+        if (there && (News = ReadArchon()).SignedInUtc is not null) return false;
         waiting = next;
-        Step(UploadStep.NeedsApp);
+        Step(there ? UploadStep.NeedsLogin : UploadStep.NeedsApp);
         return true;
     }
 
-    private bool handed;       // the app was given it here; else the player does that in its window
+    private bool handed;       // the app has been given it, or is being given it
     private int hands;         // how often this job was given to it
     private DateTime handedUtc;
     private long size;
@@ -320,74 +465,76 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     private Pace pace = new();
 
     /// <summary>
-    /// Has the app begin with the job's file or folder. By itself where its buttons can be pressed and somebody is signed
-    /// in; else its window is shown, the path is copied, and the card says what to press.
+    /// Has the app begin with the job's file or folder. The player sees none of it, unless nobody is signed in: then its
+    /// window comes for that, and goes again. There is nothing else for them to do in it (Maro, 2026-12-27: "we press upload
+    /// within the plugin, that's the only option"), so what doesn't work is said, with a button to try again.
     /// </summary>
     /// <param name="what">"upload" or "live".</param>
     private async Task Hand(string what, CancellationToken stopping) {
         Step(UploadStep.Opening);
         hands++;
-        app.Open();
-        var open = await app.WaitOpen(OpensIn, stopping);
-        if (open && app.CanWorkAlone && !job!.OnlySome) {
-            if (ReadArchon().SignedInUtc is null) await SignIn(stopping);
-            for (var again = false; ; again = true) {
-                handedUtc = DateTime.UtcNow.AddSeconds(-1);
-                var answer = await app.Tell(what, job!.Path, stopping);
-                if (answer == "ok") {
-                    handed = true;
-                    return;
-                }
-                if (answer == "busy") throw new ArchonException("FFLogs is busy with another run.");
-                if (again || answer == "manual") break;
-                await app.Tell("again", string.Empty, stopping); // its window wasn't what it should be: from the beginning
-            }
+        if (!app.CanWorkAlone) throw new ArchonException(system == OSPlatform.OSX ? "This doesn't work on a Mac yet." : "Install xvfb and xdotool, then try again.");
+        KeepOthers();
+        await app.Open();
+        if (!await app.WaitOpen(OpensIn, stopping)) throw new ArchonException("FFLogs didn't open. Try again.");
+        if (app.IsShown) await app.Tell("hidden", string.Empty, stopping);
+        for (var turn = 0; turn < 3; turn++) {
+            handed = true;
+            handedUtc = DateTime.UtcNow.AddSeconds(-1);
+            var answer = await app.Tell(what, job!.Path, stopping);
+            if (answer == "ok") return;
+            handed = false;
+            if (answer == "busy") throw new ArchonException("FFLogs is busy with another run.");
+            // It only counts as signed out when it hasn't signed anybody in since it was opened: it may just be slow. On Linux
+            // nobody can tell a page that wants a sign-in from one that has changed.
+            if ((answer == "signin" && !(ReadArchon().SignedInUtc >= app.OpenedUtc)) || (turn == 1 && system == OSPlatform.Linux)) {
+                if (!await SignIn(stopping)) throw new ArchonException("Log in to Archon, then try again.");
+            } else await app.Tell("again", string.Empty, stopping); // its window wasn't what it should be: from the beginning
         }
-        handed = false;
-        handedUtc = DateTime.UtcNow.AddSeconds(-1);
-        if (open) await app.Tell("shown", string.Empty, stopping);
+        throw new ArchonException("FFLogs didn't take it. Try again.");
     }
 
-    /// <summary>Shows the app until somebody has signed in, and puts it out of sight again.</summary>
-    private async Task SignIn(CancellationToken stopping) {
-        await app.Tell("shown", string.Empty, stopping);
+    /// <summary>What the player has going up in an Archon of their own is not cut off.</summary>
+    private void KeepOthers() {
+        if (app.IsOthers && ReadArchon().Working) throw new ArchonException("Archon is busy with a log. Close it, then try again.");
+    }
+
+    /// <summary>Shows the app until somebody has signed in, and puts it out of sight again. With a sign-in it still knows, that is at once.</summary>
+    /// <returns>False when its window was closed without that, or nobody came.</returns>
+    private async Task<bool> SignIn(CancellationToken stopping) {
+        var since = DateTime.UtcNow;
+        KeepOthers();
         Step(UploadStep.SignIn);
-        for (var since = DateTime.UtcNow; ReadArchon().SignedInUtc is null; await Task.Delay(StepEvery, stopping)) {
-            var waited = DateTime.UtcNow - since;
-            // Its window was closed without that, or nobody came.
-            if (waited > GiveUp || (waited > OpensIn && !app.IsShown)) throw new ArchonException("Sign in to FFLogs, then try again.");
+        await app.Show(stopping);
+        var there = DateTime.UtcNow;
+        for (; !(ReadArchon().SignedInUtc >= since); await Task.Delay(StepEvery, stopping)) {
+            var waited = DateTime.UtcNow - there;
+            if (waited > GiveUp || (waited > ShowsIn && !app.IsShown)) return false;
         }
         await Task.Delay(SignedInFor, stopping);
         await app.Tell("hidden", string.Empty, stopping);
+        News = ReadArchon();
         Step(UploadStep.Opening);
+        return true;
     }
 
     /// <summary>Reads in the app's log how far the job is.</summary>
     private async Task Advance(string what, CancellationToken stopping) {
         var news = ReadArchon();
         var now = DateTime.UtcNow;
-        var next = job!.Next(news, handedUtc, byHand: !handed);
+        var next = job!.Next(news, handedUtc);
         if (next.Step == UploadStep.Failed) throw new ArchonException(next.Error);
         if (next.Step == UploadStep.Done) {
             Finish(news);
             return;
         }
 
-        // The app has gone, or doesn't begin. It is given the job once more, and after that the player gets its window.
+        // The app has gone, or doesn't begin. It is given the job once more.
         var gone = !app.IsOpen;
-        if (gone || (handed && next.Step == UploadStep.Opening && now - handedUtc > BeginsIn)) {
-            if (!handed) {
-                (job, waiting) = (null, null); // the player has closed its window: nothing to say about that
-            } else if (hands < 2) {
-                if (!gone) await app.Tell("again", string.Empty, stopping);
-                await Hand(what, stopping);
-            } else {
-                handed = false;
-                handedUtc = now;
-                app.Open();
-                await app.WaitOpen(OpensIn, stopping);
-                await app.Tell("shown", string.Empty, stopping);
-            }
+        if (gone || (next.Step == UploadStep.Opening && now - handedUtc > BeginsIn)) {
+            if (hands > 1) throw new ArchonException("FFLogs didn't begin. Try again.");
+            if (!gone) await app.Tell("again", string.Empty, stopping);
+            await Hand(what, stopping);
             return;
         }
 
@@ -395,12 +542,27 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         job = next;
     }
 
+    /// <summary>
+    /// A live run is up from its first pull on. So its report is written down while it goes on: whatever ends it, the player's
+    /// "Stop", a crash or a new version of the plugin, the run has its link and nobody is asked to upload it a second time.
+    /// </summary>
+    private void KeepLive(bool last = false) {
+        if (job is not { Live: true, Step: UploadStep.Uploading } run || (!last && DateTime.UtcNow - keptUtc < KeepEvery)) return;
+        var news = ReadArchon();
+        if (news.Report.Length == 0 || news.ReportUtc < handedUtc) return;
+        keptUtc = DateTime.UtcNow;
+        Remember(all => SentRun.With(all, new SentRun(run.FromUtc, last ? run.ToUtc : DateTime.UtcNow, DateTime.UtcNow, news.Report)));
+    }
+    private DateTime keptUtc;
+    private static readonly TimeSpan KeepEvery = TimeSpan.FromSeconds(15);
+
     /// <summary>It is up: from now on its card opens the report.</summary>
     private void Finish(ArchonNews news) {
         var now = job!;
         var report = news.ReportUtc >= now.FromUtc ? news.Report : string.Empty;
         News = news;
-        Remember(all => [.. all, new SentRun(now.FromUtc, now.ToUtc, DateTime.UtcNow, report)]);
+        Remember(all => SentRun.With(all, new SentRun(now.FromUtc, now.ToUtc, DateTime.UtcNow, report)));
+        Forget(now);
         job = now with { Step = UploadStep.Done };
     }
 
@@ -411,8 +573,14 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
     /// <summary>What comes after this doesn't go up any more.</summary>
     public void EndLive() => stopLive?.Cancel();
 
-    /// <summary>Drops what is going on, and nothing of it goes up any more.</summary>
-    public void Cancel() => stopJob?.Cancel();
+    /// <summary>Drops this one, and nothing of it goes up any more. The next in line goes on.</summary>
+    public void Cancel(UploadJob of) {
+        if (of.Step != UploadStep.Waiting) {
+            stopJob?.Cancel();
+            return;
+        }
+        lock (lineGate) line = [.. line.Where(w => w.Job != of)];
+    }
 
     /// <summary>Files of earlier runs: they are only for the app, and it is done with them.</summary>
     private static void Clean(string folder) {
@@ -424,28 +592,39 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
 
     /// <summary>One thing at a time, and how it goes in <see cref="Job"/>. False when another is still at it.</summary>
     private bool Do(UploadJob begin, Func<CancellationToken, Task> button) {
-        if (!work.IsCompleted || stop.IsCancellationRequested) return false;
-        job = begin;
-        (handed, hands) = (false, 0);
-        var mine = stopJob = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-        work = Task.Run(async () => {
-            try {
-                await button(mine.Token);
-            } catch (OperationCanceledException) {
-                var busy = handed && job is { Busy: true };
-                (job, waiting) = (null, null);
-                // The player has stopped it. The app only lets go of what it is doing when it is opened anew.
-                if (busy && !stop.IsCancellationRequested) await app.Tell("again", string.Empty, CancellationToken.None, 20);
-            } catch (ArchonException ex) {
-                if (job is { } failed) job = failed with { Step = UploadStep.Failed, Error = ex.Message };
-                log.Warning($"[FFLogs] Not uploaded: {ex.Message}");
-            } catch (Exception ex) {
-                if (job is { } failed) job = failed with { Step = UploadStep.Failed, Error = "Something went wrong. /xllog says what." };
-                log.Error(ex, "[FFLogs] An upload failed");
-            }
-        });
-        return true;
+        lock (lineGate) {
+            if (!work.IsCompleted || stop.IsCancellationRequested) return false;
+            job = begin;
+            (handed, hands) = (false, 0);
+            var mine = stopJob = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            work = Run(button, mine);
+            work.ContinueWith(_ => Next(), TaskScheduler.Default);
+            return true;
+        }
     }
+
+    private void Fail(UploadJob run, string error) {
+        job = run = run with { Step = UploadStep.Failed, Error = error };
+        if (run.FromUtc == default) return; // no run: the app itself
+        lock (lineGate) failures = [.. failures, run];
+    }
+
+    private Task Run(Func<CancellationToken, Task> button, CancellationTokenSource mine) => Task.Run(async () => {
+        try {
+            await button(mine.Token);
+        } catch (OperationCanceledException) {
+            var busy = handed && job is { Busy: true };
+            (job, waiting) = (null, null);
+            // The player has stopped it. The app only lets go of what it is doing when it is opened anew.
+            if (busy && !stop.IsCancellationRequested) await app.Tell("again", string.Empty, CancellationToken.None, 20);
+        } catch (ArchonException ex) {
+            if (job is { } failed) Fail(failed, ex.Message);
+            log.Warning($"[FFLogs] Not uploaded: {ex.Message}");
+        } catch (Exception ex) {
+            if (job is { } failed) Fail(failed, "That didn't work. Try again.");
+            log.Error(ex, "[FFLogs] An upload failed");
+        }
+    });
 
     // ------------------------------------------------------------- old logs
 
@@ -460,6 +639,27 @@ public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string 
         var old = Files.Where(f => IsOld(f, age)).ToList();
         Task.Run(() => {
             foreach (var file in old) LogList.TryDelete(new FileInfo(file.Path));
+            nextLook = default;
+        });
+    }
+
+    private DateTime nextClean;
+
+    /// <summary>Every frame: a few times a day what is older than that goes, for good. Never a log that is being written.</summary>
+    /// <param name="others">Also what ACT and IINACT have written. Else only what this plugin has.</param>
+    public void KeepOnly(TimeSpan age, bool others) {
+        if (DateTime.UtcNow < nextClean) return;
+        Look();
+        if (Files.Count == 0) { // nothing there, or not looked yet
+            nextClean = DateTime.UtcNow.AddMinutes(1);
+            return;
+        }
+        nextClean = DateTime.UtcNow.AddHours(6);
+        var old = Files.Where(f => IsOld(f, age) && (f.Ours || others)).ToList();
+        if (old.Count == 0) return;
+        Task.Run(() => {
+            var gone = old.Count(file => LogList.TryDelete(new FileInfo(file.Path)));
+            log.Information($"[FFLogs] {gone} of {old.Count} logs older than {age.TotalDays:0} days deleted");
             nextLook = default;
         });
     }

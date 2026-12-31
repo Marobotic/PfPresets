@@ -216,7 +216,7 @@ public sealed class LogSourceTests : IDisposable {
         Assert.Equal([(ours, true, true), (iinact, true, false), (act, false, false)], All(ours));
     }
 
-    /// <summary>Everything about uploading asks for <see cref="LogFile.Ours"/>, because of what <see cref="LogIdentity"/> says in such a log.</summary>
+    /// <summary>Ours is told apart: where ACT has the same run, theirs goes up, and the meter never reads its own back.</summary>
     [Fact]
     public void OurOwnLogsAreListedAndMarked() {
         var configs = Path.Combine(dir, "configs");

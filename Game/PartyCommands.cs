@@ -55,7 +55,7 @@ namespace PfPresets
             catch (Exception ex)
             {
                 log.Error(ex, "[Party] Kick failed.");
-                chatGui.Print("[PF Analysis] Couldn't remove that player. See /xllog for details.");
+                chatGui.Print("[PF Analysis] Couldn't remove that player. Try again.");
                 return false;
             }
         }

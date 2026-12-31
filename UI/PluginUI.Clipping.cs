@@ -43,14 +43,14 @@ namespace PfPresets
             BeginSettingsSection("Extreme Clipping");
 
             string problem = clip.EnableAnimLockComp ? ExtremeClipping.Problem : string.Empty;
-            DrawSetting("Use Extreme Clipping", () => clip.EnableAnimLockComp,
+            DrawAlphaSetting("Use Extreme Clipping", () => clip.EnableAnimLockComp,
                 v => clip.EnableAnimLockComp = v,
                 "Takes the lag out of the lock after each action, so weaving works as if your ping "
                 + $"were {clip.SimulatedPingMs} ms. Off turns all of it off: nothing of it runs in the "
                 + "game. Only one plugin can change that lock, so switching this on turns NoClippy and "
                 + "the separate Extreme Clipping plugin off. To go back to one of them, switch this off "
                 + "and turn it on again in the plugin installer.",
-                last: problem.Length == 0);
+                last: problem.Length == 0, feature: "Extreme Clipping");
 
             if (problem.Length > 0)
                 DrawStatusRow(problem, last: true);
@@ -117,7 +117,7 @@ namespace PfPresets
             BeginSettingsSection("Logging");
 
             DrawSetting("Output to chat log", () => clip.LogToChat, v => clip.LogToChat = v,
-                "Sends logging to the chat log. Off sends it to Dalamud's own log, /xllog.",
+                "Sends logging to the chat log. Off keeps it out of your chat.",
                 last: !clip.LogToChat);
 
             if (clip.LogToChat)

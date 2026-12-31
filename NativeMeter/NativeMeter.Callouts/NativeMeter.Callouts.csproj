@@ -10,7 +10,7 @@
     <None Include="LICENSE-cactbot.txt;THIRD-PARTY.md" CopyToOutputDirectory="PreserveNewest" />
     <!-- cactbot's trigger runner and trigger sets, written by tools/callouts/build.sh. Zipped: 9 MB of text is 2.4 MB in the DLL,
          and a zone's sets are unpacked one by one. -->
-    <TriggerFile Include="triggers/*.js" />
+    <TriggerFile Include="triggers/*.js;triggers/*.json" />
     <EmbeddedResource Include="triggers.json" LogicalName="triggers.json" />
   </ItemGroup>
   <ItemGroup>

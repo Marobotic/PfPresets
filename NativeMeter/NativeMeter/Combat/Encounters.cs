@@ -81,10 +81,12 @@ public sealed class EncounterManager {
     private readonly TimeSpan outOfCombatGrace;
     private readonly TimeSpan idleTimeout;
     private readonly int maxHistory;
+    private readonly bool keepEvents;
 
     private readonly Dictionary<uint, CombatantSeen> combatants = [];
     private readonly Dictionary<(uint Target, uint Status, uint Source), StatusGained> activeStatuses = [];
     private readonly List<EncounterSummary> history = [];
+    private readonly DotShares dots = new();
 
     private ZoneInfo zone = new(0, 0, string.Empty);
     private LiveEncounter? current;
@@ -95,11 +97,13 @@ public sealed class EncounterManager {
     /// <param name="nextSequence">Sequence source shared with the tracker, so emitted events sort with captured ones.</param>
     /// <param name="outOfCombatGrace">How long the party must be out of combat before the encounter ends.</param>
     /// <param name="idleTimeout">Ends an encounter with no combat activity for this long while not in combat (started by damage only).</param>
-    public EncounterManager(Func<long> nextSequence, TimeSpan? outOfCombatGrace = null, TimeSpan? idleTimeout = null, int maxHistory = 50) {
+    /// <param name="keepEvents">Whether a fight's summary has its raw events.</param>
+    public EncounterManager(Func<long> nextSequence, TimeSpan? outOfCombatGrace = null, TimeSpan? idleTimeout = null, int maxHistory = 50, bool keepEvents = true) {
         this.nextSequence = nextSequence;
         this.outOfCombatGrace = outOfCombatGrace ?? TimeSpan.FromSeconds(5);
         this.idleTimeout = idleTimeout ?? TimeSpan.FromSeconds(15);
         this.maxHistory = maxHistory;
+        this.keepEvents = keepEvents;
     }
 
     /// <summary>EncounterStarted / EncounterEnded.</summary>
@@ -123,6 +127,7 @@ public sealed class EncounterManager {
     public void SetZone(ZoneInfo info) {
         zone = info;
         activeStatuses.Clear();
+        dots.Clear();
         inCombat = false;
         outOfCombatSince = null;
     }
@@ -143,6 +148,7 @@ public sealed class EncounterManager {
                 EndCurrent(EncounterEndReason.ZoneChange, tc.TimeUtc);
                 zone = new ZoneInfo(tc.TerritoryId, tc.ContentFinderConditionId, tc.DutyName, tc.IsPvP);
                 activeStatuses.Clear();
+                dots.Clear();
                 break;
 
             case CombatStateChanged cs:
@@ -165,20 +171,31 @@ public sealed class EncounterManager {
 
             case StatusGained g:
                 activeStatuses[(g.TargetId, g.StatusId, g.SourceId)] = g;
+                dots.Gained(g.TargetId, g.StatusId, g.SourceId, g.SourceOwnerId, g.TimeUtc, g.DurationSeconds);
                 break;
             case StatusRefreshed r:
                 activeStatuses[(r.TargetId, r.StatusId, r.SourceId)] =
                     new StatusGained(r.Sequence, r.TimeUtc, r.TargetId, r.SourceId, r.SourceOwnerId, r.StatusId, r.Stacks, r.DurationSeconds);
+                dots.Gained(r.TargetId, r.StatusId, r.SourceId, r.SourceOwnerId, r.TimeUtc, r.DurationSeconds);
                 break;
             case StatusLost l:
                 activeStatuses.Remove((l.TargetId, l.StatusId, l.SourceId));
+                dots.Lost(l.TargetId, l.StatusId, l.SourceId);
                 break;
+            case DamageDone d when !zone.IsPvP:
+                dots.Hit(d, LevelOf(d.OwnerId));
+                break;
+            case PeriodicTick { Kind: PeriodicKind.Dot, StatusId: 0 } t when !zone.IsPvP && current is not null:
+                foreach (var part in dots.Split(t, LevelOf)) if (IsOurFight(part)) current.Add(part, combatants);
+                return;
         }
 
         if (!zone.IsPvP && !IsOurFight(e)) return;
         if (current is null && StartsEncounter(e)) Start(e.TimeUtc);
         current?.Add(e, combatants);
     }
+
+    private int LevelOf(uint id) => combatants.TryGetValue(id, out var c) && c.Level > 0 ? c.Level : 100;
 
     /// <summary>Call every frame: ends the encounter after the out-of-combat grace or idle timeout.</summary>
     public void Tick(DateTime nowUtc) {
@@ -211,7 +228,7 @@ public sealed class EncounterManager {
 
     private void Start(DateTime timeUtc) {
         var initial = activeStatuses.Values.OrderBy(s => s.Sequence).ToImmutableArray();
-        current = new LiveEncounter(nextId++, zone, timeUtc, initial);
+        current = new LiveEncounter(nextId++, zone, timeUtc, initial, keepEvents && !zone.IsPvP);
         // Since the last fight, that is. The game says "in combat" up to a second after the first hit, and this one would be over by then.
         outOfCombatSince = null;
         Emitted?.Invoke(new EncounterStarted(nextSequence(), timeUtc, current.Id, zone.DutyName));
@@ -266,13 +283,15 @@ public sealed class EncounterManager {
         private readonly ZoneInfo zone;
         private readonly DateTime startUtc;
         private readonly ImmutableArray<StatusGained> initialStatuses;
+        private readonly bool keepEvents;
         private long unattributedDot;
 
-        public LiveEncounter(int id, ZoneInfo zone, DateTime startUtc, ImmutableArray<StatusGained> initialStatuses) {
+        public LiveEncounter(int id, ZoneInfo zone, DateTime startUtc, ImmutableArray<StatusGained> initialStatuses, bool keepEvents) {
             Id = id;
             this.zone = zone;
             this.startUtc = startUtc;
             this.initialStatuses = initialStatuses;
+            this.keepEvents = keepEvents;
             LastActivityUtc = startUtc;
         }
 
@@ -290,7 +309,7 @@ public sealed class EncounterManager {
         private static readonly TimeSpan KoCreditWindow = TimeSpan.FromSeconds(15);
 
         public void Add(CombatEvent e, Dictionary<uint, CombatantSeen> who) {
-            if (!zone.IsPvP) events.Add(e); // PvP keeps no event list (see EndCurrent)
+            if (keepEvents) events.Add(e); // PvP keeps no event list (see EndCurrent)
             switch (e) {
                 case DamageDone d:
                     Touch(d.TimeUtc);

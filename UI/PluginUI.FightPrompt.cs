@@ -5,17 +5,19 @@ using System.Globalization;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.ManagedFontAtlas;
+using NativeMeter.Analysis;
 using NativeMeter.Logs;
 
 namespace PfPresets
 {
     /// <summary>
-    /// The window that sets FFLogs' uploader up, and the card an upload has on a page.
+    /// The card with a question about the player's run - go live, read how it went, upload it - the card an upload has on a
+    /// page, and the window that sets FFLogs up (PluginUI.ArchonSetup.cs has what is in that).
     ///
-    /// THE QUESTIONS AND THE WORD ABOUT AN UPLOAD ARE NOT HERE ANY MORE. They were a notification system of their own beside
-    /// the clear announcement's (Maro, 2026-12-26), and are drawn by that one now: see PluginUI.RunNotice.cs. What decides
-    /// when a question shows is still <see cref="RunPrompt"/>, and how long an upload's mark stays is still
-    /// <see cref="JobMarkShows"/>.
+    /// THE QUESTIONS WERE A LINE IN THE CLEAR ANNOUNCEMENT'S BANNER FOR TWO DAYS, and Maro wanted this back (2026-12-28).
+    /// They still wait for that banner's slot, see PluginUI.RunNotice.cs, where the word about an upload is. What decides when
+    /// a question shows is <see cref="RunPrompt"/>, and how long an upload's mark stays <see cref="JobMarkShows"/>.
     ///
     /// NOTHING STAYS, AND NOTHING SHOWS DURING A PULL (Maro, 2026-12-25: "live should not persist! any notification is gone as
     /// soon as pull starts too"). A cross on any of it puts that notice away and does nothing else: the one on the "Live"
@@ -24,7 +26,7 @@ namespace PfPresets
     /// </summary>
     public partial class PluginUI
     {
-        private const float PromptW = 392f, PromptPad = 18f;
+        private const float PromptW = 392f, PromptPad = 18f, PromptPicture = 128f;
 
         private const ImGuiWindowFlags PromptFlags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoScrollbar
             | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoNav
@@ -35,23 +37,132 @@ namespace PfPresets
             if (Fights is not { } fights)
                 return;
 
-            // When the player is asked to paste it, and not before: something else may have been copied while they signed in.
-            UploadStep? step = fights.FfLogs.Job?.Step;
-            if (step == UploadStep.Pick && pathCopiedFor != step)
-                ImGui.SetClipboardText(fights.FfLogs.Job!.Path);
-            pathCopiedFor = step;
             if (fights.Fighting)
                 return;
 
-            // The questions and an upload's line are in the announcement's banner: PluginUI.RunNotice.cs.
-            if (fights.FfLogs.Job is { Step: UploadStep.NeedsApp or UploadStep.Installing } || (setupOpen && fights.FfLogs.Job is { Step: UploadStep.Failed }))
-                DrawFfLogsSetup(fights.FfLogs);
+            if (SetupOverGame(fights.FfLogs))
+                DrawSetupOverGame(fights.FfLogs);
             else
+            {
                 setupOpen = false;
+                if (fights.Prompt.Question != RunQuestion.None && !questionWaits)
+                    DrawFightQuestion(fights, fights.Prompt);
+                else if (PullCardShows(fights) && !questionWaits)
+                    DrawPullCard(fights);
+            }
         }
 
-        /// <summary>The window that installs FFLogs' app is up, and stays when that fails.</summary>
-        private bool setupOpen;
+        private IFontHandle? uiGradeFont;
+        private IFontHandle UiGradeFont => Font(ref uiGradeFont, 50f, FontWeight.SemiBold, userText: false);
+
+        /// <summary>The switch under "Go live for this run?". It counts with the answer, whichever that is.</summary>
+        private bool promptAlways;
+
+        /// <summary>
+        /// The duty's picture, the question, what it is about, and two answers. The bell turns the question off for good.
+        /// Going in there is a switch for never being asked again where it counts; coming out, the grade.
+        /// </summary>
+        private void DrawFightQuestion(FightWatch fights, RunPrompt prompt)
+        {
+            RunQuestion question = prompt.Question;
+            FightWatch.Duty duty = fights.DutyOf(prompt.Territory);
+            bool live = question == RunQuestion.GoLive, analysis = question == RunQuestion.Analysis;
+            const float buttonH = 46f, gap = 10f, radius = 26f, textH = 48f, switchH = 44f;
+            float height = PromptPicture + textH + (live ? switchH : 6f) + 8f + buttonH + PromptPad;
+
+            string id = $"##PfPresetsFightPrompt{question}";
+            if (promptId != id)
+                promptAlways = false;
+            if (!BeginPrompt(id, new Vector2(PromptW, height)))
+                return;
+            var dl = ImGui.GetWindowDrawList();
+            Vector2 min = ImGui.GetWindowPos(), max = min + new Vector2(PromptW, height);
+            dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(Field), radius);
+            var pictureEnd = new Vector2(max.X, min.Y + PromptPicture);
+            DrawDutyPicture(dl, duty.ImageId, min, pictureEnd, radius, ImDrawFlags.RoundCornersTop);
+            Shade(dl, new Vector2(min.X, min.Y + PromptPicture * 0.3f), pictureEnd, Field, 1f);
+            dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.15f)), radius);
+
+            bool answered = false;
+            ImGui.SetCursorScreenPos(new Vector2(max.X - 12f - 32f, min.Y + 12f));
+            if (RoundButton("##promptoff", FontAwesomeIcon.BellSlash, 32f))
+            {
+                if (live)
+                    config.FightsLive = LiveLogs.Never;
+                else if (analysis)
+                    config.FightsAskAnalysis = false;
+                else
+                    config.FightsAskUpload = false;
+                config.Save();
+                answered = true;
+            }
+            if (ImGui.IsItemHovered())
+                PaddedTooltip("Don't ask again");
+
+            float left = min.X + PromptPad, width = PromptW - PromptPad * 2f, textX = left, top = min.Y + PromptPicture;
+            double? uptime = analysis ? RunUptime(prompt.Since, prompt.Until) : null;
+            if (uptime != null)
+                using (UiGradeFont.Push())
+                {
+                    // Beside both lines, and into the picture a little: it is what the player looks for first.
+                    string grade = Grades.Of(uptime);
+                    Vector2 ts = ImGui.CalcTextSize(grade);
+                    dl.AddText(new Vector2(left, top + 17f - ts.Y * 0.5f), ImGui.ColorConvertFloat4ToU32(GradeColour(grade)), grade);
+                    textX += ts.X + 16f;
+                }
+            float textW = left + width - textX;
+            FightTextAt(dl, UiPersonFont, live ? "Go live for this run?" : analysis ? "Read your analysis?" : "Upload this run?", White, new Vector2(textX, top - 4f));
+            string pulls = prompt.Pulls == 1 ? "1 pull" : $"{prompt.Pulls} pulls";
+            string about = live ? duty.Name ?? string.Empty : uptime is { } u ? $"{UptimeText(u)} casting uptime, {pulls}" : $"{duty.Name}, {pulls}";
+            using (UiPlainFont.Push())
+                dl.AddText(new Vector2(textX, top + 23f), ImGui.ColorConvertFloat4ToU32(OnPicture), Fit(about, textW));
+
+            float y = top + textH;
+            if (live)
+            {
+                ImGui.SetCursorScreenPos(new Vector2(left, y));
+                if (ImGui.InvisibleButton("##promptalways", new Vector2(width, switchH)))
+                    promptAlways = !promptAlways;
+                if (ImGui.IsItemHovered())
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                float cy = y + switchH * 0.5f;
+                using (UiPlainFont.Push())
+                    dl.AddText(new Vector2(left, cy - ImGui.GetTextLineHeight() * 0.5f), ImGui.ColorConvertFloat4ToU32(promptAlways ? White : Dim), "Always for high-end duties");
+                float t = switchAnim.TryGetValue("promptalways", out float anim) ? anim : 0f;
+                DrawFbSwitch(dl, new Vector2(left + width - FbSwitchW, cy - FbSwitchH * 0.5f), promptAlways, ref t);
+                switchAnim["promptalways"] = t;
+            }
+
+            var button = new Vector2((width - gap) * 0.5f, buttonH);
+            y = max.Y - PromptPad - buttonH;
+            bool yes = false;
+            ImGui.SetCursorScreenPos(new Vector2(left, y));
+            answered |= BigButton("##promptno", "Not now", null, button, false);
+            ImGui.SetCursorScreenPos(new Vector2(left + button.X + gap, y));
+            if (BigButton("##promptyes", live ? "Go live" : analysis ? "Read" : "Upload",
+                    live ? FontAwesomeIcon.BroadcastTower : analysis ? FontAwesomeIcon.ChartLine : FontAwesomeIcon.ArrowUp, button, true))
+                answered = yes = true;
+
+            // The time it has left, along its foot.
+            dl.AddRectFilled(new Vector2(min.X + radius, max.Y - 5f), new Vector2(min.X + radius + (PromptW - radius * 2f) * prompt.Left(DateTime.UtcNow), max.Y - 3f),
+                ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.22f)), 1f);
+            ImGui.End();
+
+            if (!answered)
+                return;
+            if (live && promptAlways)
+            {
+                config.FightsLive = LiveLogs.HighEnd;
+                config.Save();
+            }
+            if (yes && live)
+                fights.FfLogs.GoLive(prompt.Territory, prompt.Since);
+            else if (yes && analysis)
+                OpenAnalysis(prompt.Since, prompt.Until);
+            else if (yes)
+                fights.FfLogs.Upload(prompt.Since, prompt.Until);
+            prompt.Answer();
+        }
 
         private (DateTime From, UploadStep Step) markOf;
         private DateTime markSince;
@@ -67,61 +178,9 @@ namespace PfPresets
                 (markOf, markSince, markAway) = ((job.FromUtc, job.Step), DateTime.UtcNow, false);
             if (markAway)
                 return false;
-            if (job.Step is UploadStep.SignIn or UploadStep.Pick || job is { Live: false, Busy: true })
+            if (job.Step == UploadStep.SignIn || job is { Live: false, Busy: true })
                 return true;
             return DateTime.UtcNow - markSince < TimeSpan.FromSeconds(job.Step == UploadStep.Failed ? 10 : 5);
-        }
-
-        /// <summary>
-        /// FFLogs' app is missing. One button gets it, and what was to go up goes up after that: nobody has to find a page, a
-        /// file or a folder. Only when that fails is the page offered.
-        /// </summary>
-        private void DrawFfLogsSetup(FfLogs fflogs)
-        {
-            if (fflogs.Job is not { } job)
-                return;
-            setupOpen = true;
-            bool failed = job.Step == UploadStep.Failed, installing = job.Step == UploadStep.Installing;
-            const float radius = 26f, gap = 10f, buttonH = 46f;
-            float height = installing ? JobCardH : 164f;
-            if (!BeginPrompt("##PfPresetsFfLogsSetup", new Vector2(PromptW, height)))
-                return;
-            var dl = ImGui.GetWindowDrawList();
-            Vector2 min = ImGui.GetWindowPos(), max = min + new Vector2(PromptW, height);
-            dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(Field), radius);
-            dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.15f)), radius);
-
-            float left = min.X + PromptPad, width = PromptW - PromptPad * 2f, y = max.Y - PromptPad - buttonH;
-            if (installing)
-            {
-                DrawJobCard(dl, fflogs, job, min, PromptW, filled: false);
-                ImGui.End();
-                return;
-            }
-
-            FightTextAt(dl, UiPersonFont, failed ? "That didn't work" : "Set up FFLogs?", White, new Vector2(left, min.Y + 20f));
-            using (UiPlainFont.Push())
-            {
-                float lineY = min.Y + 50f;
-                foreach (string text in WrapToWidth(failed ? job.Error : "Installs FFLogs' free uploader. You sign in once.", width))
-                {
-                    dl.AddText(new Vector2(left, lineY), ImGui.ColorConvertFloat4ToU32(OnPicture), text);
-                    lineY += 21f;
-                }
-            }
-
-            var half = new Vector2((width - gap) * 0.5f, buttonH);
-            ImGui.SetCursorScreenPos(new Vector2(left, y));
-            if (BigButton("##setupno", failed ? "Get it myself" : "Not now", null, half, false))
-            {
-                if (failed)
-                    FfLogs.OpenPage();
-                fflogs.PutAway();
-            }
-            ImGui.SetCursorScreenPos(new Vector2(left + half.X + gap, y));
-            if (BigButton("##setupyes", failed ? "Try again" : "Set up", failed ? FontAwesomeIcon.Redo : FontAwesomeIcon.ArrowDown, half, true))
-                fflogs.Install();
-            ImGui.End();
         }
 
         private const float JobCardH = 112f;
@@ -147,12 +206,12 @@ namespace PfPresets
             ringShown += ((float)job.Progress - ringShown) * MathF.Min(1f, MathF.Min(0.1f, ImGui.GetIO().DeltaTime) * (installing ? 7f : 2.2f));
 
             var centre = new Vector2(min.X + pad + ring * 0.5f, min.Y + JobCardH * 0.5f);
-            Vector4 tint = job.Step switch { UploadStep.Failed => Negative, UploadStep.SignIn or UploadStep.Pick => AccentYellow, _ => Accent };
+            Vector4 tint = job.Step switch { UploadStep.Failed => Negative, UploadStep.SignIn => AccentYellow, UploadStep.Waiting => RuleStrong, _ => Accent };
             bool isLive = job is { Live: true, Step: UploadStep.Uploading };
             if (isLive)
                 tint = Negative;
             // A live log has no end to count towards: a whole ring, not one that turns for ever.
-            DrawJobRing(dl, centre, ring * 0.5f - 3f, counting ? ringShown : job.Busy && !isLive && job.Step is not (UploadStep.SignIn or UploadStep.Pick) ? null : 1f, tint);
+            DrawJobRing(dl, centre, ring * 0.5f - 3f, counting ? ringShown : job.Busy && !isLive && job.Step is not (UploadStep.SignIn or UploadStep.Waiting) ? null : 1f, tint);
             if (counting)
                 using (UiHeadingFont.Push())
                 {
@@ -164,7 +223,7 @@ namespace PfPresets
                 {
                     UploadStep.Failed => FontAwesomeIcon.Exclamation,
                     UploadStep.SignIn => FontAwesomeIcon.User,
-                    UploadStep.Pick => FontAwesomeIcon.HandPointer,
+                    UploadStep.Waiting => FontAwesomeIcon.Clock,
                     UploadStep.Installing => FontAwesomeIcon.ArrowDown,
                     UploadStep.Uploading when job.Live => FontAwesomeIcon.BroadcastTower,
                     _ => FontAwesomeIcon.ArrowUp,
@@ -189,14 +248,14 @@ namespace PfPresets
             if (CardButton("##jobcross", job.Busy ? FontAwesomeIcon.Stop : FontAwesomeIcon.Times, cross))
             {
                 if (!job.Busy)
-                    fflogs.PutAway();
+                    fflogs.PutAway(job);
                 else if (fflogs.LiveSince != null && job.Step == UploadStep.Uploading)
                     fflogs.EndLive();
                 else
-                    fflogs.Cancel();
+                    fflogs.Cancel(job);
             }
             if (job.Busy && ImGui.IsItemHovered())
-                PaddedTooltip("Stop");
+                PaddedTooltip(job.Step == UploadStep.Waiting ? "Don't upload" : "Stop");
         }
 
         /// <summary>What a job's card says: what is going on, and at most two short lines about it.</summary>
@@ -223,13 +282,13 @@ namespace PfPresets
                 {
                     UploadStep.Preparing => "Finding this run in its log",
                     UploadStep.SignIn => "In the window that opened",
-                    UploadStep.Pick => "The path is copied",
+                    UploadStep.Waiting => "Starts by itself after the one before",
                     _ => string.Empty,
                 });
 
             return (job.Step switch
             {
-                UploadStep.Installing => "Setting up FFLogs",
+                UploadStep.Installing => "Installing Archon",
                 UploadStep.Preparing => "Getting ready",
                 UploadStep.Uploading => job.Live ? "Live" : "Uploading",
                 _ => job.Says,
@@ -291,17 +350,16 @@ namespace PfPresets
         {
             UploadStep.Failed => Negative,
             UploadStep.Done => Positive,
-            UploadStep.SignIn or UploadStep.Pick => AccentYellow,
+            UploadStep.SignIn => AccentYellow,
             UploadStep.Uploading when job.Live => Negative,
             _ => Dim,
         };
 
-        private UploadStep? pathCopiedFor;
         private string promptId = string.Empty;
         private int promptFrame;
         private float promptIn;
 
-        /// <summary>The setup window: at the top in the middle. True when it is to be drawn, and ended.</summary>
+        /// <summary>A question's card, or the setup window: at the top in the middle. True when it is to be drawn, and ended.</summary>
         private bool BeginPrompt(string id, Vector2 size)
         {
             // It comes down from the edge, quickly at first, and settles. One that was gone for a moment comes anew.

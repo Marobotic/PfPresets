@@ -585,6 +585,10 @@ namespace PfPresets
                     ImGui.ColorConvertFloat4ToU32(Dim), Fit(second, cardWidth - pad * 2f));
 
             ImGui.Dummy(new Vector2(cardWidth, cardHeight));
+#if PFP_RATINGS
+            if (me != null)
+                NameMenu(me.Name, me.World, cardMin, cardMin + new Vector2(cardWidth, cardHeight));
+#endif
         }
 
         /// <summary>Where the Recruit tab has room for two columns. Above the tablet's body width
@@ -852,7 +856,7 @@ namespace PfPresets
             // WHAT THE CARD IS FOR, AND WHETHER YOU CAN GET IN - a locked duty says so on the line
             // that names it; with HideLockedDuties on, the name goes and only "locked" is left.
             bool titleLocked = IsPresetLocked(preset);
-            string dutyTitle = string.IsNullOrEmpty(preset.DutyName) ? "No duty set" : preset.DutyName;
+            string dutyTitle = string.IsNullOrEmpty(preset.DutyName) ? "No duty set" : DutyDataHelper.Capital(preset.DutyName);
             Vector4 titleColour = new Vector4(1, 1, 1, 1);
 
             if (titleLocked)

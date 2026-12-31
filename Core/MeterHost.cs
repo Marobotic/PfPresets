@@ -68,6 +68,9 @@ namespace PfPresets
         /// <summary>Whether the meter is up. Not the same as switched on: starting takes a moment, and can fail.</summary>
         public bool Running { get; private set; }
 
+        /// <summary>A right-click on somebody in the meter's window.</summary>
+        public Action<string>? NameMenu { get; set; }
+
         /// <summary>What is wrong with a meter that is switched on, for the settings page. Empty when all is well.</summary>
         public string Problem { get; private set; } = string.Empty;
 
@@ -87,6 +90,21 @@ namespace PfPresets
         /// <summary>Every saved battle. Null while the meter is not up.</summary>
         public HistoryStore? History => meter?.History;
 
+        /// <summary>What the player did in the pulls between these two times. Empty while the meter is not up.</summary>
+        public System.Collections.Generic.IReadOnlyList<NativeMeter.Analysis.PullReport> ReportsOf(DateTime from, DateTime to) => meter?.Reports?.For(from, to) ?? [];
+
+        /// <summary>Another one whenever there is another report.</summary>
+        public long ReportsVersion => meter?.Reports?.Version ?? 0;
+
+        /// <summary>The same for a pull out of somebody else's report. Not on the game's thread.</summary>
+        public NativeMeter.Analysis.PullReport? ReportOf(NativeMeter.Analysis.OtherPull pull, uint territory, DateTime at) => meter?.ReportOf(pull, territory, at);
+
+        /// <summary>All reports, and what was used in the pull of each. Null while the meter is not up.</summary>
+        public NativeMeter.Analysis.ReportStore? Reports => meter?.Reports;
+
+        /// <summary>Judges what was fought before, from the logs. Null while the meter is not up.</summary>
+        public NativeMeter.Analysis.OldPulls? OldPulls => meter?.OldPulls;
+
         /// <summary>The fight that goes on or was last in this place. Null when there is none to show.</summary>
         public MeterSnapshot? Now => meter?.Now is { Show: true } now ? now.Snapshot : null;
 
@@ -95,7 +113,7 @@ namespace PfPresets
 
         /// <summary>Getting a run to FFLogs. Has nothing to do with the meter, on or off: only its page does.</summary>
         public FfLogs FfLogs => ffLogs ??= new FfLogs(() => config.MeterLogFolder, ConfigRoot,
-            Path.Combine(pluginInterface.GetPluginConfigDirectory(), "fflogs"), log);
+            Path.Combine(pluginInterface.GetPluginConfigDirectory(), "fflogs"), log) { CanWriteLog = () => Running && OwnLogProblem is null };
         private FfLogs? ffLogs;
 
         /// <summary>Every frame while the settings page waits for a new hotkey. True once it has been dealt with.</summary>
@@ -157,9 +175,7 @@ namespace PfPresets
                     return;
 
                 failed = false;
-                bool first = !config.MeterImported;
-                bool hadOldPlugin = first && (File.Exists(OldConfigFile) || Directory.Exists(OldFolder));
-                bool wanted = config.MeterEnabled || hadOldPlugin;
+                bool wanted = config.MeterEnabled, first = wanted && !config.MeterImported;
 
                 if (!disposed && wanted && OldPluginLoaded() && !await TurnOffOldPluginAsync())
                 {
@@ -172,7 +188,7 @@ namespace PfPresets
                 {
                     Problem = string.Empty;
                     if (first)
-                        await FirstStartAsync(hadOldPlugin);
+                        await FirstStartAsync();
                 }
 
                 if (wanted && !disposed)
@@ -183,7 +199,7 @@ namespace PfPresets
             catch (Exception ex)
             {
                 failed = true;
-                Problem = "The meter could not start. The rest of PF Analysis is not affected; /xllog says why.";
+                Problem = "The meter could not start. The rest of PF Analysis is not affected.";
                 log.Error(ex, "[Meter] Could not start or stop the meter");
             }
             finally
@@ -196,7 +212,7 @@ namespace PfPresets
         {
             if (meter == null)
             {
-                var starting = new MeterModule(settings = new NativeMeter.Configuration(config.MeterHotkey, SaveHotkey));
+                var starting = new MeterModule(settings = new NativeMeter.Configuration(config.MeterHotkey, SaveHotkey) { LogNeeded = () => FfLogs.NeedsOurLog, NameMenu = name => NameMenu?.Invoke(name) });
                 try
                 {
                     await pluginInterface.InjectAsync(starting);
@@ -216,6 +232,7 @@ namespace PfPresets
             settings!.UseLog = config.MeterUseLog;
             settings.LogFolder = config.MeterLogFolder;
             settings.WriteLog = config.MeterWriteLog;
+            settings.Analyse = config.MeterAnalyse;
             meter.AddCommands();
             if (!meter.ReadsDamage)
                 Problem = "The meter can't read any damage since the last game update, so it stays empty. It needs an "
@@ -249,19 +266,18 @@ namespace PfPresets
         private string OldFolder => Path.Combine(ConfigRoot, OldPlugin);
 
         /// <summary>
-        /// On for somebody who used the separate plugin, with everything it had saved, and off for everybody else.
+        /// The first time it is turned on, it takes over everything the separate plugin had saved.
         ///
         /// The folder counts as much as the file: the old plugin wrote the file only once its hotkey was changed.
         /// </summary>
-        private async Task FirstStartAsync(bool hadOldPlugin)
+        private async Task FirstStartAsync()
         {
-            string? hotkey = hadOldPlugin ? CopyOldData() : null;
+            string? hotkey = File.Exists(OldConfigFile) || Directory.Exists(OldFolder) ? CopyOldData() : null;
 
             // On the frame, which is where the config file is written from.
             await framework.RunOnFrameworkThread(() =>
             {
                 config.MeterImported = true;
-                config.MeterEnabled |= hadOldPlugin;
                 config.MeterHotkey = hotkey ?? config.MeterHotkey;
                 config.Save();
             });

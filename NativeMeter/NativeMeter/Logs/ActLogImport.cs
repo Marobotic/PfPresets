@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using NativeMeter.Analysis;
 using NativeMeter.Combat;
 using NativeMeter.Data;
 using NativeMeter.Live;
@@ -11,9 +12,9 @@ namespace NativeMeter.Logs;
 
 /// <summary>
 /// Puts the battles of one log into the history, each of them once. The log goes through the same splitter and the same
-/// rDPS engine as the meter's own capture. Works on the thread it is called on, which must not be the game's.
+/// rDPS engine as the meter's own capture. Its pulls are graded on the way, if somebody wants that. Works on the thread it is called on, which must not be the game's.
 /// </summary>
-public sealed class ActLogImport(HistoryStore store, IGameText text, Func<uint, ZoneInfo> zoneOf, Func<uint, uint> categoryOf) {
+public sealed class ActLogImport(HistoryStore store, IGameText text, Func<uint, ZoneInfo> zoneOf, Func<uint, uint> categoryOf, SavedLog? grades = null) {
     private readonly RdpsEngine engine = new();
 
     /// <summary>How far it is, 0 to 1.</summary>
@@ -22,6 +23,12 @@ public sealed class ActLogImport(HistoryStore store, IGameText text, Func<uint, 
 
     /// <summary>Battles that were there before, and ones the player has erased.</summary>
     public int Known { get; private set; }
+
+    /// <summary>Pulls that have a grade now and had none before.</summary>
+    public int Graded => grades?.Added ?? 0;
+
+    /// <summary>Pulls that had a grade, and have been judged again.</summary>
+    public int Filled => grades?.Filled ?? 0;
 
     /// <param name="growing">The log is still being written, so a fight that goes on at its end isn't over.</param>
     public void Run(string path, bool growing, CancellationToken stop) {
@@ -36,12 +43,18 @@ public sealed class ActLogImport(HistoryStore store, IGameText text, Func<uint, 
         encounters.EncounterFinished += fight => Keep(fight, encounters.Combatants, reader);
 
         using var lines = new LogLines(path);
-        while (lines.ReadOn((line, _) => reader.Read(line))) {
+        while (lines.ReadOn((line, _) => {
+            reader.Read(line);
+            grades?.Line(line);
+        })) {
             stop.ThrowIfCancellationRequested();
             Progress = (double)lines.Position / lines.Length;
         }
         if (growing) encounters.Tick(reader.Time);
-        else encounters.EndCurrent(EncounterEndReason.OutOfCombat, reader.Time);
+        else {
+            encounters.EndCurrent(EncounterEndReason.OutOfCombat, reader.Time);
+            grades?.End();
+        }
     }
 
     private void Keep(EncounterSummary fight, IReadOnlyDictionary<uint, CombatantSeen> who, ActLogReader reader) {

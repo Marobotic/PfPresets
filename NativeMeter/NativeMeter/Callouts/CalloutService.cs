@@ -20,6 +20,7 @@ internal sealed class CalloutService(
     string configDirectory, Action prepare) : ITriggerSettings, IDisposable {
     private const int SampleMs = 8000;
     private const int MovingMs = 600_000;
+    private const int PreviewMs = 4000;
 
     private readonly CalloutSettings settings = CalloutSettings.Load(configDirectory);
     private CalloutWorker? worker;
@@ -33,6 +34,7 @@ internal sealed class CalloutService(
     private TriggerSet[] running = [];
     private List<string>? workerSets; // the ones the worker knows of, whatever their zone
     private bool prepared;
+    private bool optionsChanged; // of what runs here: its triggers only look at them when they are loaded
 
     // Reading the list takes a tenth of a second the first time: not in the frame that needs it.
     private readonly Task<Dictionary<string, CantRun>> cantRun = Task.Run(() => TriggerList.All.Select(set => (set.Id, Why: WhyNot(set, tracker)))
@@ -68,10 +70,15 @@ internal sealed class CalloutService(
 
     /// <summary>Starts and stops with the zone and with what is on. A set for another zone changes nothing here.</summary>
     private void Follow() {
+        if (optionsChanged && !condition[ConditionFlag.InCombat]) { // loading again would forget where the fight is
+            optionsChanged = false;
+            Stop();
+            (seenZone, seenSets) = (0, null);
+        }
         var zone = settings.Enabled && clientState.IsLoggedIn ? clientState.TerritoryType : 0u;
         var on = settings.Sets;
         if (zone == seenZone && ReferenceEquals(on, seenSets)) return;
-        var moved = zone != seenZone;
+        var (moved, before) = (zone != seenZone, seenSets);
         (seenZone, seenSets) = (zone, on);
         var asked = zone == 0 ? [] : TriggerSets.For(zone, on);
         var here = asked.Where(set => WhyNot(set) is null).ToArray();
@@ -83,6 +90,12 @@ internal sealed class CalloutService(
         // Only what was switched on when more could be read than now.
         if (moved) foreach (var set in asked.Except(here)) chat.PrintError($"Triggers for {set.ZoneLabel} can't run. {WhyNot(set)!.Reason}", "PF Analysis");
         if (!moved && here.SequenceEqual(running)) return;
+        // Something was switched in the middle of a fight whose duty's triggers go on: loading again would forget where the
+        // fight is, so it waits for the end of combat. (A single trigger's switch never comes here: the running ones are told.)
+        if (!moved && worker is not null && condition[ConditionFlag.InCombat] && here.Any(set => set.ZoneIds.Length > 0 && running.Contains(set))) {
+            seenSets = before;
+            return;
+        }
         if (worker is not null && here.Length > 0 && ReferenceEquals(on, workerSets)) { // the ones for every duty go on
             running = here;
             told = null;
@@ -152,10 +165,57 @@ internal sealed class CalloutService(
         : null;
 
     public void SetOn(string id, bool on) {
-        var others = settings.Sets.Where(set => set != id);
-        settings.Sets = on ? [.. others, id] : [.. others]; // a new list, so a reader never sees one being changed
+        settings.SwitchSet(id, on);
         OnFrame(settings.Save);
     }
+
+    public bool IsSwitchedOff(string trigger) => settings.OffTriggers().Contains(trigger);
+
+    public void Switch(string trigger, bool on) {
+        settings.SwitchTriggers([trigger], on);
+        SwitchesChanged();
+    }
+
+    public void SwitchGeneral(IReadOnlyCollection<string> triggers, bool on) {
+        settings.SwitchInSet(TriggerList.General, triggers, on, TriggerList.GeneralTriggers);
+        SwitchesChanged();
+    }
+
+    public string? TextOf(string trigger, string key) => settings.TextOf(trigger, key);
+    public double? SecondsOf(string trigger) => settings.SecondsOf(trigger);
+    public bool IsEdited(string trigger) => settings.IsEdited(trigger);
+
+    public void SetText(string trigger, string key, string? text) {
+        settings.SetText(trigger, key, text);
+        SwitchesChanged();
+    }
+
+    public void SetSeconds(string trigger, double? seconds) {
+        settings.SetSeconds(trigger, seconds);
+        SwitchesChanged();
+    }
+
+    public void ResetEdit(string trigger) {
+        settings.ResetEdit(trigger);
+        SwitchesChanged();
+    }
+
+    public System.Text.Json.Nodes.JsonNode? OptionOf(string set, string option) => settings.OptionOf(set, option);
+
+    public void SetOption(string set, string option, System.Text.Json.Nodes.JsonNode? value) {
+        settings.SetOption(set, option, value);
+        OnFrame(() => {
+            settings.Save();
+            optionsChanged |= running.Any(s => s.Id == set);
+        });
+    }
+
+    public void Preview(CalloutKind kind, string text) => lines.Show(kind, kind == CalloutKind.Info ? text : text.ToUpperInvariant(), PreviewMs, Environment.TickCount64);
+
+    private void SwitchesChanged() => OnFrame(() => {
+        settings.Save();
+        worker?.Switches(settings.Cactbot.ToJsonString());
+    });
 
     public int SizePercent {
         get => (int)MathF.Round(settings.Scale * 100.0f);

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.Command;
@@ -47,6 +48,7 @@ namespace PfPresets
         /// <summary>The damage meter, off unless somebody wants it.</summary>
         private readonly MeterHost meter;
         private readonly FightWatch fights;
+        private readonly ProfileMenu? profileMenu;
 
         /// <summary>When our own listing was last tracked - see OnFrameworkUpdate.</summary>
         private DateTime nextOwnListingTrack = DateTime.MinValue;
@@ -87,7 +89,8 @@ namespace PfPresets
             ISigScanner sigScanner,
             IDutyState dutyState,
             IGameInteropProvider interop,
-            IPartyFinderGui partyFinderGui)
+            IPartyFinderGui partyFinderGui,
+            IContextMenu contextMenu)
         {
             this.pluginInterface = pluginInterface;
             this.commandManager = commandManager;
@@ -240,8 +243,15 @@ namespace PfPresets
             this.meter = new MeterHost(pluginInterface, this.config, framework, commandManager, chatGui, pluginLog,
                 () => this.objectTable.LocalPlayer != null);
             this.ui.Meter = this.meter;
+            this.ui.Ladder = new Ladder(this.ratingApi, this.meter, dataManager);
+            this.ui.ClearLogs = new ClearLogs(this.ratingApi, this.meter, dataManager);
             this.fights = new FightWatch(clientState, condition, dataManager, this.config, this.meter);
+            this.fights.Analysed = (from, to) => this.meter.ReportsOf(from, to).Any(r => r.Uptime != null);
+            this.fights.Me = () => GetLocalIdentity(clientState, playerState)?.Name;
             this.ui.Fights = this.fights;
+            this.meter.NameMenu = name => this.ui.AskNameMenu(name);
+            this.profileMenu = new ProfileMenu(contextMenu, () => this.config.ProfileInGameMenus && this.config.CommunityEnabled, this.ui.ShowProfile);
+            this.ui.Stats = new PlayerStats(this.ratingApi, this.meter, territory => this.fights.DutyOf(territory).Level);
 
             // Constructed always, and in the game only while it is switched on - see Tick.
             this.clipping = new Clipping.ExtremeClipping(this.pluginInterface, this.config, this.ui.ToggleClippingSettings);
@@ -304,7 +314,8 @@ namespace PfPresets
         {
 #if PFP_RATINGS
             this.meter.Start();
-            this.fights.FfLogs.Start();
+            if (this.config.BattleHistory)
+                this.fights.FfLogs.Start();
 #endif
             return Task.CompletedTask;
         }
@@ -723,6 +734,9 @@ namespace PfPresets
             // Before the UI goes, so nothing can be mid-draw against a snapshot while the hook that
             // produced it is being torn down.
             DisposeStep("listing panel", this.listingXray.Dispose);
+#if PFP_RATINGS
+            DisposeStep("profile menu", () => this.profileMenu?.Dispose());
+#endif
 
             // Puts any name it revealed back before the plugin stops existing, so unloading does not
             // leave a spoiler sitting on the game's own window.

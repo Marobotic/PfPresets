@@ -1396,8 +1396,10 @@ namespace PfPresets
             // the column they belong to - one row disagreeing with the rest is more distracting
             // than an empty space at the end of it.
             float blockLeft = rightEdge - PartyMenuWidth;
-            // No score column any more - ratings are retired - so progress sits beside the menu.
-            float chipLeft = blockLeft - gap;
+            // No score column any more - ratings are retired - so progress sits beside the menu, and between them how they do in this fight.
+            uint markZone = identity == null ? 0 : PartyMarkZone(dutyRowId);
+            float markLeft = blockLeft - gap - PartyMarkSize;
+            float chipLeft = markZone != 0 ? markLeft - gap : blockLeft - gap;
 
             Vector2 start = ImGui.GetCursorScreenPos();
 
@@ -1439,6 +1441,9 @@ namespace PfPresets
                 if (cell != null)
                     DrawProgressCell(cell.Value, identity, dutyName, cellLeft, start.Y, cellW);
             }
+
+            if (markZone != 0)
+                DrawPartyMark(identity!, jobId, markZone, new Vector2(markLeft, start.Y + ImGui.GetFrameHeight() * 0.5f));
 
             // Nothing to do to yourself. The space is still reserved above, so the columns to the
             // left stay in line with every other row.
@@ -1537,11 +1542,17 @@ namespace PfPresets
                 : null;
 
             float textLeft = start.X + icon + 7f;
+            uint markZone = identity == null ? 0 : PartyMarkZone(dutyRowId);
+            if (markZone != 0)
+            {
+                DrawPartyMark(identity!, jobId, markZone, new Vector2(rightEdge - PartyMarkSize, mid));
+                rightEdge -= PartyMarkSize + 8f;
+            }
             float rowRoom = rightEdge - textLeft;
             string line = cell == null ? string.Empty
                 : mech is { } m && !cell.Value.IsButton ? $"{cell.Value.Text} - {m.Mechanic} - {m.Boss}"
                 : cell.Value.Text;
-            bool under = mech != null && !cell!.Value.IsButton;
+            bool under = mech != null && cell is { IsButton: false };
             float lineW = cell == null ? 0f
                 : cell.Value.IsButton ? ProgressCellWidth(cell.Value)
                 : Math.Min(ImGui.CalcTextSize(line).X + ProgressPillPad * 2f, rowRoom);

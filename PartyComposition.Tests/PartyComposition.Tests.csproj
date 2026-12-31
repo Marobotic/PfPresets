@@ -15,6 +15,7 @@
     <Compile Include="..\Clipping\LockRules.cs" Link="LockRules.cs" />
     <Compile Include="..\Core\PartyComposition.cs" Link="PartyComposition.cs" />
     <Compile Include="..\Data\JobData.cs" Link="JobData.cs" />
+    <Compile Include="..\Data\DutyShortNames.cs" Link="DutyShortNames.cs" />
     <Compile Include="..\Data\JobMasks.cs" Link="JobMasks.cs" />
     <Compile Include="..\Data\RoleType.cs" Link="RoleType.cs" />
   </ItemGroup>

@@ -117,9 +117,9 @@ namespace PfPresets
         /// with - the server is never sent it and cannot be asked for it. A history of where a
         /// player has been is exactly the kind of thing that should not accumulate centrally.
         /// </summary>
-        public List<(string DutyName, DateTime WhenUtc)> SeenIn(CharacterIdentity who, int max = 8)
+        public List<(string DutyName, DateTime WhenUtc, uint DutyRowId)> SeenIn(CharacterIdentity who, int max = 8)
         {
-            var seen = new List<(string, DateTime)>();
+            var seen = new List<(string, DateTime, uint)>();
             if (!who.IsValid)
                 return seen;
 
@@ -132,7 +132,7 @@ namespace PfPresets
                         if (!member.IsValid || !member.Identity.Key.Equals(who.Key, StringComparison.OrdinalIgnoreCase))
                             continue;
 
-                        seen.Add((encounter.DutyName, encounter.CompletedUtc));
+                        seen.Add((encounter.DutyName, encounter.CompletedUtc, encounter.DutyRowId));
                         break;
                     }
 

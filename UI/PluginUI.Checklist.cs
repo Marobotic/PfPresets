@@ -110,7 +110,7 @@ namespace PfPresets
                 ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
                 ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Radius.Control);
                 if (ImGui.Button("##KofiChecklist", kofiSize))
-                    Dalamud.Utility.Util.OpenLink("https://ko-fi.com/marobotic");
+                    OpenPage("https://ko-fi.com/marobotic");
                 ImGui.PopStyleVar(2);
                 ImGui.PopStyleColor(4);
                 if (ImGui.IsItemHovered()) PaddedTooltip("Support me on Ko-Fi!");

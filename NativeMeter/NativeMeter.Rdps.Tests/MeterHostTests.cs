@@ -166,6 +166,7 @@ namespace PfPresets {
         public bool MeterEnabled = true, MeterImported = true;
         public string MeterHotkey = "", MeterLogFolder = "";
         public bool MeterUseLog, MeterWriteLog;
+        public bool MeterAnalyse { get; set; }
         public void Save() { }
     }
 }
@@ -174,6 +175,8 @@ namespace NativeMeter.Logs {
     public sealed class ActLogs;
 
     public sealed class FfLogs(Func<string> logFolder, string pluginConfigs, string ownFolder, IPluginLog log) : IAsyncDisposable {
+        public Func<bool> CanWriteLog { get; init; } = () => false;
+        public bool NeedsOurLog => false;
         public object[] Given => [logFolder, pluginConfigs, ownFolder, log];
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -190,6 +193,9 @@ namespace NativeMeter {
         public Logs.ActLogs? Logs => null;
         public string? OwnLogProblem => null;
         public Data.HistoryStore? History => null;
+        public Analysis.ReportStore? Reports => null;
+        public Analysis.OldPulls? OldPulls => null;
+        public Analysis.PullReport? ReportOf(Analysis.OtherPull pull, uint territory, DateTime at) => null;
         public void ShowBattle(string id) { }
         public (Data.MeterSnapshot Snapshot, bool Show) Now => (Data.MeterSnapshot.Empty, false);
         public Task LoadAsync() => Task.CompletedTask;

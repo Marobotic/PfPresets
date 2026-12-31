@@ -7,7 +7,7 @@ using System.Linq;
 namespace NativeMeter.Logs;
 
 /// <summary>One log. When it was begun is its first line's time, or nothing if that says none.</summary>
-/// <param name="Ours">This plugin has written it. FFLogs doesn't know such logs, so it is never offered to it.</param>
+/// <param name="Ours">This plugin has written it. Where ACT or IINACT has the same run, theirs goes up: FFLogs has known those for years.</param>
 public sealed record LogFile(string Path, long Length, DateTime WrittenUtc, bool Growing, DateTime BeganUtc = default, bool Ours = false);
 
 /// <summary>The logs there are, and which of them are being written. One thread at a time, and not the game's: every look touches files.</summary>

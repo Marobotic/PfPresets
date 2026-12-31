@@ -95,6 +95,8 @@ class Runner extends PopupText {
     _key: TextText,
     seconds: number,
   ): void {
+    if (off.has(h.trigger.id ?? ''))
+      return;
     // {{CD}} is where cactbot puts a running countdown; there is none here.
     text = text.replaceAll('{{CD}}', '').trim();
     queue.push({
@@ -149,6 +151,40 @@ const positive = (v: number | string | undefined) => {
   return n !== undefined && n > 0 ? n : undefined;
 };
 
+// Triggers switched off one by one. Looked at when a text is about to show, so a switch counts at once, also for a trigger
+// that is waiting; the trigger itself still runs, others may need what it collects.
+const off = new Set<string>();
+// And what the player has edited: their own texts and times. cactbot looks a trigger's up once, when it is loaded, and
+// keeps the object; so everyone has one from the start, and an edit is written into it. It counts at once that way.
+type Edited = RaidbossOptions['PerTriggerAutoConfig'][string];
+const edited: { [id: string]: Edited } = {};
+const editedOf = (id: string): Edited => edited[id] ??= { OutputStrings: {} };
+const switches = (saved: Saved) => {
+  off.clear();
+  for (const e of Object.values(edited)) {
+    const strings = e.OutputStrings ?? {};
+    for (const key of Object.keys(strings))
+      delete strings[key];
+    for (const key of Object.keys(e))
+      delete e[key as keyof Edited];
+    e.OutputStrings = strings;
+  }
+  for (const [id, t] of Object.entries(saved.triggers ?? {})) {
+    if (typeof t !== 'object' || t === null)
+      continue;
+    if (t.Output === 'disabled')
+      off.add(id);
+    const duration = positive(t.Duration), before = positive(t.BeforeSeconds), delay = seconds(t.DelayAdjust), e = editedOf(id);
+    Object.assign(e.OutputStrings ?? {}, t.OutputStrings);
+    if (duration !== undefined)
+      e.Duration = duration;
+    if (before !== undefined)
+      e.BeforeSeconds = before;
+    if (delay !== undefined)
+      e.DelayAdjust = delay;
+  }
+};
+
 let r: Runner;
 let timeline: TimelineController;
 const files: RaidbossFileData = {};
@@ -157,19 +193,8 @@ g.__add = (name: string, file: RaidbossFileData[string]) => files[name] = file;
 g.CALLOUTS = {
   init(savedJson: string) {
     const saved = JSON.parse(savedJson) as Saved;
-    const auto: RaidbossOptions['PerTriggerAutoConfig'] = {};
-    for (const [id, t] of Object.entries(saved.triggers ?? {})) {
-      if (typeof t !== 'object' || t === null)
-        continue;
-      const duration = positive(t.Duration), before = positive(t.BeforeSeconds), delay = seconds(t.DelayAdjust);
-      auto[id] = {
-        ...(t.OutputStrings ? { OutputStrings: t.OutputStrings } : {}),
-        ...(duration !== undefined ? { Duration: duration } : {}),
-        ...(before !== undefined ? { BeforeSeconds: before } : {}),
-        ...(delay !== undefined ? { DelayAdjust: delay } : {}),
-        ...(t.Output === 'disabled' ? { TextAlertsEnabled: false } : {}),
-      };
-    }
+    const auto = new Proxy(edited, { get: (_, id) => editedOf(String(id)) }) as RaidbossOptions['PerTriggerAutoConfig'];
+    switches(saved);
     const setAuto: RaidbossOptions['PerTriggerSetAutoConfig'] = {};
     for (const [id, s] of Object.entries(saved.triggerSets ?? {})) {
       if (s?.Output === 'disabled')
@@ -187,6 +212,7 @@ g.CALLOUTS = {
     r = new Runner(options, new TimelineLoader(timeline), files);
     timeline.SetPopupTextInterface(new PopupTextGenerator(r));
   },
+  switches: (savedJson: string) => switches(JSON.parse(savedJson) as Saved),
   zone: (id: number) => r.OnChangeZone({ type: 'ChangeZone', zoneID: id, zoneName: `zone ${id}` }),
   player: (name: string, job: number, hp: number) => r.setPlayer(name, job, hp),
   party: (json: string) => r.setParty(JSON.parse(json)),

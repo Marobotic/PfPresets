@@ -53,7 +53,7 @@ namespace PfPresets.Clipping
         /// <summary>Why it is not running although it is switched on, for the settings page. Empty when
         /// all is well.</summary>
         public static string Problem =>
-            broken ? "Extreme Clipping ran into an error and stopped. The rest of PF Analysis is not affected; /xllog says why."
+            broken ? "Extreme Clipping ran into an error and stopped. The rest of PF Analysis is not affected."
             : priority.StillHere is { } plugin ? $"Waiting for {NameOf(plugin)}, which is still running. Turn it off in the plugin installer and this one takes over."
             : string.Empty;
 
@@ -85,15 +85,12 @@ namespace PfPresets.Clipping
             pluginInterface.Create<DalamudApi>();
             save = config.Save;
 
-            // On for somebody whose standalone plugin is installed and was on. Off for everybody else:
-            // nearly all of them never asked for a lag compensator, and somebody who removed the plugin
-            // but still has its file has said they are done with one.
+            // Off for everybody, also for somebody with the standalone plugin: that one goes on as it is
+            // until they turn this one on, which then has their settings.
             if (config.ExtremeClipping == null)
             {
-                var settings = ReadStandalone() ?? new ClippingSettings { EnableAnimLockComp = false };
-                settings.EnableAnimLockComp &= pluginInterface.InstalledPlugins.Any(p => p.InternalName == Standalone);
-                if (settings.EnableAnimLockComp)
-                    notices.Enqueue("Extreme Clipping is part of PF Analysis now, and is on with the settings you had. /xclip opens them.");
+                var settings = ReadStandalone() ?? new ClippingSettings();
+                settings.EnableAnimLockComp = false;
                 config.ExtremeClipping = settings;
                 try
                 {
@@ -185,10 +182,12 @@ namespace PfPresets.Clipping
                 pluginsChanged = false;
                 while (left.TryDequeue(out var plugin))
                     OnLeft(plugin);
-                AddCommands();
             }
 
             bool on = Config.EnableAnimLockComp;
+            // While this one is off they are the standalone plugin's, whichever of the two loads first.
+            if ((changed || on != wasOn) && (on || pluginInterface.InstalledPlugins.All(p => p.InternalName != Standalone)))
+                AddCommands();
             long now = Environment.TickCount64;
             if (!changed && on == wasOn && (!on || InCharge || now < nextLook))
                 return;
@@ -249,7 +248,7 @@ namespace PfPresets.Clipping
                 case "t" when !Config.EnableAnimLockComp:
                     Config.EnableAnimLockComp = true;
                     Save();
-                    PrintEcho(broken ? Problem : "Enabled animation lock compensation!");
+                    PrintEcho(broken ? Problem : "Enabled animation lock compensation! This is an alpha feature: unfinished, experimental, and it may or may not break. /xclip off turns it off.");
                     break;
                 case "off":
                 case "toggle" when Config.EnableAnimLockComp:

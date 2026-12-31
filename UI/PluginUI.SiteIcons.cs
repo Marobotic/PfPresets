@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
+using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures.TextureWraps;
 
@@ -119,7 +120,48 @@ namespace PfPresets
             return null;
         }
 
-        private IDalamudTextureWrap? SiteIcon(LinkSite site) => EmbeddedTexture(ResourceFor(site));
+        private IDalamudTextureWrap? SiteIcon(LinkSite site) => SmallTexture(ResourceFor(site), 22f);
+
+        /// <summary>
+        /// An embedded picture in the very size it is drawn at. The game shows a picture four times too large by leaving out three
+        /// of four pixels, and that is grainy: here it is halved until it fits, and every pixel of it counts.
+        /// </summary>
+        /// <param name="height">In the plugin's pixels.</param>
+        private IDalamudTextureWrap? SmallTexture(string resource, float height)
+        {
+            var full = EmbeddedTexture(resource);
+            int pixels = Math.Max(1, (int)MathF.Round(height * UiScale.S));
+            if (full == null || full.Height <= pixels)
+                return full;
+            string key = $"{resource}@{pixels}";
+            if (embeddedTextures.TryGetValue(key, out var small))
+                return small ?? full;
+            embeddedTextures[key] = null; // as above: before it is started
+            _ = Shrink(full, pixels).ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully)
+                    embeddedTextures[key] = t.Result;
+            });
+            return full;
+        }
+
+        private async Task<IDalamudTextureWrap> Shrink(IDalamudTextureWrap full, int height)
+        {
+            int width = Math.Max(1, (int)MathF.Round((float)height * full.Width / full.Height));
+            IDalamudTextureWrap now = full;
+            while (now.Height > height)
+            {
+                bool half = now.Height >= height * 2;
+                var next = await textureProvider.CreateFromExistingTextureAsync(now, new Dalamud.Interface.Textures.TextureModificationArgs
+                {
+                    NewWidth = half ? Math.Max(1, now.Width / 2) : width, NewHeight = half ? now.Height / 2 : height,
+                }, leaveWrapOpen: true).ConfigureAwait(false);
+                if (!ReferenceEquals(now, full))
+                    now.Dispose();
+                now = next;
+            }
+            return now;
+        }
 
         /// <summary>
         /// One favicon-sized link button.

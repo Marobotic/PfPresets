@@ -170,7 +170,7 @@ namespace PfPresets
             this.version = version;
             this.identityProvider = identityProvider;
 
-            http = new HttpClient
+            http = new HttpClient(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All })
             {
                 BaseAddress = new Uri(ResolveBaseUrl(config, log)),
                 Timeout = RequestTimeout,
@@ -297,6 +297,13 @@ namespace PfPresets
         }
 
         /// <summary>
+        /// Yesterday's kills of a fight on one job by percentile, and with <see cref="LadderRequest.Percentile"/> what was
+        /// pressed in one of them. The server asks FFLogs for the fight and the job, about nobody by name, and names nobody.
+        /// </summary>
+        public Task<ApiResult<LadderResponse>> GetLadderAsync(LadderRequest request)
+            => SendAsync<LadderResponse>(HttpMethod.Post, "ladder", request);
+
+        /// <summary>
         /// One character's high-end clears, for the profile card.
         ///
         /// Reading is free - it stops at the server's own table, and every card opening does one.
@@ -372,6 +379,15 @@ namespace PfPresets
                     Page = Math.Max(0, page),
                     Before = before > 0 ? before : null,
                 }).ConfigureAwait(false);
+
+        /// <summary>Everybody in a clear whose log was found, and what each of them pressed.</summary>
+        public async Task<ApiResult<StatsResponse>> GetStatsAsync(StatsRequest request)
+            => await SendAsync<StatsResponse>(HttpMethod.Post, "stats", request).ConfigureAwait(false);
+
+        public async Task<ApiResult<ClearLogResponse>> GetClearLogAsync(string id)
+            => await SendAsync<ClearLogResponse>(
+                HttpMethod.Post, "achievements/log",
+                new AchievementReactRequest { Id = id }).ConfigureAwait(false);
 
         /// <summary>How many posts have appeared since the mark. The badge's whole conversation with
         /// the server, and deliberately the cheapest call in this file.</summary>

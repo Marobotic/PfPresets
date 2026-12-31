@@ -14,7 +14,8 @@ namespace PfPresets
     /// Settings &gt; Triggers: which duties put warnings on screen, and where those are shown.
     ///
     /// There are hundreds of duties, so they are folded away by expansion and kind, and only the search and "On" open
-    /// them by themselves.
+    /// them by themselves. A duty folds open again to its single triggers. Tank actions, which are for every duty, are on
+    /// top with a switch each.
     ///
     /// The text itself is drawn here too, in the plugin's own heavy face with a dark outline: the game's faces are thin
     /// at these sizes and were hard to read over a fight.
@@ -24,9 +25,12 @@ namespace PfPresets
         private string triggerSearch = string.Empty;
         private int triggerFilter; // 0 all, 1 only those that are on
         private readonly HashSet<string> triggerGroupsOpen = new();
-        // What the search and the filter leave, in its groups: put together again only when one of these three has changed.
-        private (string Search, int Filter, int On)? triggersShownFor;
-        private List<(string Expansion, List<(string Kind, List<TriggerSet> Sets)> Kinds)> triggersShown = new();
+        private readonly HashSet<string> triggerDutiesOpen = new();
+        // What the search and the filter leave, in its groups, with the triggers a search found in each duty: put together
+        // again only when one of these has changed.
+        private (string Search, int Filter, int On, bool Names)? triggersShownFor;
+        private List<(string Expansion, List<(string Kind, List<(TriggerSet Set, TriggerName[] Hits)> Duties)> Kinds)> triggersShown = new();
+        private const float TriggerNameRowHeight = 36f;
 
         private static readonly string[] TriggerFilters = { "All", "On" };
 
@@ -41,8 +45,8 @@ namespace PfPresets
                 return;
             }
 
-            DrawSetting("Show triggers", () => triggers.Show, v => triggers.Show = v,
-                "Large warnings on screen when a boss is about to do something, for the duties you switch on below.");
+            DrawAlphaSetting("Show triggers", () => triggers.Show, v => triggers.Show = v,
+                "Large warnings on screen when a boss is about to do something, for the duties you switch on below.", feature: "triggers");
 
             int size = triggers.SizePercent;
             if (DrawStepperRow("Size", ref size, 70, 200, 10, "%", null, string.Empty))
@@ -66,10 +70,21 @@ namespace PfPresets
                 DrawStatusRow(problem.Length > 0 ? problem : "Triggers are starting.", last: turnedOn);
             if (!turnedOn && DrawButtonRow("Triggers need NativeMeter", string.Empty, "Turn on", FontAwesomeIcon.PowerOff, last: true))
             {
-                config.MeterEnabled = true;
-                config.Save();
-                Meter?.Apply();
+                AskAlpha("NativeMeter", () =>
+                {
+                    config.MeterEnabled = true;
+                    Meter?.Apply();
+                });
             }
+        }
+
+        /// <summary>The first trigger of all asks. Whoever has one on has read it, and there are hundreds.</summary>
+        private void SwitchTriggers(ITriggerSettings triggers, bool on, Action change)
+        {
+            if (on && triggers.OnCount(TriggerList.All) == 0)
+                AskAlpha("triggers", change);
+            else
+                change();
         }
 
         private void DrawTriggerPlaceRow(ITriggerSettings triggers)
@@ -94,7 +109,8 @@ namespace PfPresets
             IReadOnlyList<TriggerSet> all = TriggerList.All;
 
             using (UiHelpFont.Push())
-                ImGui.TextColored(FbSlate400, "The triggers come from cactbot.");
+                foreach (string line in FbWrap("The triggers come from cactbot. Open a duty to switch single ones off or write your own text.", ImGui.GetContentRegionAvail().X - SettingsPageMargin))
+                    ImGui.TextColored(FbSlate400, line);
             ImGui.Dummy(new Vector2(0, 10f));
 
             const float filterW = 132f, gap = 10f;
@@ -106,7 +122,7 @@ namespace PfPresets
             float searchW = MathF.Max(120f, ImGui.GetContentRegionAvail().X - SettingsPageMargin - filterW - countW - gap * 2f);
 
             Vector2 at = ImGui.GetCursorScreenPos();
-            DrawSearchFieldClearable("triggerSearch", "Search duties", ref triggerSearch, searchW, out _, 34f);
+            DrawSearchFieldClearable("triggerSearch", "Duty or trigger", ref triggerSearch, searchW, out _, 34f);
             ImGui.SetCursorScreenPos(at + new Vector2(searchW + gap, 0f));
             DrawIosSegmented("##triggerFilter", TriggerFilters, ref triggerFilter, filterW);
             using (UiBodyFont.Push())
@@ -115,17 +131,33 @@ namespace PfPresets
             ImGui.SetCursorScreenPos(at + new Vector2(0f, 34f + 18f));
 
             bool onlyOn = triggerFilter == 1;
-            bool narrowed = onlyOn || triggerSearch.Trim().Length > 0;
-            if (triggersShownFor != (triggerSearch, triggerFilter, on))
+            bool searching = triggerSearch.Trim().Length > 0;
+            bool narrowed = onlyOn || searching;
+            var names = searching ? TriggerSets.Names : null; // read in the background, from the first search
+            bool named = names?.IsCompletedSuccessfully == true;
+            if (triggersShownFor != (triggerSearch, triggerFilter, on, named))
             {
-                triggersShownFor = (triggerSearch, triggerFilter, on);
-                triggersShown = all.Where(set => set.Matches(triggerSearch) && (!onlyOn || triggers.IsOn(set.Id))).GroupBy(set => set.Expansion)
-                    .Select(e => (e.Key, e.GroupBy(set => set.Category).Select(kind => (kind.Key, kind.ToList())).ToList())).ToList();
+                triggersShownFor = (triggerSearch, triggerFilter, on, named);
+                var found = new List<(TriggerSet Set, TriggerName[] Hits)>();
+                foreach (TriggerSet set in all)
+                {
+                    if (set.Id == TriggerList.General || onlyOn && !triggers.IsOn(set.Id))
+                        continue;
+                    if (set.Matches(triggerSearch))
+                        found.Add((set, Array.Empty<TriggerName>()));
+                    else if (named && set.Hits(names!.Result.GetValueOrDefault(set.Id, Array.Empty<TriggerName>()), triggerSearch) is { Length: > 0 } hits)
+                        found.Add((set, hits));
+                }
+                triggersShown = found.GroupBy(duty => duty.Set.Expansion)
+                    .Select(e => (e.Key, e.GroupBy(duty => duty.Set.Category).Select(kind => (kind.Key, kind.ToList())).ToList())).ToList();
             }
-            if (triggersShown.Count == 0)
+
+            bool tanks = DrawTankActions(triggers, onlyOn);
+            bool general = DrawGeneralTriggers(triggers, all, onlyOn);
+            if (triggersShown.Count == 0 && !tanks && !general)
             {
                 BeginSettingsSection("Duties");
-                DrawStatusRow(onlyOn && triggerSearch.Trim().Length == 0 ? "None on yet." : "Nothing matches that.", last: true);
+                DrawStatusRow(onlyOn && !searching ? "None on yet." : names is { IsCompleted: false } ? "Reading the triggers." : "Nothing matches that.", last: true);
                 EndSettingsSection();
                 return;
             }
@@ -133,24 +165,57 @@ namespace PfPresets
             foreach (var (expansion, kinds) in triggersShown)
             {
                 BeginSettingsSection(expansion);
-                foreach (var (kind, sets) in kinds)
+                foreach (var (kind, duties) in kinds)
                 {
-                    bool lastKind = sets == kinds[^1].Sets;
+                    bool lastKind = duties == kinds[^1].Duties;
                     string key = $"{expansion}/{kind}";
                     bool open = narrowed || triggerGroupsOpen.Contains(key);
-                    if (DrawTriggerGroupRow(kind, key, onlyOn ? 0 : triggers.OnCount(sets), sets.Count, open, !narrowed, lastKind && !open)
+                    if (DrawTriggerGroupRow(kind, key, onlyOn ? 0 : duties.Count(duty => triggers.IsOn(duty.Set.Id)), duties.Count, open, !narrowed, lastKind && !open)
                         && !triggerGroupsOpen.Remove(key))
                         triggerGroupsOpen.Add(key);
                     if (!open)
                         continue;
 
                     ImGui.Indent(CardPadding);
-                    foreach (TriggerSet set in sets)
-                        DrawTriggerRow(triggers, set, lastKind && set == sets[^1]);
+                    for (int i = 0; i < duties.Count; i++)
+                        DrawTriggerRow(triggers, duties[i].Set, duties[i].Hits, lastKind && i == duties.Count - 1);
                     ImGui.Unindent(CardPadding);
                 }
                 EndSettingsSection();
             }
+        }
+
+        /// <summary>The tank actions the search and the filter leave, each with its own switch. False when that is none.</summary>
+        private bool DrawTankActions(ITriggerSettings triggers, bool onlyOn)
+        {
+            bool IsOn(string[] ids) => triggers.IsOn(TriggerList.General) && !triggers.IsSwitchedOff(ids[0]);
+            string[] words = triggerSearch.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var shown = TriggerList.TankActions.Where(action => (!onlyOn || IsOn(action.Triggers))
+                && words.All(word => $"Tank actions {action.Name}".Contains(word, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (shown.Count == 0)
+                return false;
+
+            BeginSettingsSection("Tank actions");
+            DrawStatusRow("Says who used one. Shown only while you play a tank, a healer or a Blue Mage.");
+            foreach (var (name, ids) in shown)
+                DrawTriggerNameRow(triggers, TriggerList.General, new TriggerName(ids[0], name), IsOn(ids), lit: true, v => SwitchTriggers(triggers, v, () => triggers.SwitchGeneral(ids, v)), name == shown[^1].Name);
+            EndSettingsSection();
+            return true;
+        }
+
+        /// <summary>What else is for every duty (falling asleep). False when the search and the filter leave it out.</summary>
+        private bool DrawGeneralTriggers(ITriggerSettings triggers, IReadOnlyList<TriggerSet> all, bool onlyOn)
+        {
+            TriggerSet? set = all.FirstOrDefault(s => s.Id == TriggerList.General);
+            TriggerName asleep = TriggerList.FallingAsleep;
+            bool on = triggers.IsOn(TriggerList.General) && !triggers.IsSwitchedOff(asleep.Id);
+            if (set == null || onlyOn && !on || !set.Matches(triggerSearch) && set.Hits(new[] { asleep }, triggerSearch).Length == 0)
+                return false;
+
+            BeginSettingsSection(set.Expansion);
+            DrawTriggerNameRow(triggers, TriggerList.General, asleep, on, lit: true, v => SwitchTriggers(triggers, v, () => triggers.SwitchGeneral(new[] { asleep.Id }, v)), last: true);
+            EndSettingsSection();
+            return true;
         }
 
         /// <summary>A kind of duty, with how many of its sets are on. True when pressed.</summary>
@@ -179,53 +244,178 @@ namespace PfPresets
             return pressed;
         }
 
-        /// <summary>One duty on one line. One that is scrolled out of sight only takes its room: a search can list hundreds.</summary>
-        private void DrawTriggerRow(ITriggerSettings triggers, TriggerSet set, bool last)
+        /// <summary>
+        /// One duty on one line: pressing it folds its triggers open, its switch turns it on. A search that found triggers
+        /// holds it open with those. One that is scrolled out of sight only takes its room: a search can list hundreds.
+        /// </summary>
+        private void DrawTriggerRow(ITriggerSettings triggers, TriggerSet set, TriggerName[] hits, bool last)
         {
-            float width = SettingsContentWidth();
-            if (!ImGui.IsRectVisible(new Vector2(width, SettingRowHeight)))
+            bool held = hits.Length > 0;
+            bool open = held || triggerDutiesOpen.Contains(set.Id);
+            IReadOnlyList<TriggerName>? shown = hits;
+            if (open && !held)
             {
-                ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() + new Vector2(0f, SettingRowHeight + (last ? 0f : 1f)));
-                return;
+                var names = TriggerSets.Names;
+                shown = names.IsCompletedSuccessfully ? names.Result.GetValueOrDefault(set.Id, Array.Empty<TriggerName>()) : null;
             }
 
-            CantRun? why = triggers.WhyNot(set);
-            bool can = why == null, on = triggers.IsOn(set.Id);
+            float width = SettingsContentWidth();
+            bool visible = ImGui.IsRectVisible(new Vector2(width, SettingRowHeight));
+            CantRun? why = visible || open ? triggers.WhyNot(set) : null;
+            // One that can't run has nothing to switch, unless it was on already.
+            open &= why == null;
+            if (!visible)
+                ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() + new Vector2(0f, SettingRowHeight + (last && !open ? 0f : 1f)));
+            else
+                DrawTriggerDutyRow(triggers, set, why, width, open, held, last && !open);
+            if (!open)
+                return;
+
+            ImGui.Indent(CardPadding);
+            if (shown == null)
+                DrawStatusRow("Reading the triggers.", last: last);
+            else
+            {
+                bool lit = triggers.IsOn(set.Id);
+                if (!held)
+                    DrawTriggerOptions(triggers, set);
+                for (int i = 0; i < shown.Count; i++)
+                {
+                    TriggerName t = shown[i];
+                    DrawTriggerNameRow(triggers, set.Id, t, !triggers.IsSwitchedOff(t.Id), lit, v => triggers.Switch(t.Id, v), last && i == shown.Count - 1);
+                }
+                // The line that sets the next duty apart from these.
+                if (!last)
+                    DrawTriggerHairline();
+            }
+            ImGui.Unindent(CardPadding);
+        }
+
+        private void DrawTriggerDutyRow(ITriggerSettings triggers, TriggerSet set, CantRun? why, float width, bool open, bool held, bool last)
+        {
+            bool on = triggers.IsOn(set.Id);
+            bool can = why == null, switchable = can || on; // one that was on already keeps its switch, to be turned off
             string tag = why?.Tag ?? string.Empty;
-            float right = can || on ? FbSwitchW : 0f;
+            float right = switchable ? FbSwitchW + 12f : 0f;
             if (!can)
                 using (UiHelpFont.Push())
                     right += ImGui.CalcTextSize(tag).X + 12f;
-            string name;
-            using (UiBodyFont.Push())
-                name = Fit(set.ZoneLabel.Replace($" ({set.Category})", string.Empty), width - right - (can || on ? 40f : 12f)); // the group says "Savage" already
 
+            var min = ImGui.GetCursorScreenPos();
+            var row = new SettingsRow(min, SettingRowHeight, width, false, set.Id, string.Empty);
+            var dl = ImGui.GetWindowDrawList();
+            const float arrow = 20f;
             ImGui.PushID(set.Id);
-            // One that was on already keeps its switch, to be turned off.
-            if (can || on)
-                DrawSetting(name, () => triggers.IsOn(set.Id), v => triggers.SetOn(set.Id, v), string.Empty, last, tag: tag);
-            else
-                DrawTriggerGreyRow(name, why!, width, last);
+
+            bool folds = can && !held;
+            ImGui.SetCursorScreenPos(min);
+            if (ImGui.InvisibleButton("##triggerDuty", new Vector2(MathF.Max(1f, width - (switchable ? FbSwitchW + 12f : 0f)), row.Height))
+                && folds && !triggerDutiesOpen.Remove(set.Id))
+                triggerDutiesOpen.Add(set.Id);
+            bool hot = ImGui.IsItemHovered();
+            if (hot && folds)
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            if (hot && !can)
+                PaddedTooltip(why!.Reason);
+            if (can)
+                DrawGlyphCentered(open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight,
+                    min, min + new Vector2(10f, row.Height), hot && folds ? Ink : FbSlate400);
+
+            using (UiBodyFont.Push())
+            {
+                // The group says "Savage" already.
+                string name = Fit(set.ZoneLabel.Replace($" ({set.Category})", string.Empty), width - right - arrow);
+                dl.AddText(new Vector2(min.X + arrow, row.CentreY - ImGui.GetTextLineHeight() * 0.5f),
+                    ImGui.ColorConvertFloat4ToU32(can ? new Vector4(1f, 1f, 1f, 1f) : FbSlate400 with { W = 0.6f }), name);
+            }
+            if (!can)
+                using (UiHelpFont.Push())
+                {
+                    Vector2 size = ImGui.CalcTextSize(tag);
+                    dl.AddText(new Vector2(min.X + width - (switchable ? FbSwitchW + 12f : 0f) - size.X, row.CentreY - size.Y * 0.5f),
+                        ImGui.ColorConvertFloat4ToU32(FbSlate400 with { W = 0.6f }), tag);
+                }
+            if (switchable && DrawTriggerSwitch($"duty{set.Id}", new Vector2(min.X + width - FbSwitchW, row.CentreY), on, row.Height))
+                SwitchTriggers(triggers, !on, () => triggers.SetOn(set.Id, !on));
+
             ImGui.PopID();
+            ImGui.SetCursorScreenPos(min);
+            EndSettingsRow(row, last);
         }
 
-        /// <summary>A duty that can't be switched on, with why where its switch would be.</summary>
-        private void DrawTriggerGreyRow(string name, CantRun because, float width, bool last)
+        /// <summary>
+        /// One trigger of an open duty: its name, how loud it is, a pencil for what it says, its switch. Grey while its duty is
+        /// off. The pencil has the accent where the player has changed something, and opens the fields under the row.
+        /// </summary>
+        private void DrawTriggerNameRow(ITriggerSettings triggers, string duty, TriggerName trigger, bool on, bool lit, Action<bool> set, bool last)
         {
-            var row = new SettingsRow(ImGui.GetCursorScreenPos(), SettingRowHeight, width, false, name, string.Empty);
-            var dl = ImGui.GetWindowDrawList();
-            uint grey = ImGui.ColorConvertFloat4ToU32(FbSlate400 with { W = 0.6f });
-            using (UiBodyFont.Push())
-                dl.AddText(new Vector2(row.Min.X, row.CentreY - ImGui.GetTextLineHeight() * 0.5f), grey, name);
-            using (UiHelpFont.Push())
+            float width = SettingsContentWidth();
+            Vector2 min = ImGui.GetCursorScreenPos();
+            float next = min.Y + TriggerNameRowHeight;
+            if (ImGui.IsRectVisible(new Vector2(width, TriggerNameRowHeight)))
             {
-                Vector2 why = ImGui.CalcTextSize(because.Tag);
-                dl.AddText(new Vector2(row.Min.X + width - why.X, row.CentreY - why.Y * 0.5f), grey, because.Tag);
+                var dl = ImGui.GetWindowDrawList();
+                const float pencil = 28f;
+                float cy = min.Y + TriggerNameRowHeight * 0.5f, right = min.X + width - FbSwitchW - 8f - pencil - 4f;
+                ImGui.PushID(trigger.Id);
+                // Before the row, which is a button too: the first one gets the click.
+                ImGui.SetCursorScreenPos(new Vector2(right + 4f, min.Y));
+                if (ImGui.InvisibleButton("##triggerEdit", new Vector2(pencil, TriggerNameRowHeight)))
+                    ToggleTriggerEditor(trigger.Id);
+                bool overPencil = ImGui.IsItemHovered();
+                if (overPencil)
+                    PaddedTooltip("Edit");
+                DrawGlyphCentered(FontAwesomeIcon.Pen, new Vector2(right + 4f, min.Y), new Vector2(right + 4f + pencil, next),
+                    triggers.IsEdited(trigger.Id) ? Accent : overPencil || triggerEditing == trigger.Id ? Ink : FbSlate400 with { W = 0.7f });
+                ImGui.SetCursorScreenPos(min);
+                if (ImGui.InvisibleButton("##triggerName", new Vector2(width, TriggerNameRowHeight)))
+                    set(!on);
+                if (overPencil || ImGui.IsItemHovered())
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+
+                if (trigger.Kind is { } kind)
+                    using (UiHelpFont.Push())
+                    {
+                        string tag = kind.ToString();
+                        Vector2 size = ImGui.CalcTextSize(tag);
+                        right -= size.X;
+                        Vector4 colour = TriggerStyles.First(style => style.Kind == kind).Colour;
+                        dl.AddText(new Vector2(right, cy - size.Y * 0.5f), ImGui.ColorConvertFloat4ToU32(colour with { W = lit ? 1f : 0.55f }), tag);
+                        right -= 12f;
+                    }
+                using (UiBodyFont.Push())
+                    dl.AddText(new Vector2(min.X, cy - ImGui.GetTextLineHeight() * 0.5f),
+                        ImGui.ColorConvertFloat4ToU32(lit ? new Vector4(1f, 1f, 1f, 1f) : FbSlate400), Fit(trigger.Name, right - min.X));
+
+                string key = $"trigger{trigger.Id}";
+                float t = switchAnim.TryGetValue(key, out float anim) ? anim : (on ? 1f : 0f);
+                DrawFbSwitch(dl, new Vector2(min.X + width - FbSwitchW, cy - FbSwitchH * 0.5f), on, ref t);
+                switchAnim[key] = t;
+                ImGui.PopID();
             }
-            ImGui.InvisibleButton("##triggerGrey", new Vector2(width, SettingRowHeight));
+            ImGui.SetCursorScreenPos(new Vector2(min.X, next + (last ? 0f : 1f)));
+            if (triggerEditing == trigger.Id)
+                DrawTriggerEditor(triggers, duty, trigger);
+        }
+
+        /// <summary>A switch with a press area of its own, for a row that does something else too. True when pressed.</summary>
+        private bool DrawTriggerSwitch(string key, Vector2 leftCentre, bool on, float height)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(leftCentre.X - 6f, leftCentre.Y - height * 0.5f));
+            bool pressed = ImGui.InvisibleButton($"##{key}", new Vector2(FbSwitchW + 6f, height));
             if (ImGui.IsItemHovered())
-                PaddedTooltip(because.Reason);
-            EndSettingsRow(row, last);
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            float t = switchAnim.TryGetValue(key, out float anim) ? anim : (on ? 1f : 0f);
+            DrawFbSwitch(ImGui.GetWindowDrawList(), new Vector2(leftCentre.X, leftCentre.Y - FbSwitchH * 0.5f), on, ref t);
+            switchAnim[key] = t;
+            return pressed;
+        }
+
+        private void DrawTriggerHairline()
+        {
+            float y = ImGui.GetCursorScreenPos().Y;
+            ImGui.GetWindowDrawList().AddRectFilled(new Vector2(settingsCardMin.X, y - 1f), new Vector2(settingsCardMin.X + settingsCardWidth, y),
+                ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.08f)));
         }
 
         // ── The text on screen ────────────────────────────────────
@@ -297,11 +487,19 @@ namespace PfPresets
             }
         }
 
+        /// <summary>
+        /// The dark edge of a callout, from the outside in: how far, how many copies, how dark each one is, and how far down.
+        ///
+        /// NO COPY IS BLACK. A letter's edge is smooth because its last pixel is only partly there. Copies in full black on top
+        /// of each other fill that pixel up, and the edge is a staircase. Faint ones add up to black under the letter and run
+        /// out softly around it.
+        /// </summary>
+        private static readonly (float Radius, int Copies, float Alpha, float Down)[] TriggerEdge =
+            { (3.4f, 14, 0.055f, 0.45f), (2.1f, 14, 0.12f, 0.15f), (1.1f, 10, 0.3f, 0f) };
+
         private void PaintTriggers(ImDrawListPtr dl, IReadOnlyList<CalloutLine> lines, Vector2 head, float scale)
         {
             long now = Environment.TickCount64;
-            float edge = MathF.Max(1.5f, 2f * scale);
-            uint black = ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, 1f));
             for (int s = 0; s < TriggerStyles.Length; s++)
             {
                 var style = TriggerStyles[s];
@@ -317,10 +515,14 @@ namespace PfPresets
                     Vector2 extent = ImGui.CalcTextSize(line.Text) * pop;
                     Vector2 at = head + new Vector2(-extent.X * 0.5f, (style.Top + (row++ + 0.5f) * style.Row) * scale - extent.Y * 0.5f);
                     at = new Vector2(MathF.Round(at.X), MathF.Round(at.Y));
-                    for (int i = 0; i < 12; i++)
+                    foreach (var (radius, copies, alpha, down) in TriggerEdge)
                     {
-                        (float sin, float cos) = MathF.SinCos(i * MathF.Tau / 12f);
-                        dl.AddText(ImGui.GetFont(), px, at + new Vector2(cos, sin) * edge, black, line.Text);
+                        uint dark = ImGui.ColorConvertFloat4ToU32(new Vector4(0f, 0f, 0f, alpha));
+                        for (int i = 0; i < copies; i++)
+                        {
+                            (float sin, float cos) = MathF.SinCos((i + 0.5f) * MathF.Tau / copies);
+                            dl.AddText(ImGui.GetFont(), px, at + new Vector2(cos, sin + down) * radius * MathF.Max(scale, 0.75f), dark, line.Text);
+                        }
                     }
                     dl.AddText(ImGui.GetFont(), px, at, colour, line.Text);
                 }

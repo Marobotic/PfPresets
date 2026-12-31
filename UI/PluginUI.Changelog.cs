@@ -27,6 +27,20 @@ namespace PfPresets
 
         private static readonly ChangeEntry[] Changelog =
         {
+            new("5.0.0", "December 2026", new[]
+            {
+                "The window follows the size set in Dalamud, and text is easier to read.",
+                "Profiles and the Clears page are tidied up. People who clear together share one post and one notification.",
+                "Feedback has moved to Settings, About.",
+                "Fixed on Linux: with the launcher closed, links did nothing.",
+                "Small fixes when the plugin unloads or updates.",
+            }),
+
+            new("4.2.3", "December 2026", new[]
+            {
+                "New for Warriors: Settings, Combat, Always use Holmgang on yourself. It works with no enemy in range and doesn't end when an enemy dies. Off until you turn it on.",
+            }),
+
             new("4.2.1", "December 2026", new[]
             {
                 "Fixed: if opting back in was refused, other characters on the same install could be opted out the next time they logged in.",

@@ -139,7 +139,7 @@ public sealed class ActLogReader(Func<uint, ZoneInfo> zoneOf, Func<uint, uint> c
         if (f.Count < 13 || !f.Hex(2, out var id) || !f.Hex(4, out var job) || !f.Hex(5, out var level) || !f.Hex(6, out var owner)) return;
         f.Number(10, out var baseId);
         f.Number(12, out var maxHp);
-        See(id, f.Text(3), owner, t, job, (byte)level, baseId, maxHp);
+        See(id, f.Text(3), owner, t, job, (byte)level, baseId, maxHp, f.Text(8));
     }
 
     /// <summary>Makes sure somebody is known by the time something is said about them, and gives who it belongs to: a pet's owner, else the one asked about.</summary>
@@ -149,7 +149,7 @@ public sealed class ActLogReader(Func<uint, ZoneInfo> zoneOf, Func<uint, uint> c
         return known.OwnerEntityId;
     }
 
-    private CombatantSeen See(uint id, string name, uint owner, DateTime t, uint job = 0, byte level = 0, uint baseId = 0, uint maxHp = 0) {
+    private CombatantSeen See(uint id, string name, uint owner, DateTime t, uint job = 0, byte level = 0, uint baseId = 0, uint maxHp = 0, string world = "") {
         var hasOwner = EntityIds.IsValid(owner) && owner != id;
         // Summons of summons (rare): one more level.
         if (hasOwner && actors.TryGetValue(owner, out var parent)) owner = parent.OwnerEntityId;
@@ -158,7 +158,7 @@ public sealed class ActLogReader(Func<uint, ZoneInfo> zoneOf, Func<uint, uint> c
             : hasOwner ? CombatantKind.Pet
             : job != 0 ? CombatantKind.FriendlyNpc // enemies have no job; ReadAction puts it right for one that does
             : CombatantKind.Enemy;
-        return Keep(Place(new CombatantSeen(0, t, id, hasOwner ? owner : id, name, kind, job, level, kind == CombatantKind.Player ? 0 : baseId, false, false, maxHp)), t);
+        return Keep(Place(new CombatantSeen(0, t, id, hasOwner ? owner : id, name, kind, job, level, kind == CombatantKind.Player ? 0 : baseId, false, false, maxHp) { World = kind == CombatantKind.Player ? world : "" }), t);
     }
 
     private static bool IsPlayer(uint id) => id >> 28 == 1;
@@ -349,7 +349,7 @@ public sealed class ActLogReader(Func<uint, ZoneInfo> zoneOf, Func<uint, uint> c
     // ---------------------------------------------------------------- fields
 
     /// <summary>A line's fields. One that isn't there, or doesn't read as what is asked for, gives false.</summary>
-    private readonly ref struct Fields {
+    internal readonly ref struct Fields {
         /// <summary>An action has 55. A line with more than this is two that ran into each other.</summary>
         public const int Max = 64;
 

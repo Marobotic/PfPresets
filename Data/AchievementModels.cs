@@ -120,6 +120,31 @@ namespace PfPresets
         /// <summary>Whether the one share this post gets has been used, by anybody.</summary>
         public bool Reshared { get; set; }
 
+        /// <summary>The same for every post of one clear that several people with this plugin were in. Null for all others.</summary>
+        public string? Group { get; set; }
+
+        /// <summary>The others of that clear: this post is theirs as well.</summary>
+        public List<AchievementMember> With { get; set; } = new();
+
+        /// <summary>FFLogs has this clear, so all of it can be opened.</summary>
+        public bool Logged { get; set; }
+
+        /// <summary>What keeps one clear from being told twice, however many posts it has.</summary>
+        [JsonIgnore]
+        public string ClearKey => Group ?? Id;
+
+        /// <summary>Everybody on it, whoever posted first in front.</summary>
+        [JsonIgnore]
+        public IEnumerable<AchievementMember> Everybody
+        {
+            get
+            {
+                yield return new AchievementMember { Name = Name, World = World, Job = Job, Kind = Kind, Portrait = Portrait };
+                foreach (AchievementMember other in With)
+                    yield return other;
+            }
+        }
+
         /// <summary>
         /// A clear somebody will remember, as opposed to an evening's work they have had before.
         ///
@@ -130,7 +155,9 @@ namespace PfPresets
         /// </summary>
         [JsonIgnore]
         public bool IsFirstClear
-            => Kind is "ultimate_first" or "savage_first" or "savage_tier";
+            => IsFirst(Kind) || With.Exists(w => IsFirst(w.Kind));
+
+        private static bool IsFirst(string kind) => kind is "ultimate_first" or "savage_first" or "savage_tier";
 
         /// <summary>
         /// Worth a banner across somebody's screen: every Ultimate clear, and a savage floor only
@@ -154,7 +181,7 @@ namespace PfPresets
         /// <summary>What the chip says. Wording lives here so the three places that draw a post
         /// cannot end up describing the same clear three ways.</summary>
         [JsonIgnore]
-        public string KindLabel => Kind switch
+        public string KindLabel => With.Count > 0 ? IsFirstClear ? "First clear" : "Together" : Kind switch
         {
             "ultimate_first" => "First clear",
             "savage_first" => "First clear",
@@ -165,8 +192,24 @@ namespace PfPresets
         };
     }
 
+    /// <summary>Somebody else in the clear a post is about.</summary>
+    internal sealed class AchievementMember
+    {
+        public string Name { get; set; } = string.Empty;
+        public string World { get; set; } = string.Empty;
+        public uint Job { get; set; }
+        public string Kind { get; set; } = string.Empty;
+        public string Portrait { get; set; } = string.Empty;
+
+        [JsonIgnore]
+        public CharacterIdentity Identity => new(Name, World);
+    }
+
     internal sealed class AchievementFeedRequest
     {
+        /// <summary>One post for a clear that several people with this plugin were in, and not one each.</summary>
+        public bool Together { get; set; } = true;
+
         /// <summary>
         /// Which half of the feed: "first" | "ultimate", or null for all of it.
         ///
@@ -224,6 +267,9 @@ namespace PfPresets
 
     internal sealed class AchievementUnseenRequest
     {
+        /// <summary>See <see cref="AchievementFeedRequest.Together"/>: they have to count alike.</summary>
+        public bool Together { get; set; } = true;
+
         /// <summary>The mark from the last feed the reader was shown, in unix ms. Never zero - a
         /// client with no mark has never opened the tab and does not ask.</summary>
         public long Since { get; set; }
@@ -274,6 +320,9 @@ namespace PfPresets
 
     internal sealed class AchievementReactRequest
     {
+        /// <summary>The heart is for the clear, and not only for whoever posted it first.</summary>
+        public bool Together { get; set; } = true;
+
         public string Id { get; set; } = string.Empty;
     }
 

@@ -230,6 +230,151 @@ public sealed class FfLogsTests : IDisposable {
         Assert.Equal(["253", "01"], second.Where(IsRestart).Select(l => l.Split('|')[0]));
     }
 
+    /// <summary>Two games on one computer write into the same folder, and the other one's log is not this player's.</summary>
+    [Fact]
+    public void ALogSaysWhosGameItIsFrom() {
+        string At(int minute) => $"2026-12-29T11:{minute:00}:00.0000000-05:00";
+        DateTime Utc(int minute) => new(2026, 12, 29, 16, minute, 0, DateTimeKind.Utc);
+        var path = Write([$"253|{At(0)}|x|0", $"02|{At(5)}|10000A02|Nunulu Nanalu|0", $"01|{At(6)}|81|Limsa|0", $"02|{At(6)}|10000A02|Nunulu Nanalu|0"]);
+        var owners = new LogOwners();
+        Assert.Null(owners.IsOf(path, "Tarien Solvaig", Utc(1), Utc(2))); // nobody has read it
+        owners.Read(path, default);
+        Assert.False(owners.IsOf(path, "Tarien Solvaig", Utc(10), Utc(20)));
+        Assert.True(owners.IsOf(path, "Nunulu Nanalu", Utc(10), Utc(20)));
+        Assert.Null(owners.IsOf(path, string.Empty, Utc(10), Utc(20)));
+
+        // Somebody else logs in there later: from then on it is theirs, and before that it wasn't.
+        File.AppendAllText(path, $"02|{At(30)}|10000A01|Tarien Sol");
+        owners.Read(path, default);
+        Assert.False(owners.IsOf(path, "Tarien Solvaig", Utc(35), Utc(40)));
+        File.AppendAllText(path, "vaig|0\r\n");
+        owners.Read(path, default);
+        Assert.True(owners.IsOf(path, "Tarien Solvaig", Utc(35), Utc(40)));
+        Assert.True(owners.IsOf(path, "Tarien Solvaig", Utc(20), Utc(40)));
+        Assert.False(owners.IsOf(path, "Tarien Solvaig", Utc(10), Utc(20)));
+        Assert.False(owners.IsOf(path, "Nunulu Nanalu", Utc(35), Utc(40)));
+    }
+
+    /// <summary>The run goes up out of this player's log: neither live nor afterwards out of the one of the game beside it.</summary>
+    [Fact]
+    public void ARunIsNeverTakenFromAnotherGamesLog() {
+        DateTime Utc(int minute) => new(2026, 12, 29, 16, minute, 0, DateTimeKind.Utc);
+        var path = Write(["253|2026-12-29T11:00:00.0000000-05:00|x|0", "02|2026-12-29T11:00:01.0000000-05:00|10000A01|Tarien Solvaig|0"]);
+        var theirs = new LogFile(path, 1, Utc(59), true, Utc(0));
+        var ours = new LogFile(Path.Combine(dir, "ours.log"), 1, Utc(59), true, Utc(10), Ours: true); // begun in the middle, and still the right one
+        var owners = new LogOwners();
+
+        Assert.Same(ours, owners.PickLive([theirs, ours], "Mira Vale", Utc(30))); // not read yet: it doesn't say that it is of this game
+        Assert.Null(owners.PickLive([theirs], "Mira Vale", Utc(30)));
+        owners.Read(path, default);
+        Assert.Same(ours, owners.PickLive([theirs, ours], "Mira Vale", Utc(30)));
+        Assert.Same(ours, owners.Pick([theirs, ours], "Mira Vale", Utc(5), Utc(30)));
+        Assert.Null(owners.Pick([theirs], "Mira Vale", Utc(5), Utc(30)));
+
+        // And of the other one it is the right one, before the plugin's own.
+        Assert.Same(theirs, owners.PickLive([theirs, ours], "Tarien Solvaig", Utc(30)));
+        Assert.Same(theirs, owners.Pick([theirs, ours], "Tarien Solvaig", Utc(5), Utc(30)));
+    }
+
+    /// <summary>
+    /// Every duty with a pull in the logs that were really written: what is cut out of them, and what goes up live, is the
+    /// log's header and that duty from its first line to its last, byte for byte.
+    /// </summary>
+    [RealLogTheory]
+    [MemberData(nameof(RealLogTests.Files), MemberType = typeof(RealLogTests))]
+    public void EveryRealRunGoesUpWhole(string file) {
+        var path = Path.Combine(RealLogTheoryAttribute.Folder, file);
+        var growing = Path.Combine(dir, "growing.log");
+        long there = 0;
+        using var log = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        foreach (var duty in LogFights.Find(path, false, _ => { }, default).Where(d => d.Header.From >= 0).TakeLast(12)) {
+            var cut = Path.Combine(dir, "cut.log");
+            Assert.True(LogCut.Write(path, [duty], cut, default), $"{duty.Name}: damaged");
+            var whole = Hashed(path, duty.Header, duty.Lines);
+            Assert.Equal(whole, Hashed(cut, (0, new FileInfo(cut).Length)));
+
+            // Said yes a moment before the log knew of the duty, as on the evening it went wrong.
+            var straight = GrowTo(duty.Lines.From, duty.Territory);
+            var live = Path.Combine(dir, "live.log");
+            using (var relay = LogRelay.Start(growing, duty.Territory, live, default)!) {
+                relay.Pump();
+                Assert.Equal(straight, relay.HasBegun); // out of the same duty into it: that one is in it as well
+                GrowTo(duty.Lines.To, 0);
+                relay.Pump();
+                Assert.True(relay is { HasBegun: true, IsOver: false });
+            }
+            if (!straight) Assert.Equal(whole, Hashed(live, (0, new FileInfo(live).Length)));
+            else Assert.Equal(Hashed(path, duty.Lines), Hashed(live, (new FileInfo(live).Length - Lines(path, duty.Lines), new FileInfo(live).Length)));
+        }
+
+        // Whether the last place in it by then is that same duty.
+        bool GrowTo(long end, uint territory) {
+            using (var to = new FileStream(growing, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) {
+                var buffer = new byte[1 << 20];
+                for (log.Position = there; there < end; ) {
+                    var read = log.Read(buffer, 0, (int)Math.Min(buffer.Length, end - there));
+                    to.Write(buffer, 0, read);
+                    there += read;
+                }
+            }
+            if (territory == 0) return false;
+            uint last = 0;
+            using var lines = new LogLines(growing);
+            while (lines.ReadOn((line, _) => {
+                if (line.StartsWith("253|"u8)) last = 0;
+                else if (line.StartsWith("01|"u8)) last = Convert.ToUInt32(Encoding.UTF8.GetString(line).Split('|')[2], 16);
+            })) { }
+            return last == territory;
+        }
+    }
+
+    /// <summary>How long that part of a log is in a file of ours, where a line ends with one character.</summary>
+    private static long Lines(string path, (long From, long To) part) {
+        long length = 0;
+        using var lines = new LogLines(path, part.From);
+        while (lines.ReadOn((line, at) => length += at >= part.To ? 0 : line.Length + 1)) { }
+        return length;
+    }
+
+    private static string Hashed(string path, params (long From, long To)[] parts) {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var part in parts) {
+            using var lines = new LogLines(path, part.From);
+            while (lines.ReadOn((line, at) => {
+                if (at < part.To) sha.AppendData(line);
+            })) { }
+        }
+        return Convert.ToHexString(sha.GetHashAndReset());
+    }
+
+    /// <summary>What the launcher has the game load kills a script that the game starts, once the launcher is closed.</summary>
+    [Fact]
+    public void TheUploadersScriptDoesntGetWhatTheLauncherLoads() {
+        Environment.SetEnvironmentVariable("LD_PRELOAD", "libgamemodeauto.so.0");
+        try {
+            var start = ArchonHelper.Shell("echo", ["a", "b c"]);
+            Assert.False(start.Environment.ContainsKey("LD_PRELOAD"));
+            Assert.True(start.Environment.ContainsKey("PATH"));
+            Assert.Equal(["-c", "echo", "sh", "a", "b c"], start.ArgumentList);
+        } finally {
+            Environment.SetEnvironmentVariable("LD_PRELOAD", null);
+        }
+    }
+
+    /// <summary>The header alone is not a run: FFLogs would make a report of it with nothing in it, in an unknown zone.</summary>
+    [Fact]
+    public void LiveHasOnlyBegunOnceItsDutyIsInTheLog() {
+        var lines = Signed(Evening());
+        var first = lines.Index().First(l => l.Item.StartsWith("01|")).Index;
+        var path = Write(lines[..first]);
+        using var relay = LogRelay.Start(path, 0x553, Path.Combine(dir, "live.log"), default)!;
+        relay.Pump();
+        Assert.False(relay.HasBegun);
+        File.AppendAllText(path, lines[first] + "\r\n");
+        relay.Pump();
+        Assert.True(relay.HasBegun);
+    }
+
     [Fact]
     public void LiveWaitsForItsDutyAndEndsWhenActIsStartedAgain() {
         var lines = Signed(Evening());
@@ -272,17 +417,17 @@ public sealed class FfLogsTests : IDisposable {
     [Fact]
     public void ARunOnItsWayDoesNotSayThatTheAppOpens() {
         var start = new DateTime(2026, 12, 26, 5, 33, 0, DateTimeKind.Utc);
-        Assert.Equal("Uploading", new UploadJob(start, start, false, false, UploadStep.Opening, Path: "/logs/run.log").Says);
-        Assert.Equal("Going live", new UploadJob(start, start, true, false, UploadStep.Opening, Path: "/logs/live").Says);
+        Assert.Equal("Uploading", new UploadJob(start, start, false, UploadStep.Opening, Path: "/logs/run.log").Says);
+        Assert.Equal("Going live", new UploadJob(start, start, true, UploadStep.Opening, Path: "/logs/live").Says);
         // Opened from Settings, with no run: there it is the app that opens.
-        Assert.Equal("Opening FFLogs", new UploadJob(default, default, false, false, UploadStep.Opening).Says);
+        Assert.Equal("Opening FFLogs", new UploadJob(default, default, false, UploadStep.Opening).Says);
     }
 
     [Fact]
     public void AnUploadGoesByWhatTheAppsLogSays() {
         var start = new DateTime(2026, 12, 25, 9, 0, 0, DateTimeKind.Utc);
-        var job = new UploadJob(start, start, false, false, UploadStep.Opening);
-        UploadJob After(bool byHand, params string[] log) => job.Next(ArchonLog.Read(log), start, byHand);
+        var job = new UploadJob(start, start, false, UploadStep.Opening);
+        UploadJob After(params string[] log) => job.Next(ArchonLog.Read(log), start);
         const string begun = "[2026-12-25T09:00:20.000Z] [info] [Uploader] Starting upload-a-log operation {", done = "[2026-12-25T09:01:00.000Z] [info] Report code: aBc123XY";
         const string before = "[2026-12-25T08:00:00.000Z] [info] Report code: old", failedBefore = "[2026-12-25T08:00:00.000Z] [error] Operation failed: old";
 
@@ -292,24 +437,31 @@ public sealed class FfLogsTests : IDisposable {
         const string nobody = """[2026-12-25T08:30:02.100Z] [info]  [DesktopClientUser] autologin {"source":"attempt-autologin","autoLogInEnabled":false,"hasSavedEmail":false,"hasSavedPassword":false}""";
         string saved = nobody.Replace("false", "true"), somebody = starts.Replace("null", "123").Replace("30:02", "30:03"), elsewhere = somebody.Replace("fflogs", "warcraftlogs");
 
-        // Its buttons were pressed for the player: until it begins there is nothing to do.
-        Assert.Equal(UploadStep.Opening, After(false, before, failedBefore, starts, saved, somebody).Step);
-        // The player has its window: what there is to do in it.
-        Assert.Equal(UploadStep.SignIn, After(true, before, starts, nobody).Step);
-        Assert.Equal(UploadStep.Pick, After(true, before, starts, saved, somebody).Step);
-        Assert.Equal(UploadStep.Pick, After(true, before, starts, nobody, somebody).Step); // has signed in
-        Assert.Equal(UploadStep.SignIn, After(true, before, starts, nobody, elsewhere).Step); // for another game
-        foreach (var byHand in new[] { false, true }) {
-            Assert.Equal(UploadStep.Uploading, After(byHand, starts, saved, somebody, begun).Step);
-            Assert.Equal(UploadStep.Uploading, After(byHand, before, begun).Step);
-            Assert.Equal(UploadStep.Done, After(byHand, begun, done).Step);
-            Assert.Equal("FFLogs says: Network Error", After(byHand, begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: Network Error").Says);
-            Assert.Equal("This log is too big for FFLogs.", After(byHand, begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: file_too_large").Says);
-            Assert.Equal("Pick FFXIV in the FFLogs app, then try again.", After(byHand, begun + "baseUrl: 'https://www.warcraftlogs.com'").Says);
-        }
+        // Its buttons were pressed for the player: until it begins there is nothing for them to do, whoever is signed in.
+        Assert.Equal(UploadStep.Opening, After(before, failedBefore, starts, saved, somebody).Step);
+        Assert.Equal(UploadStep.Opening, After(before, starts, nobody).Step);
+        Assert.Null(ArchonLog.Read([starts, nobody]).SignedInUtc);
+        Assert.Null(ArchonLog.Read([starts, nobody, elsewhere]).SignedInUtc); // for another game
+        Assert.Equal(UploadStep.Uploading, After(starts, saved, somebody, begun).Step);
+        Assert.Equal(UploadStep.Uploading, After(before, begun).Step);
+        Assert.Equal(UploadStep.Done, After(begun, done).Step);
+        Assert.Equal("FFLogs says: Network Error", After(begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: Network Error").Says);
+        Assert.Equal("This log is too big for FFLogs.", After(begun, "[2026-12-25T09:00:30.000Z] [error] Operation failed: file_too_large").Says);
+        Assert.StartsWith("The uploader is set to another game.", After(begun + "baseUrl: 'https://www.warcraftlogs.com'").Says);
+
+        // Whether it is at something, which is not to be cut off. A live log has its report from the start and goes on.
+        const string anew = "[2026-12-25T09:02:00.000Z] [info]  Archon App Lite v9.7.55 is starting...";
+        Assert.True(ArchonLog.Read([begun]).Working);
+        Assert.False(ArchonLog.Read([begun, done]).Working);
+        Assert.True(ArchonLog.Read([begun.Replace("upload-a-log", "live log"), done]).Working);
+        Assert.False(ArchonLog.Read([begun.Replace("upload-a-log", "live log"), done, anew]).Working);
+
+        // The app was opened again to sign in: it counts from then, not from the time before.
+        var again = ArchonLog.Read([starts, saved, somebody, somebody.Replace("08:30:03", "08:45:00")]).SignedInUtc;
+        Assert.Equal(new DateTime(2026, 12, 25, 8, 45, 0, DateTimeKind.Utc), again);
 
         job = job with { Live = true };
-        Assert.Equal(UploadStep.Uploading, After(false, begun.Replace("upload-a-log", "live log"), done).Step); // it has a report from the start, and goes on
+        Assert.Equal(UploadStep.Uploading, After(begun.Replace("upload-a-log", "live log"), done).Step); // it has a report from the start, and goes on
     }
 
     [Fact]
@@ -318,7 +470,7 @@ public sealed class FfLogsTests : IDisposable {
         const string begun = """[2026-12-25T15:38:57.766Z] [info]  [Uploader] Starting upload-a-log operation {"parameters":{"baseUrl":"https://www.fflogs.com","filePath":"/tmp/x.log"}}""";
         static string End(int second, int offset) => $"[2026-12-25T15:39:{second:00}.000Z] [info]  [UploaderParser] gameContentEndEncounter {{\"timeOffset\":{offset},\"isSuccess\":false}}";
         var start = new DateTime(2026, 12, 25, 2, 0, 0, DateTimeKind.Utc);
-        var job = new UploadJob(start, start.AddSeconds(1000), false, false, UploadStep.Uploading, Total: 50_000_000, Pulls: 3);
+        var job = new UploadJob(start, start.AddSeconds(1000), false, UploadStep.Uploading, Total: 50_000_000, Pulls: 3);
         var now = new DateTime(2026, 12, 25, 15, 39, 0, DateTimeKind.Utc);
         var pace = new Pace(over: 9);
 
@@ -343,7 +495,7 @@ public sealed class FfLogsTests : IDisposable {
         for (var i = 22; i <= 26; i++) pace.Add(start.AddSeconds(i), 21_000_000 + (i - 21) * 3_000_000);
         Assert.InRange(pace.Add(start.AddSeconds(27), 39_000_000), 2_990_000, 3_010_000); // what it was before is forgotten
 
-        var job = new UploadJob(start, start, false, false, UploadStep.Installing, Bytes: 40_000_000, Total: 100_000_000, Speed: 2_000_000);
+        var job = new UploadJob(start, start, false, UploadStep.Installing, Bytes: 40_000_000, Total: 100_000_000, Speed: 2_000_000);
         Assert.Equal(TimeSpan.FromSeconds(30), job.Left);
         Assert.Null((job with { Speed = 0 }).Left);
         Assert.Null((job with { Bytes = 100_000_000 }).Left);
@@ -378,5 +530,16 @@ public sealed class FfLogsTests : IDisposable {
         Assert.Same(news, log.Read()); // nothing new, so it isn't read again
         Put("Archon App Lite", "archon-app-lite-2026-12-24.000.log", "lite", 13);
         Assert.Equal("lite", log.Read().Report);
+    }
+
+    [Fact]
+    public void ALiveRunIsWrittenDownOnceAndKeepsItsReport() {
+        DateTime At(int minute) => new(2026, 12, 29, 1, minute, 0, DateTimeKind.Utc);
+        List<SentRun> sent = [new(At(0), At(2), At(3), "Earlier")];
+        sent = SentRun.With(sent, new SentRun(At(6), At(7), At(7), "aBcDeFgH12345678"));
+        sent = SentRun.With(sent, new SentRun(At(6), At(29), At(29)));
+        Assert.Equal(["Earlier", "aBcDeFgH12345678"], sent.Select(s => s.Report));
+        Assert.Equal((At(6), At(29)), (sent[1].FromUtc, sent[1].ToUtc));
+        Assert.Equal("https://www.fflogs.com/reports/aBcDeFgH12345678", sent[1].Link);
     }
 }
