@@ -221,15 +221,15 @@ namespace PfPresets
                     : "Not now? Press Next. You can do this later in Battle History.");
 
             float x = box.X + OnbPanelX - OnbPadX;
-            if (setup == ArchonSetup.Ready)
+            bool mac = !fflogs.CanInstall;
+            if (setup == ArchonSetup.Ready && archonPreview == null && fflogs.Installed != true)
             {
-                bool known = archonPreview != null || fflogs.Installed == true, mac = !fflogs.CanInstall;
                 OnbPanel(dl, box, out Vector2 pMin, out Vector2 pMax);
                 Vector2 centre = OnbSnap((pMin + pMax) * 0.5f);
-                dl.AddCircleFilled(centre - new Vector2(0f, 40f), 34f, ImGui.ColorConvertFloat4ToU32(known ? Positive : Raised), 48);
-                OnbIcon(dl, known ? FontAwesomeIcon.Check : mac ? FontAwesomeIcon.Times : FontAwesomeIcon.Search, centre - new Vector2(0f, 40f), White, OnbIconLargePx);
-                FightTextAt(dl, UiCardFont, known ? "Archon is ready" : mac ? "Not available on a Mac" : "Looking for Archon", White, centre + new Vector2(0f, 12f), centred: true);
-                FightTextAt(dl, UiPlainFont, known ? "You are logged in to FFLogs." : mac ? "The plugin can't control Archon there." : string.Empty, Dim, centre + new Vector2(0f, 40f), centred: true);
+                dl.AddCircleFilled(centre - new Vector2(0f, 40f), 34f, ImGui.ColorConvertFloat4ToU32(Raised), 48);
+                OnbIcon(dl, mac ? FontAwesomeIcon.Times : FontAwesomeIcon.Search, centre - new Vector2(0f, 40f), White, OnbIconLargePx);
+                FightTextAt(dl, UiCardFont, mac ? "Not available on a Mac" : "Looking for Archon", White, centre + new Vector2(0f, 12f), centred: true);
+                FightTextAt(dl, UiPlainFont, mac ? "The plugin can't control Archon there." : string.Empty, Dim, centre + new Vector2(0f, 40f), centred: true);
                 return;
             }
             float height = DrawArchonSetup(fflogs, Vector2.Zero, OnbPanelW, draw: false);

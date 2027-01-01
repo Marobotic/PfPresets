@@ -45,11 +45,19 @@ namespace PfPresets
         {
             UploadJob? job = ArchonJobOf(fflogs);
             ArchonSetup setup = ArchonSetupOf(fflogs);
+            var dl = ImGui.GetWindowDrawList();
+            float left = min.X + SetupPad, room = width - SetupPad * 2f, y = min.Y + SetupPad;
+            if (draw)
+            {
+                float height = DrawArchonSetup(fflogs, min, width, draw: false);
+                dl.AddRectFilled(min, min + new Vector2(width, height), ImGui.ColorConvertFloat4ToU32(Field), 24f);
+                dl.AddRect(min, min + new Vector2(width, height), ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.12f)), 24f);
+            }
             if (setup == ArchonSetup.Installing && job != null)
             {
                 if (draw)
-                    DrawJobCard(ImGui.GetWindowDrawList(), fflogs, job, min, width);
-                return JobCardH;
+                    DrawJobCard(dl, fflogs, job, min, width, filled: false);
+                return DrawSetupChecks(dl, fflogs, setup, left, min.Y + JobCardH, draw) - 12f + SetupPad - min.Y;
             }
 
             bool login = setup is ArchonSetup.LogIn or ArchonSetup.LoggingIn, waits = setup == ArchonSetup.LoggingIn;
@@ -58,32 +66,20 @@ namespace PfPresets
                 ArchonSetup.Tools => "Install two small tools",
                 ArchonSetup.LoggingIn => "Waiting for your login",
                 ArchonSetup.LogIn => "Log in to Archon",
+                ArchonSetup.Ready => "Archon is ready",
                 _ => "Archon is required to upload",
             };
             string why = setup switch
             {
-                ArchonSetup.Tools => "On Linux, uploading needs xvfb and xdotool. Archon runs in them.",
-                ArchonSetup.LoggingIn or ArchonSetup.LogIn => "Your logs go to your own FFLogs account, so you log in once. You type your password in Archon, not in PF Analysis.",
-                _ => "Archon is FFLogs' free uploader. Without it, logs can't be uploaded from Battle History.",
+                ArchonSetup.Tools => "On Linux, uploading needs xvfb and xdotool. Install them with your package manager, then come back here.",
+                ArchonSetup.LoggingIn or ArchonSetup.LogIn => "You log in once, in Archon and not in PF Analysis. No FFLogs account yet? Create one, then press the link in FFLogs' email.",
+                ArchonSetup.Ready => "One press on a raid in Battle History uploads it.",
+                _ => "Archon is FFLogs' free uploader. PF Analysis downloads it from FFLogs, about 200 MB, and installs it for you.",
             };
-            string[] steps = setup switch
-            {
-                ArchonSetup.Tools => ["Install xvfb and xdotool with your package manager.", "Come back here for the next step."],
-                ArchonSetup.LoggingIn or ArchonSetup.LogIn => ["No FFLogs account yet? Create one, then press the link in FFLogs' email.", "The Archon window opens. Log in there.", "That's it. You can upload now."],
-                _ => ["Downloads Archon from FFLogs, about 200 MB.", "Installs it for you. Nothing to click.", "Then you log in once, and that's it."],
-            };
-            string error = job is { Step: UploadStep.Failed } ? job.Error : string.Empty;
+            string error = setup != ArchonSetup.Ready && job is { Step: UploadStep.Failed } ? job.Error : string.Empty;
 
-            var dl = ImGui.GetWindowDrawList();
-            float left = min.X + SetupPad, room = width - SetupPad * 2f, y = min.Y + SetupPad;
             if (draw)
             {
-                float height = DrawArchonSetup(fflogs, min, width, draw: false);
-                dl.AddRectFilled(min, min + new Vector2(width, height), ImGui.ColorConvertFloat4ToU32(Field), 24f);
-                dl.AddRect(min, min + new Vector2(width, height), ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 0.12f)), 24f);
-                if (!onboardingActive) // that counts its own steps
-                    using (UiCaptionFont.Push())
-                        dl.AddText(new Vector2(left, y), ImGui.ColorConvertFloat4ToU32(Dim), login ? "Step 2 of 2" : "Step 1 of 2");
                 ImGui.SetCursorScreenPos(new Vector2(min.X + width - 14f - SetupCross, min.Y + 14f));
                 if (!onboardingActive && CardButton("##setupno", FontAwesomeIcon.Times, SetupCross))
                 {
@@ -96,24 +92,14 @@ namespace PfPresets
                 if (!onboardingActive && ImGui.IsItemHovered())
                     PaddedTooltip("Not now");
             }
-            y += onboardingActive ? 0f : 26f;
             if (draw)
                 FightTextAt(dl, UiHeroFont, title, White, new Vector2(left, y));
             y += 38f;
             y = SetupText(dl, why, OnPicture, left, y, room, draw) + 14f;
-            for (int i = 0; i < steps.Length; i++)
-            {
-                if (draw)
-                {
-                    var centre = new Vector2(left + 12f, y + 10f);
-                    dl.AddCircleFilled(centre, 12f, ImGui.ColorConvertFloat4ToU32(RuleStrong), 32);
-                    FightTextAt(dl, UiCaptionFont, $"{i + 1}", White, centre - new Vector2(0f, 8f), centred: true);
-                }
-                y = SetupText(dl, steps[i], White, left + 36f, y, room - 36f, draw) + 12f;
-            }
+            y = DrawSetupChecks(dl, fflogs, setup, left, y, draw);
             if (error.Length > 0)
                 y = SetupText(dl, error, ColorFromHex("#ff6961"), left, y + 2f, room, draw) + 10f;
-            if (setup != ArchonSetup.Tools)
+            if (setup is not (ArchonSetup.Tools or ArchonSetup.Ready))
             {
                 y += 6f;
                 if (draw)
@@ -146,6 +132,33 @@ namespace PfPresets
             else
                 y -= 12f;
             return y + SetupPad - min.Y;
+        }
+
+        /// <summary>What is done, each with its own check mark that comes when it is (Maro, 2027-01-01).</summary>
+        /// <returns>Where the next thing goes.</returns>
+        private float DrawSetupChecks(ImDrawListPtr dl, FfLogs fflogs, ArchonSetup setup, float x, float y, bool draw)
+        {
+            bool ready = setup == ArchonSetup.Ready;
+            bool installed = ready || setup is ArchonSetup.LogIn or ArchonSetup.LoggingIn || setup == ArchonSetup.Tools && fflogs.Installed == true;
+            foreach ((string text, bool done) in new[] { ("Archon installed", installed), ("Archon logged in", ready), ("You're all set!", ready) })
+            {
+                if (draw)
+                {
+                    var centre = new Vector2(x + 12f, y + 10f);
+                    float pop = Motion.Pop(ImGui.GetID($"##check{text}"), done ? 1 : 0);
+                    if (done)
+                    {
+                        int drawn = Motion.Mark(dl);
+                        dl.AddCircleFilled(centre, 12f, ImGui.ColorConvertFloat4ToU32(Positive), 32);
+                        DrawGlyphAtOn(dl, FontAwesomeIcon.Check, centre - new Vector2(7f), 14f, White, UiIconSmall);
+                        Motion.Shape(dl, drawn, centre, pop);
+                    }
+                    else
+                        dl.AddCircle(centre, 11f, ImGui.ColorConvertFloat4ToU32(BorderControl), 32, 2f);
+                }
+                y = SetupText(dl, text, done ? White : Dim, x + 36f, y, float.MaxValue, draw) + 12f;
+            }
+            return y;
         }
 
         /// <returns>Where the next thing goes.</returns>
