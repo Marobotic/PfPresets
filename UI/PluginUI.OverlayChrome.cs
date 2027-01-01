@@ -53,9 +53,8 @@ namespace PfPresets
             }
 
             Vector4 ink = primary || hot ? new Vector4(1, 1, 1, alpha) : PfSlate300 with { W = alpha };
-            int words = Motion.Mark(dl);
             DrawIconLabelCentered(icon, label, bMin, bMax - bMin, ink, 1f, UiIconSmall);
-            Motion.Press(dl, ImGui.GetID(id), drawn, words, min, size, held, leans: primary && enabled);
+            Motion.Press(dl, ImGui.GetID(id), drawn, min, size, held);
             return clicked;
         }
 

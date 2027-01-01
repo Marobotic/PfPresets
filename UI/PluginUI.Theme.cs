@@ -698,12 +698,12 @@ namespace PfPresets
         private const float ButtonPadX = 14f;
 
         /// <summary>A button in the style that is on, which gives when it is pressed. See <see cref="Motion.Press"/>.</summary>
-        private static bool PressButton(string label, Vector2 size, bool leans = false)
+        private static bool PressButton(string label, Vector2 size)
         {
             var dl = ImGui.GetWindowDrawList();
             int drawn = Motion.Mark(dl);
             bool clicked = ImGui.Button(label, size);
-            Motion.Press(dl, ImGui.GetID(label), drawn, drawn, ImGui.GetItemRectMin(), ImGui.GetItemRectSize(), ImGui.IsItemActive(), leans);
+            Motion.Press(dl, ImGui.GetID(label), drawn, ImGui.GetItemRectMin(), ImGui.GetItemRectSize(), ImGui.IsItemActive());
             return clicked;
         }
 
@@ -717,7 +717,7 @@ namespace PfPresets
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Radius.Control);
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,
                 new Vector2(ButtonPadX, ImGui.GetStyle().FramePadding.Y));
-            bool clicked = PressButton(label, size, leans: true);
+            bool clicked = PressButton(label, size);
             ImGui.PopStyleVar();
             ImGui.PopStyleVar();
             ImGui.PopStyleColor(4);

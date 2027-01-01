@@ -1270,16 +1270,11 @@ namespace PfPresets
         /// figure every application that has one of these settles near.</summary>
         private const float DragChipPixelsPerStep = 2f;
 
-        /// <summary>
-        /// The number over the one that is dragged, where the pointer doesn't cover it. It hangs behind the pull, more the faster
-        /// that is, and swings out when it stops.
-        /// </summary>
+        /// <summary>The number over the one that is dragged, where the pointer doesn't cover it.</summary>
         /// <param name="tip">Where it points to.</param>
         private void DrawDragBubble(uint id, string label, Vector2 tip, bool active)
         {
-            var io = ImGui.GetIO();
             float shown = Motion.To(id, 0, active ? 1f : 0f, 480f, 32f, from: 0f);
-            float lean = Motion.To(id, 1, active && !Motion.Reduced ? Math.Clamp(io.MouseDelta.X / MathF.Max(0.001f, io.DeltaTime) * -0.0009f, -0.65f, 0.65f) : 0f, 150f, 11f);
             if (shown < 0.01f)
                 return;
 
@@ -1295,7 +1290,7 @@ namespace PfPresets
                 dl.AddTriangleFilled(tip - new Vector2(6f, 7f), tip - new Vector2(-6f, 7f), tip, fill);
                 dl.AddText(centre - ts * 0.5f, ImGui.ColorConvertFloat4ToU32(Ground), label);
             }
-            Motion.Shape(dl, drawn, tip, 0.5f + 0.5f * shown, shown, turn: lean);
+            Motion.Shape(dl, drawn, tip, 0.5f + 0.5f * shown, shown);
         }
 
         /// <summary>

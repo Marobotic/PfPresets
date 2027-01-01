@@ -370,13 +370,12 @@ namespace PfPresets
             const float icon = FbGlyph, gap = 7f; // w-4, space-x-2
             Vector2 centre = (bMin + bMax) * 0.5f;
             float x = centre.X - (ts.X + gap + icon) * 0.5f;
-            int words = Motion.Mark(dl);
             using (UiBodyFont.Push())
                 dl.AddText(new Vector2(x, centre.Y - ts.Y * 0.5f),
                     ImGui.ColorConvertFloat4ToU32(FbWhite with { W = alpha }), label);
             DrawGlyphAtOn(dl, FontAwesomeIcon.PaperPlane, new Vector2(x + ts.X + gap, centre.Y - icon * 0.5f),
                 icon, FbWhite with { W = alpha }, UiIconSmall);
-            Motion.Press(dl, ImGui.GetID("##FeedbackSend"), drawn, words, min, size, held, leans: !disabled);
+            Motion.Press(dl, ImGui.GetID("##FeedbackSend"), drawn, min, size, held);
 
             if (clicked)
                 SendFeedback();

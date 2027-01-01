@@ -699,10 +699,9 @@ namespace PfPresets
                         ImGui.ColorConvertFloat4ToU32(new Vector4(0, 0, 0, 0.12f * alpha)), Radius.Control + i);
                 Vector4 fill = createHovered && !off ? ColorFromHex("#e2e8f0") : new Vector4(1, 1, 1, 1);
                 dl.AddRectFilled(bMin, bMax, ImGui.ColorConvertFloat4ToU32(fill with { W = alpha }), Radius.Control);
-                int words = Motion.Mark(dl);
                 DrawIconLabelLeft(FontAwesomeIcon.Plus, newLabel, bMin, bMax - bMin,
                     new Vector4(0, 0, 0, alpha), NewPresetPadX, UiIconSmall);
-                Motion.Press(dl, ImGui.GetID("##CreatePreset"), drawn, words, newPos, newSize, createHeld, leans: !off);
+                Motion.Press(dl, ImGui.GetID("##CreatePreset"), drawn, newPos, newSize, createHeld);
             }
             if (createClicked && !off)
             {
@@ -731,7 +730,7 @@ namespace PfPresets
                     Radius.Control, ImDrawFlags.None, 1f);
                 DrawIconLabelLeft(FontAwesomeIcon.FileImport, importLabel, bMin, bMax - bMin,
                     (lit ? new Vector4(1, 1, 1, 1) : PfSlate300) with { W = alpha }, ImportPadX, UiIconSmall);
-                Motion.Press(dl, ImGui.GetID("##ImportPreset"), drawn, drawn, importPos, importSize, importHeld, leans: false);
+                Motion.Press(dl, ImGui.GetID("##ImportPreset"), drawn, importPos, importSize, importHeld);
             }
             if (importClicked && !off)
                 OpenShareImport();
@@ -1206,10 +1205,9 @@ namespace PfPresets
             }
 
             Vector4 label = !canRecruit ? Faint : compWarn ? OnAccent : new Vector4(1, 1, 1, 1);
-            int words = Motion.Mark(dl);
             DrawIconLabelCentered(FontAwesomeIcon.Play, "Apply preset", aMin, aMax - aMin, label,
                 1f, UiIconSmall);
-            Motion.Press(dl, ImGui.GetID($"##apply_{preset.Id}"), drawn, words, applyPos, applySize, applyHeld, leans: canRecruit);
+            Motion.Press(dl, ImGui.GetID($"##apply_{preset.Id}"), drawn, applyPos, applySize, applyHeld);
 
             float sx = left + applyW + smallGap;
 
@@ -1226,7 +1224,7 @@ namespace PfPresets
                 dl.AddRectFilled(bMin, bMax, ImGui.ColorConvertFloat4ToU32(hot ? FbNeutral700 : FbNeutral800), Radius.Control);
                 dl.AddRect(bMin, bMax, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.1f)), Radius.Control, ImDrawFlags.None, 1f);
                 DrawGlyphAtOn(dl, icon, bMin, bMax.X - bMin.X, hot ? new Vector4(1, 1, 1, 1) : PfSlate300, UiIconSmall);
-                Motion.Press(dl, ImGui.GetID(id), drawn, drawn, min, new Vector2(small), held, leans: false);
+                Motion.Press(dl, ImGui.GetID(id), drawn, min, new Vector2(small), held);
                 if (hot)
                 {
                     ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);

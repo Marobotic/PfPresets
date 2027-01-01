@@ -12,7 +12,7 @@ namespace PfPresets
     /// stops all of it.
     ///
     /// What moves is only how a control is drawn: where it can be pressed stays where it was laid out. So the helpers take what
-    /// is drawn already, from <see cref="Mark"/> on, and move, turn, shrink or fade that.
+    /// is drawn already, from <see cref="Mark"/> on, and move, shrink or fade that.
     /// </summary>
     internal static class Motion
     {
@@ -27,7 +27,7 @@ namespace PfPresets
 
         private static bool reduced;
 
-        /// <summary>Dalamud's "Reduce motion" is on: things are where they go at once, and nothing leans or tilts.</summary>
+        /// <summary>Dalamud's "Reduce motion" is on: things are where they go at once.</summary>
         public static bool Reduced => reduced;
 
         /// <summary>1 is as it should be. Set to less by hand, to look at how something moves.</summary>
@@ -105,59 +105,38 @@ namespace PfPresets
         /// <summary>From here on. What is drawn after it is what the others here change.</summary>
         public static int Mark(ImDrawListPtr dl) => dl.VtxBuffer.Size;
 
-        /// <param name="turn">In radians, clockwise.</param>
-        public static unsafe void Shape(ImDrawListPtr dl, int from, Vector2 pivot, float scale = 1f, float alpha = 1f, Vector2 move = default, float turn = 0f)
+        public static unsafe void Shape(ImDrawListPtr dl, int from, Vector2 pivot, float scale = 1f, float alpha = 1f, Vector2 move = default)
         {
-            if (scale == 1f && alpha >= 1f && move == default && turn == 0f)
+            if (scale == 1f && alpha >= 1f && move == default)
                 return;
 
             // What is drawn is in the screen's pixels already.
             pivot = UiScale.P(pivot);
             move = UiScale.P(move);
             alpha = Math.Clamp(alpha, 0f, 1f);
-            float cos = MathF.Cos(turn) * scale, sin = MathF.Sin(turn) * scale;
             var all = dl.VtxBuffer;
             var data = (ImDrawVert*)all.Data;
             for (int i = from; i < all.Size; i++)
             {
-                Vector2 at = data[i].Pos - pivot;
-                data[i].Pos = pivot + move + new Vector2(at.X * cos - at.Y * sin, at.X * sin + at.Y * cos);
+                data[i].Pos = pivot + move + (data[i].Pos - pivot) * scale;
                 uint colour = data[i].Col;
                 data[i].Col = (colour & 0x00FFFFFF) | ((uint)((colour >> 24) * alpha) << 24);
             }
         }
 
-        private static (Vector2 Pivot, float Scale, Vector2 Move) pressed;
+        private static (Vector2 Pivot, float Scale) pressed;
 
-        /// <summary>
-        /// A button under the finger: it gives a little. One that <paramref name="leans"/> also comes towards the pointer, its
-        /// words a bit further than itself. That is for the one thing to press on a page, not for all.
-        /// </summary>
-        /// <param name="words">Where its label begins, see <see cref="Mark"/>.</param>
-        public static void Press(ImDrawListPtr dl, uint id, int from, int words, Vector2 min, Vector2 size, bool down, bool leans)
+        /// <summary>A button under the finger: it gives a little. It never moves towards the pointer.</summary>
+        public static void Press(ImDrawListPtr dl, uint id, int from, Vector2 min, Vector2 size, bool down)
         {
             float press = To(id, 104, down ? 1f : 0f, 900f, 42f);
-            Vector2 centre = min + size * 0.5f, move = default;
-            if (leans && !reduced)
-            {
-                const float reach = 22f;
-                Vector2 half = size * 0.5f + new Vector2(reach), off = ImGui.GetMousePos() - centre, want = default;
-                if (MathF.Abs(off.X) < half.X && MathF.Abs(off.Y) < half.Y && ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem))
-                    want = off / half * new Vector2(5f, 4f);
-                // It comes to rest on whole pixels of the screen, and so does the half that its words go further, or they would be
-                // soft for as long as the pointer is there.
-                want = new Vector2(MathF.Round(want.X * UiScale.S * 0.5f), MathF.Round(want.Y * UiScale.S * 0.5f)) * 2f / UiScale.S;
-                move = new Vector2(To(id, 105, want.X, 260f, 19f, rest: 0.05f), To(id, 106, want.Y, 260f, 19f, rest: 0.05f));
-            }
             float scale = press == 0f || reduced ? 1f : 1f - press * MathF.Min(0.035f, 6f / MathF.Max(1f, size.X));
-            pressed = (centre, scale, move);
-            Shape(dl, from, centre, scale, move: move);
-            if (words > from)
-                Shape(dl, words, centre, move: move * 0.5f);
+            pressed = (min + size * 0.5f, scale);
+            Follow(dl, from);
         }
 
         /// <summary>For what is drawn onto the button of the last <see cref="Press"/>.</summary>
-        public static void Follow(ImDrawListPtr dl, int from) => Shape(dl, from, pressed.Pivot, pressed.Scale, move: pressed.Move);
+        public static void Follow(ImDrawListPtr dl, int from) => Shape(dl, from, pressed.Pivot, pressed.Scale);
 
         // ── While it loads ────────────────────────────────────────
 

@@ -727,13 +727,12 @@ namespace PfPresets
             if (glass)
                 dl.AddRect(at, at + size, ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.1f)), Radius.Pill, ImDrawFlags.None, 1f);
 
-            int words = Motion.Mark(dl);
             using (OnbBodyBold.Push())
             {
                 Vector2 ts = ImGui.CalcTextSize(shown);
                 OnbText(dl, at + (size - ts) * 0.5f, glass && hot ? new Vector4(1, 1, 1, 1) : ink, shown);
             }
-            Motion.Press(dl, ImGui.GetID(marker >= 0 ? label.Substring(marker) : $"##{label}"), drawn, words, at, size, held, leans: !glass);
+            Motion.Press(dl, ImGui.GetID(marker >= 0 ? label.Substring(marker) : $"##{label}"), drawn, at, size, held);
 
             return clicked;
         }

@@ -928,7 +928,7 @@ namespace PfPresets
             int drawn = Motion.Mark(dl);
             dl.AddCircleFilled(min + new Vector2(size * 0.5f), size * 0.5f, ImGui.ColorConvertFloat4ToU32(hot ? Raised : new Vector4(0f, 0f, 0f, 0.63f)), 40);
             DrawGlyphAtOn(dl, icon, min + new Vector2(size * 0.3f), size * 0.4f, White, UiIconSmall);
-            Motion.Press(dl, ImGui.GetID(id), drawn, drawn, min, new Vector2(size), held, leans: false);
+            Motion.Press(dl, ImGui.GetID(id), drawn, min, new Vector2(size), held);
             return pressed;
         }
 
@@ -947,7 +947,6 @@ namespace PfPresets
             Vector4 fill = primary ? (hot ? AccentHover : Accent) : hot ? BorderControl : RuleStrong;
             dl.AddRectFilled(min, min + size, ImGui.ColorConvertFloat4ToU32(fill with { W = alpha }), 14f);
 
-            int words = Motion.Mark(dl);
             const float glyph = 16f, gap = 9f;
             using (UiHeadingFont.Push())
             {
@@ -960,7 +959,7 @@ namespace PfPresets
                 }
                 dl.AddText(new Vector2(x, min.Y + (size.Y - ts.Y) * 0.5f), ImGui.ColorConvertFloat4ToU32(White with { W = alpha }), label);
             }
-            Motion.Press(dl, ImGui.GetID(id), drawn, words, min, size, held, leans: primary && enabled);
+            Motion.Press(dl, ImGui.GetID(id), drawn, min, size, held);
             return pressed;
         }
 
