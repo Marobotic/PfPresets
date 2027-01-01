@@ -71,176 +71,52 @@ namespace PfPresets
         //  WELCOME
         // ══════════════════════════════════════════════════════════
 
-        /// <summary>
-        /// The fork, and the only page with no rail under it.
-        ///
-        /// Two doors, and the recommended one is ringed because it is the one to take if you have
-        /// no opinion yet - which on a first launch is everybody. Neither is a dismissal: both lead
-        /// to the same tour, so nobody is punished with ignorance for not wanting to answer
-        /// questions first.
-        /// </summary>
+        private const string OnbWelcomeLead = "Presets, listing automation, clears, and your raids with grades. The setup takes two minutes.";
+        private const string OnbWelcomeSkip = "If you skip, you only get presets. Everything else is turned off, and you can turn it on in Settings.";
+
+        /// <summary>Start the setup, or skip it: the only page with no rail under it.</summary>
         private void DrawOnbWelcome(ImDrawListPtr dl, Vector2 box)
         {
             float left = MathF.Round(box.X + (OnbContentW - OnbNarrowW) * 0.5f);
-
-            const string recommendedLine =
-                "Landscape, purple, notifications on. You only pick your damage meter, then a quick tour.";
-            const string customLine =
-                "Pick your window, colour and notifications first, then the same tour.";
+            string[] paragraphs = SkipLeavesPresets ? new[] { OnbWelcomeLead, OnbWelcomeSkip } : new[] { OnbWelcomeLead };
 
             // Measured before anything is drawn so the whole column can be centred vertically. A
             // headline pinned to the top of a 421px box with two hundred pixels of air under it
             // reads as a page that failed to load the rest of itself.
-            float cardOneH = OnbPathCardHeight(recommendedLine);
-            float cardTwoH = OnbPathCardHeight(customLine);
-
-            float titleLh, titleH, leadLh;
+            const float buttonH = 42f, between = 12f;
+            float titleLh, leadLh, leadH = 0f;
             using (OnbDisplay.Push())
-            {
                 titleLh = ImGui.GetTextLineHeight() * 1.1f;
-                titleH = titleLh * 2f;
-            }
-
-            float leadH;
             using (OnbLead.Push())
             {
                 leadLh = ImGui.GetTextLineHeight() * 1.5f;
-                leadH = OnbWrap(
-                    "Presets, listing automation, clears, and your raids with grades. Two minutes to "
-                    + "set up, or none at all.", OnbNarrowW).Count * leadLh;
+                foreach (string text in paragraphs)
+                    leadH += OnbWrap(text, OnbNarrowW).Count * leadLh + between;
             }
 
-            float total = titleH + 14f + leadH + 30f + cardOneH + 10f + cardTwoH;
+            float total = titleLh * 2f + 14f + leadH + 18f + buttonH;
             float y = box.Y + Math.Max(0f, (OnbContentH - total) * 0.5f);
 
             using (OnbDisplay.Push())
             {
-                uint ink = ImGui.ColorConvertFloat4ToU32(Ink);
-                OnbText(dl, new Vector2(left, y), ink, "Welcome to Party");
-                OnbText(dl, new Vector2(left, y + titleLh), ink, "Finder Analysis");
+                OnbText(dl, new Vector2(left, y), Ink, "Welcome to Party");
+                OnbText(dl, new Vector2(left, y + titleLh), Ink, "Finder Analysis");
             }
 
-            y += titleH + 14f;
+            y += titleLh * 2f + 14f;
 
             using (OnbLead.Push())
-            {
-                y += OnbWrapped(dl,
-                    "Presets, listing automation, clears, and your raids with grades. Two minutes to "
-                    + "set up, or none at all.",
-                    new Vector2(left, y), OnbNarrowW, Dim, leadLh);
-            }
+                foreach (string text in paragraphs)
+                    y += OnbWrapped(dl, text, new Vector2(left, y), OnbNarrowW, Dim, leadLh) + between;
 
-            y += 30f;
+            y += 18f;
 
-            if (OnbPathCard(dl, new Vector2(left, y), cardOneH, FontAwesomeIcon.Check,
-                    "Use recommended settings", recommendedLine, ringed: true,
-                    "##OnbPathRecommended"))
-                ApplyOnboardingRecommended();
-
-            y += cardOneH + 10f;
-
-            if (OnbPathCard(dl, new Vector2(left, y), cardTwoH, FontAwesomeIcon.Cog,
-                    "Customise your experience", customLine, ringed: false, "##OnbPathCustom"))
-            {
-                onboardingRecommended = false;
+            Vector2 at = new Vector2(left, y) - ImGui.GetWindowPos();
+            float startW = MathF.Round(OnbPillWidth("Start setup")), skipW = MathF.Round(OnbPillWidth("Skip"));
+            if (OnbPill("Start setup##OnbStart", at, new Vector2(startW, buttonH), Accent, AccentHover, OnAccent))
                 GoToOnboardingStep(OnboardingSequence[0]);
-            }
-        }
-
-        /// <summary>The width a path card's sentence wraps into. One expression, used by the measure
-        /// and the draw so the two cannot disagree.</summary>
-        private const float OnbPathTextW = OnbNarrowW - 18f * 2f - 36f - 14f - 16f - 8f;
-
-        private float OnbPathCardHeight(string body)
-        {
-            float titleH, bodyH;
-
-            using (OnbCard.Push())
-                titleH = ImGui.GetTextLineHeight();
-
-            using (OnbSmall.Push())
-                bodyH = OnbWrap(body, OnbPathTextW).Count * ImGui.GetTextLineHeight() * 1.4f;
-
-            return Math.Max(36f, titleH + 2f + bodyH) + 16f * 2f;
-        }
-
-        private bool OnbPathCard(ImDrawListPtr dl, Vector2 at, float height, FontAwesomeIcon icon,
-            string title, string body, bool ringed, string id)
-        {
-            var size = new Vector2(OnbNarrowW, MathF.Round(height));
-            at = OnbSnap(at);
-            bool clicked = OnbHit(id, at, size, out bool hot);
-            Vector2 max = at + size;
-
-            dl.AddRectFilled(at, max,
-                ImGui.ColorConvertFloat4ToU32(hot ? ColorFromHex("#18181b") : Panel), 14f);
-
-            // The recommended card carries a soft accent halo as well as its border. Two rings
-            // rather than one because a 1.5px outline in the accent, on a near-black card, at the
-            // distance a window is actually looked at, is not a signal - it is a hairline.
-            if (ringed)
-            {
-                dl.AddRect(at - new Vector2(3f, 3f), max + new Vector2(3f, 3f),
-                    ImGui.ColorConvertFloat4ToU32(AccentAlpha(0.18f)), 17f, ImDrawFlags.None, 3f);
-                dl.AddRect(at, max, ImGui.ColorConvertFloat4ToU32(Accent), 14f, ImDrawFlags.None,
-                    1.5f);
-            }
-            else
-            {
-                dl.AddRect(at, max, ImGui.ColorConvertFloat4ToU32(hot ? BorderControl : RuleHair),
-                    14f, ImDrawFlags.None, 1.5f);
-            }
-
-            var tile = OnbSnap(new Vector2(at.X + 18f, at.Y + (height - 36f) * 0.5f));
-            dl.AddRectFilled(tile, tile + new Vector2(36f, 36f),
-                ImGui.ColorConvertFloat4ToU32(ringed ? Accent : Raised), 11f);
-            OnbIcon(dl, icon, tile + new Vector2(18f, 18f), ringed ? OnAccent : Ink,
-                OnbIconMidPx);
-
-            float textX = at.X + 18f + 36f + 14f;
-            float y = at.Y + 16f;
-
-            using (OnbCard.Push())
-            {
-                OnbText(dl, new Vector2(textX, y), Ink, title);
-                y += ImGui.GetTextLineHeight() + 2f;
-            }
-
-            using (OnbSmall.Push())
-                OnbWrapped(dl, body, new Vector2(textX, y), OnbPathTextW, Dim,
-                    ImGui.GetTextLineHeight() * 1.4f);
-
-            OnbIcon(dl, FontAwesomeIcon.ChevronRight,
-                new Vector2(max.X - 18f - 8f, at.Y + height * 0.5f), ringed ? Accent : Faint);
-
-            return clicked;
-        }
-
-        /// <summary>
-        /// Takes the defaults and jumps to the tour.
-        ///
-        /// It writes them rather than assuming them. A config edited by hand, or carried over from
-        /// an install that chose otherwise, would leave "recommended" meaning "whatever you already
-        /// had" - and the summary at the end would then say something this button did not do.
-        ///
-        /// THE ANNOUNCEMENT FACE IS NOT RESET. Jupiter is the plugin's own considered default and
-        /// the reason is written out in Configuration.cs; the three things this button is named
-        /// after are the three it touches.
-        /// </summary>
-        private void ApplyOnboardingRecommended()
-        {
-            config.Device = DeviceLayout.Landscape;
-            config.AccentColorHex = DefaultAccentHex;
-#if PFP_RATINGS
-            config.ClearAnnouncementsEnabled = true;
-            config.ClearAnnouncementClickThrough = false;
-            config.BattleHistory = true;
-            Meter?.Apply();
-#endif
-            config.Save();
-
-            onboardingRecommended = true;
-            GoToOnboardingStep(OnboardingSequence[0]);
+            if (OnbPill("Skip##OnbSkipAll", at + new Vector2(startW + 10f, 0f), new Vector2(skipW, buttonH), FbNeutral800, FbNeutral700, PfSlate300, glass: true))
+                SkipOnboarding();
         }
 
         // ══════════════════════════════════════════════════════════
@@ -1745,10 +1621,10 @@ namespace PfPresets
         {
             float left = MathF.Round(box.X + (OnbContentW - OnbNarrowW) * 0.5f);
 
-            string title = onboardingRecommended ? "Recommended settings applied" : "You're set";
-            string body = onboardingRecommended
-                ? "The defaults are in place. Settings has all of it if you want to change "
-                  + "anything - window, colour, announcements."
+            string title = OnlyPresetsLeft ? "Presets only" : "You're set";
+            string body = OnlyPresetsLeft
+                ? "You skipped the setup, so everything but presets is off. You can turn on what you "
+                  + "want in Settings, or press Back to go on with the setup."
                 : "Settings has the rest: announcement duration and placement, broadcasting your "
                   + "own clears, and everything the tour skipped.";
 
@@ -1815,7 +1691,8 @@ namespace PfPresets
             rowY += summaryRowH;
 
 #if PFP_RATINGS
-            string notif = !config.ClearAnnouncementsEnabled
+            bool off = OnlyPresetsLeft;
+            string notif = off || !config.ClearAnnouncementsEnabled
                 ? "Off"
                 : config.ClearAnnouncementClickThrough ? "On - click-through" : "On";
 
@@ -1824,15 +1701,15 @@ namespace PfPresets
             rowY += summaryRowH;
 
             OnbSummaryRule(dl, left, rowY);
-            OnbSummaryRow(dl, left, rowY, "Damage meter", MeterChoices[(int)(onbPreview != null ? onbPreviewMeter : config.MeterChoice)], swatch: false);
+            OnbSummaryRow(dl, left, rowY, "Damage meter", off ? "Off" : MeterChoices[(int)(onbPreview != null ? onbPreviewMeter : config.MeterChoice)], swatch: false);
             rowY += summaryRowH;
 
             OnbSummaryRule(dl, left, rowY);
-            OnbSummaryRow(dl, left, rowY, "Extreme Clipping", OnbClipOn ? "On" : "Off", swatch: false);
+            OnbSummaryRow(dl, left, rowY, "Extreme Clipping", !off && OnbClipOn ? "On" : "Off", swatch: false);
             rowY += summaryRowH;
 
             OnbSummaryRule(dl, left, rowY);
-            OnbSummaryRow(dl, left, rowY, "Uploads to FFLogs", (Fights == null ? null : (NativeMeter.Logs.ArchonSetup?)ArchonSetupOf(Fights.FfLogs)) switch
+            OnbSummaryRow(dl, left, rowY, off ? "Battle History and uploads" : "Uploads to FFLogs", off ? "Off" : (Fights == null ? null : (NativeMeter.Logs.ArchonSetup?)ArchonSetupOf(Fights.FfLogs)) switch
             {
                 NativeMeter.Logs.ArchonSetup.Ready => "Ready",
                 NativeMeter.Logs.ArchonSetup.Installing => "Archon is being installed",

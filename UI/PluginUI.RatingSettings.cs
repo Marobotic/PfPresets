@@ -616,6 +616,16 @@ namespace PfPresets
             if (!leaving && !joining)
                 return;
 
+            // The server was never told that this one was off, see CommunityOffBySkip. A character that left for
+            // real, on this computer or another, is found by the same read as at login.
+            if (joining && config.CommunityOffBySkip)
+            {
+                config.CommunityOffBySkip = false;
+                config.Save();
+                service?.SyncOptOutSetting();
+                return;
+            }
+
             if (service == null)
                 return;
 
@@ -841,6 +851,8 @@ namespace PfPresets
                 note = "Set to Basic because this character had left the community. Set it back "
                     + "to Full to take part again.";
             }
+            else if (note.Length == 0 && config.CommunityOffBySkip && !config.CommunityEnabled)
+                note = "Off because you skipped the setup. Set it to Full for profiles and clears.";
 
             var stops = AnalyticsModeInfo.Labels;
             int mode = AnalyticsModeInfo.IndexOf(config.AnalyticsMode);

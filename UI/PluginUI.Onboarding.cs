@@ -7,8 +7,8 @@ using Dalamud.Interface.ManagedFontAtlas;
 namespace PfPresets
 {
     /// <summary>
-    /// First run: a sheet of its own that asks the three questions worth asking and then shows what
-    /// the plugin does.
+    /// First run: a sheet of its own that asks the questions worth asking and then shows what the
+    /// plugin does.
     ///
     /// IT IS NOT A WINDOW INSIDE THE PLUGIN. The run that came before this was drawn on top of the
     /// preset list, which meant the first thing a new install showed was a guide over a surface the
@@ -23,9 +23,9 @@ namespace PfPresets
     /// discovered. Three of the steps here are the real controls, applied as they are pressed, and
     /// the summary at the end says what they came out as.
     ///
-    /// TWO PATHS. "Recommended" takes the defaults and skips straight to the tour; "Customise"
-    /// walks the three setup steps first and joins the same tour. Nobody is made to answer
-    /// questions to get to the thing they installed.
+    /// ONE PATH, AND A WAY PAST IT. Everybody walks the same steps, or presses Skip and gets the
+    /// presets with everything else turned off (Maro, 2027-01-01). There are no "recommended
+    /// settings" to take without having seen them. See PluginUI.Onboarding.Skip.cs.
     ///
     /// Every figure is drawn on the draw list rather than shipped as an image: sharp at any UI
     /// scale, themed for free, and no assets added to the plugin.
@@ -53,7 +53,7 @@ namespace PfPresets
         /// <see cref="OnboardingSequence"/>.</summary>
         private enum OnbStep
         {
-            /// <summary>The fork: recommended, or customise. Outside the numbered run.</summary>
+            /// <summary>Start the setup, or skip it. Outside the numbered run.</summary>
             Welcome = 0,
 
             Window = 1,
@@ -79,11 +79,7 @@ namespace PfPresets
         private bool onboardingActive;
         private OnbStep onboardingStep;
 
-        /// <summary>Which path is being walked. Decided on the welcome page and never again -
-        /// pressing Back from the first tour step returns to the fork, which resets it.</summary>
-        private bool onboardingRecommended;
-
-        /// <summary>Only the steps that are new, for who has been through the rest: no fork, and nothing of theirs is reset.</summary>
+        /// <summary>Only the steps that are new, for who has been through the rest: no welcome.</summary>
         private bool onboardingNews;
 
         /// <summary>Who was only shown what is new ends there, and not in Settings.</summary>
@@ -213,18 +209,12 @@ namespace PfPresets
         // ══════════════════════════════════════════════════════════
 
         /// <summary>
-        /// Which steps this run walks, in order. The welcome is not in it - it is the fork that
-        /// chooses between the two.
+        /// Which steps this run walks, in order. The welcome is not in it.
         ///
-        /// The three setup steps are the difference between the paths. The tour is the same either
-        /// way, so somebody who took the defaults still learns what they got.
-        ///
-        /// A build compiled without ratings drops the four steps that describe features it does not
-        /// have, rather than showing four pages nobody can act on.
+        /// A build compiled without ratings drops the steps that describe features it does not
+        /// have, rather than showing pages nobody can act on.
         /// </summary>
-        private OnbStep[] OnboardingSequence => onboardingNews ? OnboardingNew : onboardingRecommended
-            ? OnboardingTour
-            : OnboardingSetup;
+        private OnbStep[] OnboardingSequence => onboardingNews ? OnboardingNew : OnboardingSetup;
 
         private static readonly OnbStep[] OnboardingSetup =
 #if PFP_RATINGS
@@ -235,18 +225,6 @@ namespace PfPresets
 #else
         {
             OnbStep.Window, OnbStep.Colour, OnbStep.Preset, OnbStep.Done,
-        };
-#endif
-
-        private static readonly OnbStep[] OnboardingTour =
-#if PFP_RATINGS
-        {
-            OnbStep.Battles, OnbStep.Grades, OnbStep.Meter, OnbStep.Clipping, OnbStep.Holmgang, OnbStep.Archon,
-            OnbStep.Profile, OnbStep.Clears, OnbStep.Preset, OnbStep.Done,
-        };
-#else
-        {
-            OnbStep.Preset, OnbStep.Done,
         };
 #endif
 
@@ -288,9 +266,9 @@ namespace PfPresets
 
             onboardingNews = onlyNew;
             onboardingStep = onlyNew ? OnboardingNew[0] : OnbStep.Welcome;
-            onboardingRecommended = false;
             onboardingAnim = 0f;
             onboardingActive = true;
+            BeginOnboardingSkip();
 #if PFP_RATINGS
             onbMeterPicked = false;
             LookForLagTools();
@@ -306,7 +284,7 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// Ends the run and hands over to the plugin, opened on Settings.
+        /// Ends the run and hands over to the plugin, opened on Settings. Who skipped gets the presets.
         ///
         /// SETTINGS, not the preset list. The last thing the summary says is where all of this
         /// lives, and landing on the page it just named is the difference between being told and
@@ -316,12 +294,14 @@ namespace PfPresets
         {
             onboardingActive = false;
 
+            bool presetsOnly = OnlyPresetsLeft;
+            ApplyOnboardingSkip();
             config.OnboardingSeenVersion = OnboardingVersion;
             config.Save();
 
 #if PFP_RATINGS
             EndPreview();
-            activeTab = EndsInBattles ? MainTab.Fights : MainTab.Settings;
+            activeTab = presetsOnly ? MainTab.Presets : EndsInBattles ? MainTab.Fights : MainTab.Settings;
 #endif
             isMainWindowVisible = true;
         }
@@ -335,12 +315,18 @@ namespace PfPresets
         /// <summary>
         /// Moves along the current path.
         ///
-        /// Back off the first step of a path returns to the fork rather than stopping dead, and the
-        /// fork resets the path - which is what makes "I picked the wrong one" recoverable without a
-        /// second control saying so.
+        /// Back off the first step returns to the welcome. Back after Skip returns to where it was
+        /// pressed, and nothing has been turned off yet.
         /// </summary>
         private void StepOnboarding(int delta)
         {
+            if (delta < 0 && onboardingSkippedAt is { } from)
+            {
+                onboardingSkippedAt = null;
+                GoToOnboardingStep(from);
+                return;
+            }
+
             var seq = OnboardingSequence;
             int at = Array.IndexOf(seq, onboardingStep);
 
@@ -356,7 +342,6 @@ namespace PfPresets
             {
                 if (onboardingNews)
                     return;
-                onboardingRecommended = false;
                 GoToOnboardingStep(OnbStep.Welcome);
                 return;
             }
@@ -551,11 +536,11 @@ namespace PfPresets
         }
 
         /// <summary>
-        /// Skip: a white pill in the top corner, and the only white thing in the sheet.
+        /// Skip: a pill in the top corner of every step. The welcome has its own, beside the button
+        /// that starts the setup.
         ///
-        /// It goes to the summary rather than closing, so the run always ends the same way - the
-        /// settings that are in force get said out loud even to somebody who skipped past choosing
-        /// them, and there is exactly one place the plugin is handed over.
+        /// It goes to the summary rather than closing, so the run always ends the same way, what is
+        /// off gets said out loud, and a press by accident can be taken back from there.
         /// </summary>
         private void DrawOnboardingSkip(Vector2 o, ImDrawListPtr dl)
         {
@@ -571,7 +556,9 @@ namespace PfPresets
             bool hot = ImGui.IsItemHovered();
 
             if (ImGui.IsItemClicked())
-                GoToOnboardingStep(OnbStep.Done);
+                SkipOnboarding();
+            if (hot && SkipLeavesPresets)
+                PaddedTooltip("Presets only. Everything else is turned off.");
 
             // The redesign's secondary button: neutral grey, a faint border, slate text going white.
             if (hot)
@@ -591,8 +578,7 @@ namespace PfPresets
         /// The rail on the left, Back and Next on the right.
         ///
         /// Progress as a segmented rail rather than dots: it shows how far along you are and how
-        /// much is left in the same object, which dots only manage by being counted. The rail is
-        /// the length of the path being walked, so the recommended path is visibly the shorter one.
+        /// much is left in the same object, which dots only manage by being counted.
         /// </summary>
         private void DrawOnboardingFooter(Vector2 o, ImDrawListPtr dl)
         {
@@ -617,7 +603,7 @@ namespace PfPresets
 
             bool last = onboardingStep == OnbStep.Done;
             bool asks = onboardingStep == OnbStep.Holmgang;
-            string nextLabel = asks ? "Accept" : !last ? "Next" : EndsInBattles ? "Open Battle History" : "Open Settings";
+            string nextLabel = asks ? "Accept" : !last ? "Next" : OnlyPresetsLeft ? "Open presets" : EndsInBattles ? "Open Battle History" : "Open Settings";
 
             const float btnH = 38f;
             float nextW = MathF.Round(OnbPillWidth(nextLabel));

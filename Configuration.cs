@@ -510,6 +510,14 @@ namespace PfPresets
         public bool StatsLoweredByServer { get; set; }
 
         /// <summary>
+        /// The stats setting is at Basic because the setup was skipped, which leaves only the presets.
+        ///
+        /// That is about this install and not about the character, so the server is never told: their profile and clears stay
+        /// as others see them. Setting it back to Full asks the server nothing either, and ends this.
+        /// </summary>
+        public bool CommunityOffBySkip { get; set; }
+
+        /// <summary>
         /// The poll whose Vote tab has actually been opened, by slug. Empty until one has been.
         ///
         /// A slug rather than a flag, so the next poll marks the tab by itself: a boolean would have

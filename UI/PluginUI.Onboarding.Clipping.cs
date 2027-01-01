@@ -272,7 +272,8 @@ namespace PfPresets
         private void DrawOnbGrades(ImDrawListPtr dl, Vector2 box)
         {
             OnbIntro(dl, box, "Your new profile",
-                "You're now graded for each content you do based on casting uptime, as well as total performance!");
+                "Each kind of content now has a grade. " + OnbGradeIs,
+                "The lowest uptime for each grade: S+ 100%, S 99%, A+ 95%, A 90%, B 80%, C 70%, D 60%.");
 
             OnbPanel(dl, box, out Vector2 pMin, out _);
             if (Fights == null)

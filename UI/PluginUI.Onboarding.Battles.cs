@@ -10,7 +10,6 @@ namespace PfPresets
 {
     /// <summary>
     /// The steps about fights: what Battle History is, which damage meter the player uses, and getting Archon ready.
-    /// Everybody sees them, also who takes the recommended settings: nobody else can answer the second one.
     /// </summary>
     public partial class PluginUI
     {
@@ -45,11 +44,15 @@ namespace PfPresets
         // Two raids that are in the game's own sheets, so their pictures and names come in the player's language.
         private const uint OnbSavage = 1232, OnbAlliance = 1248;
 
+        /// <summary>What a grade is and isn't, in the steps that show one. What it says is Maro's (2027-01-01).</summary>
+        private const string OnbGradeIs = "It's only another way to say your casting uptime. It doesn't measure or account for anything else.";
+
         private void DrawOnbBattles(ImDrawListPtr dl, Vector2 box)
         {
             float y = OnbIntro(dl, box, "Your raids, pull by pull",
                 "Battle History lists every raid you do. Open one to see each pull, how far the boss got, and who was there.",
-                "Every pull has a grade and a list of what went wrong in it.");
+                "Each pull also has a grade. " + OnbGradeIs,
+                "You also get a list of what went wrong in the pull.");
             OnbNote(dl, box.X, y, "Battle History is on, and has a tab of its own.");
 
             OnbPanel(dl, box, out Vector2 pMin, out _);
@@ -209,12 +212,13 @@ namespace PfPresets
             ArchonSetup setup = ArchonSetupOf(fflogs);
 
             float y = OnbIntro(dl, box, "Upload to FFLogs",
-                "Archon is FFLogs' own uploader. PF Analysis installs Archon for you, and you log in once.",
-                "After that, one press on a raid uploads it.");
+                "This step is optional, but you can't upload logs without it.",
+                "The only way to upload logs is with Archon. We don't own or develop Archon, and we aren't endorsed by them.",
+                "PF Analysis has a little helper that talks to the Archon app on your PC and automates the upload. You only need this step if you want to upload logs with PF Analysis.");
             if (setup != ArchonSetup.Ready)
                 OnbNote(dl, box.X, y, setup == ArchonSetup.Installing
                     ? "You can press Next. The download goes on."
-                    : "Not now? Press Next. You can do this later in Battle History.");
+                    : "You can also do this later in Battle History.");
 
             float x = box.X + OnbPanelX - OnbPadX;
             if (setup == ArchonSetup.Ready)

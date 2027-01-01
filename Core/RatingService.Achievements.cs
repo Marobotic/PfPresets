@@ -844,7 +844,7 @@ namespace PfPresets
                         return;
                     }
 
-                    if (serverHasThemOut || config.StatsLoweredByServer)
+                    if (serverHasThemOut || config.StatsLoweredByServer || config.CommunityOffBySkip)
                         return;
 
                     log.Debug("[Ratings] Usage stats are below Full and the server still shows this character; opting them out.");
