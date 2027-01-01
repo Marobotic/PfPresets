@@ -6,6 +6,10 @@
         <Use_DalamudPackager>false</Use_DalamudPackager>
         <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
     </PropertyGroup>
+    <!-- See PfPresets.csproj. -->
+    <PropertyGroup Condition="'$(PfpDebug)' == 'true'">
+        <DefineConstants>$(DefineConstants);PFP_DEBUG</DefineConstants>
+    </PropertyGroup>
 
     <ItemGroup>
         <!-- What every job has to do, for the analysis of a pull. -->

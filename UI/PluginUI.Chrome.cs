@@ -180,12 +180,15 @@ namespace PfPresets
         /// handle; the UI has no business holding one for anything else.</summary>
         internal Action<string>? DiagnosticSink { get; set; }
 
+        [System.Diagnostics.Conditional("PFP_DEBUG")]
         private void ReportChromeDiagnostic(string what)
         {
+#if PFP_DEBUG
             if (!ChromeDiagnosticRequested)
                 return;
 
             DiagnosticSink?.Invoke($"[PF Analysis debug] {what}");
+#endif
         }
 
         // ══════════════════════════════════════════════════════════

@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0.2
+
+- The setup has a Skip button. Skip leaves only presets on, and everything else is turned off.
+- The setup says what a grade is: another way to say your casting uptime, and nothing else.
+- The Archon step says what Archon is for, and shows a check mark for each part that is done.
+- Buttons no longer move towards the pointer.
+
 ## 5.0.1
 
 - The setup opens once more for everybody and shows what is new. It waits until you are out of a duty.

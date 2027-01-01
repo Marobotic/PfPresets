@@ -111,6 +111,7 @@ namespace PfPresets
         /// <summary>What was pretended to be found: see <see cref="LagTools"/>.</summary>
         private (bool NoClippy, bool Alexander) onbPreviewTools;
 
+#if PFP_DEBUG
         /// <summary>The whole run, as for a new player. Nothing of theirs is here but what is named.</summary>
         internal string PreviewOnboarding(string found)
         {
@@ -130,6 +131,8 @@ namespace PfPresets
             (isMainWindowVisible, activeTab, fightOpen) = (true, MainTab.Fights, null);
             return archonPreview != null ? "Battle History now looks as it does without Archon. The same command again ends that." : "Battle History shows your own Archon again.";
         }
+
+#endif
 
         private void EndPreview()
         {

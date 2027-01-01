@@ -1185,7 +1185,7 @@ namespace PfPresets
                     if (dutyId == 0
                         && (DutyDataHelper.IsDeepDungeonRowId(duty.RowId) || DutyDataHelper.IsTreasureMapRowId(duty.RowId))
                         && !DutyDataHelper.IsCategoryWideEntry(duty.RowId))
-                        pluginLog.Warning($"No measured duty id for '{duty.Name}'. Select it in the game's own Recruitment Criteria window and run \"/pfpdebug criteria\" to read it back.");
+                        pluginLog.Warning($"No measured duty id for '{duty.Name}'."); // a debug build reads it back: "/pfpdebug criteria"
                 }
                 else
                 {

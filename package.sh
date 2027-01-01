@@ -75,6 +75,11 @@ missing = [n for n in ("panels/hello", "panels", "panels/act", "achievements/fee
 leaked = [n for n in ("admin/", "moderat", "enrol", "leaderboard", "##modrows", "##auditrows",
                       "MODERATION", "held vote", "Unban") if present(n)]
 
+debug = [n for n in ("pfpdebug", "PF Analysis debug", "PF Analysis Debug", "PreviewOnboarding") if present(n)]
+if debug:
+    print("!! this is a debug build (-p:PfpDebug=true), players don't get that: " + ", ".join(debug), file=sys.stderr)
+    raise SystemExit(1)
+
 if leaked:
     print("!! this build leaks the moderation surface again: " + ", ".join(leaked), file=sys.stderr)
     print("   the leaderboard and action log are server-described - see src/screens.js", file=sys.stderr)

@@ -219,7 +219,9 @@ namespace PfPresets
             this.ui.Players = this.playerHistory;
             this.ui.LocalIdentity = () => GetLocalIdentity(clientState, playerState);
             this.ui.Party = new PartyCommands(pluginLog, this.chatGui);
+#if PFP_DEBUG
             this.ui.DiagnosticSink = line => this.chatGui.Print(line);
+#endif
 
             // The permanent who-have-I-met list is fed from the same event as everything else, so
             // one judgement about whether a duty was worth recording serves every store.
@@ -293,11 +295,13 @@ namespace PfPresets
                 });
             }
 
+#if PFP_DEBUG
             this.commandManager.AddHandler("/pfpdebug", new CommandInfo(OnDebugCommand)
             {
                 HelpMessage = "Prints agent and player debug info to chat.",
                 ShowInHelp = false
             });
+#endif
 
             // Hook UI events
             this.pluginInterface.UiBuilder.Draw += this.ui.Draw;
@@ -400,6 +404,7 @@ namespace PfPresets
             this.pfAutomation.ApplyPreset(preset);
         }
 
+#if PFP_DEBUG
         private unsafe void OnDebugCommand(string command, string args)
         {
             // "/pfpdebug chrome" asks the main window to report where its navigation actually
@@ -603,6 +608,7 @@ namespace PfPresets
             chatGui.Print(line.ToString());
             return;
         }
+#endif
 
         private void OnFrameworkUpdate(IFramework _)
         {
@@ -773,7 +779,9 @@ namespace PfPresets
             this.commandManager.RemoveHandler("/pfa");
             this.commandManager.RemoveHandler("/pfanalysis");
 
+#if PFP_DEBUG
             this.commandManager.RemoveHandler("/pfpdebug");
+#endif
 
 #if PFP_RATINGS
             this.clientState.Login -= this.ratingApi.OnCharacterChanged;

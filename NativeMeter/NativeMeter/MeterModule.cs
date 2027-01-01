@@ -133,7 +133,9 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
         if (!config.OnScreen) return;
         if (!CommandManager.Commands.ContainsKey(Command)) CommandManager.AddHandler(Command, new CommandInfo(OnCommand) {
             HelpMessage = "Open or close the Battle Record window.\n"
+#if PFP_DEBUG
                 + "/nmeter dump → write the shown/current/last encounter (events + rDPS) as JSON to the plugin config folder\n"
+#endif
                 + "/nmeter live → jump back to the live/latest encounter\n"
                 + "/nmeter callouts → on-screen triggers (also in Settings → Triggers): on, off, test, move, import\n"
                 + "/nmeter key → show the hotkey · /nmeter key <combo> → set it (e.g. ctrl+shift+b, alt+m) · /nmeter key off → disable it",
@@ -322,9 +324,11 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
             case "key":
                 OnKeyCommand(rest);
                 return;
+#if PFP_DEBUG
             case "dump":
                 OnDumpCommand();
                 return;
+#endif
             case "callouts":
                 Framework.RunOnFrameworkThread(() => ChatGui.Print(callouts?.Command(rest) ?? "Callouts didn't start.", "PF Analysis"));
                 return;
@@ -337,9 +341,10 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
                 return;
         }
 
-        ChatGui.PrintError($"Unknown option \"{verb}\". Use /nmeter, /nmeter callouts, /nmeter dump, /nmeter live or /nmeter key.", "PF Analysis");
+        ChatGui.PrintError($"Unknown option \"{verb}\". Use /nmeter, /nmeter callouts, /nmeter live or /nmeter key.", "PF Analysis");
     }
 
+#if PFP_DEBUG
     private void OnDumpCommand() {
         Framework.RunOnFrameworkThread<Task<string>>(() => live?.DumpAsync() ?? Task.FromException<string>(new InvalidOperationException("Meter not running.")))
             .Unwrap()
@@ -353,6 +358,7 @@ public sealed class MeterModule(Configuration config) : IAsyncDisposable {
                 }
             }), TaskScheduler.Default);
     }
+#endif
 
     private void OnKeyCommand(string combo) {
         if (combo.Length == 0) {

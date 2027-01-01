@@ -359,8 +359,10 @@ namespace PfPresets
         /// looks exactly like a button drawn at the wrong offset - and it depends on the machine
         /// the plugin is running on, which is the one thing that cannot be read from here.
         /// </summary>
+        [System.Diagnostics.Conditional("PFP_DEBUG")]
         private void ReportOverlayDiagnostic()
         {
+#if PFP_DEBUG
             if (!OverlayDiagnosticRequested)
                 return;
 
@@ -386,6 +388,7 @@ namespace PfPresets
                 Say($"LookingForGroupDetail game rect=({listPos.X:F0},{listPos.Y:F0}) {listSize.X:F0}x{listSize.Y:F0}");
             else
                 Say("LookingForGroupDetail: not open");
+#endif
         }
 
         // ══════════════════════════════════════════════════════════
