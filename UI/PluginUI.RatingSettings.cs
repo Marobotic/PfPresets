@@ -315,6 +315,14 @@ namespace PfPresets
             // built by splitting the window's draw list in two and merging it back in
             // EndSettingsSection. Returning past that leaves the list split: no card is painted
             // behind the rows, and the next section to open would split an already-split list.
+            if (!config.CommunityEnabled && config.CommunityOffBySkip)
+            {
+                DrawStatusRow("Community: off, because you skipped the setup. Set \"Anonymous usage stats\" to Full, above, for "
+                    + "profiles and clears.", last: true);
+                EndSettingsSection();
+                return;
+            }
+
             if (!config.CommunityEnabled)
             {
                 DrawStatusRow("Community: off. Taking part needs \"Anonymous usage stats\" set "

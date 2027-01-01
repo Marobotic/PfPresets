@@ -218,7 +218,7 @@ namespace PfPresets
             if (setup != ArchonSetup.Ready)
                 OnbNote(dl, box.X, y, setup == ArchonSetup.Installing
                     ? "You can press Next. The download goes on."
-                    : "You can also do this later in Battle History.");
+                    : "Not now? Press Next. You can do this later in Battle History.");
 
             float x = box.X + OnbPanelX - OnbPadX;
             if (setup == ArchonSetup.Ready)

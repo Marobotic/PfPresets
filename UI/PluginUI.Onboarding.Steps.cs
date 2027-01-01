@@ -1625,6 +1625,7 @@ namespace PfPresets
             string body = OnlyPresetsLeft
                 ? "You skipped the setup, so everything but presets is off. You can turn on what you "
                   + "want in Settings, or press Back to go on with the setup."
+                : NothingNewLeft ? "You skipped what's new, so none of it is on. The rest stays as you had it."
                 : "Settings has the rest: announcement duration and placement, broadcasting your "
                   + "own clears, and everything the tour skipped.";
 
@@ -1691,7 +1692,9 @@ namespace PfPresets
             rowY += summaryRowH;
 
 #if PFP_RATINGS
-            bool off = OnlyPresetsLeft;
+            bool off = OnlyPresetsLeft, noBattles = off || NothingNewLeft;
+            MeterChoice meter = NothingNewLeft ? onboardingHad.Meter : onbPreview != null ? onbPreviewMeter : config.MeterChoice;
+            bool clipping = !off && (NothingNewLeft ? onboardingHad.Clipping : OnbClipOn);
             string notif = off || !config.ClearAnnouncementsEnabled
                 ? "Off"
                 : config.ClearAnnouncementClickThrough ? "On - click-through" : "On";
@@ -1701,15 +1704,15 @@ namespace PfPresets
             rowY += summaryRowH;
 
             OnbSummaryRule(dl, left, rowY);
-            OnbSummaryRow(dl, left, rowY, "Damage meter", off ? "Off" : MeterChoices[(int)(onbPreview != null ? onbPreviewMeter : config.MeterChoice)], swatch: false);
+            OnbSummaryRow(dl, left, rowY, "Damage meter", off ? "Off" : MeterChoices[(int)meter], swatch: false);
             rowY += summaryRowH;
 
             OnbSummaryRule(dl, left, rowY);
-            OnbSummaryRow(dl, left, rowY, "Extreme Clipping", !off && OnbClipOn ? "On" : "Off", swatch: false);
+            OnbSummaryRow(dl, left, rowY, "Extreme Clipping", clipping ? "On" : "Off", swatch: false);
             rowY += summaryRowH;
 
             OnbSummaryRule(dl, left, rowY);
-            OnbSummaryRow(dl, left, rowY, off ? "Battle History and uploads" : "Uploads to FFLogs", off ? "Off" : (Fights == null ? null : (NativeMeter.Logs.ArchonSetup?)ArchonSetupOf(Fights.FfLogs)) switch
+            OnbSummaryRow(dl, left, rowY, noBattles ? "Battle History and uploads" : "Uploads to FFLogs", noBattles ? "Off" : (Fights == null ? null : (NativeMeter.Logs.ArchonSetup?)ArchonSetupOf(Fights.FfLogs)) switch
             {
                 NativeMeter.Logs.ArchonSetup.Ready => "Ready",
                 NativeMeter.Logs.ArchonSetup.Installing => "Archon is being installed",

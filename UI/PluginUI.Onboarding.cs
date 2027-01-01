@@ -84,7 +84,7 @@ namespace PfPresets
 
         /// <summary>Who was only shown what is new ends there, and not in Settings.</summary>
 #if PFP_RATINGS
-        private bool EndsInBattles => onboardingNews && config.BattleHistory;
+        private bool EndsInBattles => onboardingNews && !NothingNewLeft && config.BattleHistory;
 #else
         private static bool EndsInBattles => false;
 #endif
@@ -294,14 +294,14 @@ namespace PfPresets
         {
             onboardingActive = false;
 
-            bool presetsOnly = OnlyPresetsLeft;
+            bool presetsOnly = OnlyPresetsLeft, toBattles = EndsInBattles;
             ApplyOnboardingSkip();
             config.OnboardingSeenVersion = OnboardingVersion;
             config.Save();
 
 #if PFP_RATINGS
             EndPreview();
-            activeTab = presetsOnly ? MainTab.Presets : EndsInBattles ? MainTab.Fights : MainTab.Settings;
+            activeTab = presetsOnly ? MainTab.Presets : toBattles ? MainTab.Fights : MainTab.Settings;
 #endif
             isMainWindowVisible = true;
         }
@@ -557,8 +557,8 @@ namespace PfPresets
 
             if (ImGui.IsItemClicked())
                 SkipOnboarding();
-            if (hot && SkipLeavesPresets)
-                PaddedTooltip("Presets only. Everything else is turned off.");
+            if (hot && onboardingSkipKind != SkipKind.Nothing)
+                PaddedTooltip(SkipLeavesPresets ? "Presets only. Everything else is turned off." : "Nothing new is turned on. The rest stays as you had it.");
 
             // The redesign's secondary button: neutral grey, a faint border, slate text going white.
             if (hot)

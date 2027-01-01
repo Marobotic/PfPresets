@@ -20,6 +20,7 @@ namespace PfPresets
 
         private bool SkipLeavesPresets => onboardingSkipKind == SkipKind.PresetsOnly;
         private bool OnlyPresetsLeft => SkipLeavesPresets && onboardingSkippedAt != null;
+        private bool NothingNewLeft => onboardingSkipKind == SkipKind.NothingNew && onboardingSkippedAt != null;
 
 #if PFP_RATINGS
         private (MeterChoice Meter, bool Clipping, bool Holmgang) onboardingHad;
